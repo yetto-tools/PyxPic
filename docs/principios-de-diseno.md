@@ -65,7 +65,8 @@ La expresividad de un lenguaje de alto nivel, el control del ensamblador y la ef
 | Tablas constantes en flash (`RETLW`, `GOTO` calculado) | ✅ `Rom[uint8]`, `docs/sdk-tablas.md` (#44) |
 | Arreglos y direccionamiento indirecto (`FSR`/`INDF`) | ⏳ #8 |
 | Multiplicar/dividir/módulo y desplazar por una variable (rutinas nativas) | ✅ `docs/sdk-runtime.md` (#27) |
-| Varios bancos de datos y solapamiento de locales | ⏳ #26 |
+| Varios bancos de datos | ✅ (`docs/backend-pic14.md`) |
+| Solapamiento de locales | ⏳ #26 |
 | Páginas de programa (`PCLATH`) para más de 2048 palabras | ⏳ #31 |
 | EEPROM de datos, ADC, UART, I²C, PWM... | ⏳ periféricos (#23) |
 

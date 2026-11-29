@@ -1,6 +1,6 @@
 # Arreglos estáticos de RAM (`uint8[N]`)
 
-**Estado: implementado (primera entrega de #8).** Arreglos de capacidad fija y elementos `uint8` en la RAM del banco 0, declarados a nivel de módulo. El diseño y lo que queda fuera están en `docs/diseno-arreglos.md`.
+**Estado: implementado (primera entrega de #8).** Arreglos de capacidad fija y elementos `uint8` en la RAM, declarados a nivel de módulo. El diseño y lo que queda fuera están en `docs/diseno-arreglos.md`.
 
 ```python
 muestras: uint8[8]              # 8 bytes de RAM, a cero al arrancar
@@ -44,11 +44,11 @@ MOVF index,W / SUBLW len-1 / BTFSS STATUS,C / CLRW / SUBLW len-1   ; satura un �
 ADDLW base / MOVWF FSR  ->  MOVF INDF,W  (o  MOVWF INDF )
 ```
 
-Requiere `IRP` = 0 y el arreglo en el banco 0: la ABI mantiene `IRP` en 0 y todo el dato del compilador está en el banco 0.
+El arreglo queda entero dentro de un banco. En los bancos 0 y 1 basta `FSR` (`IRP` = 0, invariante de la ABI); en los bancos 2 y 3 se pone `IRP` = 1 solo durante el acceso a `INDF`, y un índice constante fuera del banco 0 se rodea del cambio de banco.
 
 ## RAM y límites
 
-El backend usa **solo el banco 0**: `20h–6Fh` (80 bytes) compartidos entre globales, arreglos, locales y temporales. Un arreglo se reserva **explícitamente** y, si no cabe, la compilación falla con `OutOfRam` (no se recorta ni se pasa a otro banco). No hay overlay de memoria todavía (#26): cada arreglo ocupa su RAM durante todo el programa.
+El backend usa toda la RAM de propósito general (352 bytes en el PIC16F887) para globales, arreglos, locales y temporales. Un arreglo se reserva **explícitamente** y no se parte entre bancos (como mucho 96 bytes en este chip); si no cabe, la compilación falla con `OutOfRam`. No hay overlay de memoria todavía (#26): cada arreglo ocupa su RAM durante todo el programa.
 
 ## Interrupciones
 
@@ -67,7 +67,7 @@ El acceso indirecto usa `FSR`, que **una interrupción podría pisar** a mitad d
 
 ## Lo que no está
 
-`uint16` y otros tipos de elemento, arreglos locales, inicializadores, `char[N]` y cadenas en RAM, recepción de líneas y `format_into` (de #63), pasar arreglos a funciones, arreglos en otros bancos y su solapamiento por grafo de llamadas (#26).
+`uint16` y otros tipos de elemento, arreglos locales, inicializadores, `char[N]` y cadenas en RAM, recepción de líneas y `format_into` (de #63), pasar arreglos a funciones, arreglos partidos entre bancos y el solapamiento por grafo de llamadas (#26).
 
 ## Verificación
 

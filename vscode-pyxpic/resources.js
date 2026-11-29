@@ -130,7 +130,7 @@ function reportHtml(model) {
   ];
   const banks = (r.ram.banks || []).map((b) => `<tr><th scope="row">Banco ${b.bank}</th><td>${b.used} / ${b.compiler_capacity}</td><td>${b.gpr_bytes}</td></tr>`).join("");
   return `${meters.join("")}<dl>${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>
-    <details><summary>RAM por banco</summary><table><thead><tr><th scope="col">Banco</th><th scope="col">Usado / del compilador</th><th scope="col">GPR del chip</th></tr></thead><tbody>${banks}</tbody></table><p>El compilador solo usa el banco 0 por ahora; los demás se muestran como reserva, no como uso.</p></details>`;
+    <details><summary>RAM por banco</summary><table><thead><tr><th scope="col">Banco</th><th scope="col">Usado / del compilador</th><th scope="col">GPR del chip</th></tr></thead><tbody>${banks}</tbody></table><p>El compilador llena primero el banco 0 y sigue con los demás.</p></details>`;
 }
 
 function readyHtml(model) {
@@ -144,7 +144,7 @@ function readyHtml(model) {
     ${statusHtml(model)}${memory}
     <section class="peripherals"><div class="section-title"><h2>Periféricos</h2><span>${peripherals.length} ${r ? "usados" : "referenciados"} / ${model.peripherals.length} disponibles</span></div><div class="chips">${used}</div><details><summary>Ver catálogo disponible</summary><p>${escapeHtml(model.peripherals.join(" · "))}</p></details></section>
     ${pins}
-    <p class="footnote">Los periféricos ${source}. La RAM medida corresponde al banco 0, el único que usa el compilador por ahora. Nada se graba en el PIC.</p>`;
+    <p class="footnote">Los periféricos ${source}. La RAM medida es la de propósito general de todos los bancos. Nada se graba en el PIC.</p>`;
 }
 
 function html(webview, extensionUri, model) {

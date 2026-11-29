@@ -334,13 +334,13 @@ fn unsupported_features_fail_with_a_clear_error() {
 }
 
 #[test]
-fn bank0_ram_exhaustion_is_reported() {
+fn ram_exhaustion_is_reported() {
     let mut src = String::new();
-    for i in 0..100 {
-        src.push_str(&format!("g{i}: u8 = {i}\n"));
+    for i in 0..400 {
+        src.push_str(&format!("g{i}: u8 = {}\n", i % 256));
     }
     src.push_str("def main() -> None:\n    pass\n");
-    assert!(matches!(compile_err(&src), CodegenError::OutOfRam { needed: 100, available: 80 }));
+    assert!(matches!(compile_err(&src), CodegenError::OutOfRam { needed: 400, available: 352, block: 0 }));
 }
 
 #[test]
@@ -416,14 +416,14 @@ fn ram_range_and_program_size_come_from_the_options() {
     let r = analyze(src, &TargetProfile::generic());
     let m = lower(&r.program.unwrap());
     // con 2 bytes de RAM de datos caben justo los dos globales; con 1 no
-    assert!(compile(&m, &Options { ram_end: 0x21, ..Options::default() }).is_ok());
-    let tight = Options { ram_end: 0x20, ..Options::default() };
+    assert!(compile(&m, &Options { ram: vec![(0x20, 0x21)], ..Options::default() }).is_ok());
+    let tight = Options { ram: vec![(0x20, 0x20)], ..Options::default() };
     assert!(matches!(compile(&m, &tight), Err(CodegenError::OutOfRam { available: 1, .. })));
     // un programa mas grande que la memoria del dispositivo
     let tiny = Options { program_words: 10, ..Options::default() };
     assert!(matches!(compile(&m, &tiny), Err(CodegenError::TooLarge { .. })));
     // una zona de datos que pisa la zona comun de la ABI (70h-7Fh)
-    let overlap = Options { ram_end: 0x7F, ..Options::default() };
+    let overlap = Options { ram: vec![(0x20, 0x7F)], ..Options::default() };
     assert!(matches!(compile(&m, &overlap), Err(CodegenError::Device(_))));
 }
 

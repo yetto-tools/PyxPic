@@ -1,7 +1,8 @@
 //! Generador de codigo PIC14: IR tipada -> instrucciones nativas (ABI en docs/abi-pic14.md).
 //!
-//! Enteros de 8, 16 y 32 bits y bool. Todos los datos en el banco 0 (20h-6Fh), asi se
-//! cumple la invariante de banco 0 sin cambiar de banco. Sin multiplicacion/division ni
+//! Enteros de 8, 16 y 32 bits y bool. Los datos usan toda la RAM de proposito general del dispositivo
+//! (primero el banco 0); el codigo corre en el banco 0 y cada acceso a otro banco lo selecciona y lo restaura
+//! (`lower_banks`). Sin multiplicacion/division ni
 //! desplazamientos por variable (necesitan rutinas de runtime) ni u32/i32. Programas de hasta
 //! 2048 palabras (no se maneja PCLATH). Todo corre en el host; el MCU ejecuta solo instrucciones nativas.
 
@@ -63,9 +64,11 @@ fn port_reg(p: &Pin) -> Result<(u8, u8), CodegenError> {
 pub enum CodegenError {
     NoMain,
     Unsupported(String),
+    /// `block` es 0 si no alcanza el total; si no, el tamaño del bloque contiguo (un arreglo o una variable) que no cabe en ningun banco.
     OutOfRam {
         needed: usize,
         available: usize,
+        block: usize,
     },
     TooLarge {
         words: usize,
@@ -86,8 +89,14 @@ impl fmt::Display for CodegenError {
         match self {
             CodegenError::NoMain => f.write_str("falta la funcion 'main'"),
             CodegenError::Unsupported(s) => write!(f, "no soportado todavia por el backend PIC14: {s}"),
-            CodegenError::OutOfRam { needed, available } => {
-                write!(f, "la RAM del banco 0 no alcanza ({needed} bytes necesarios, {available} disponibles); el uso de otros bancos y el solapamiento de locales aun no estan implementados")
+            CodegenError::OutOfRam { needed, available, block: 0 } => {
+                write!(f, "la RAM del dispositivo no alcanza ({needed} bytes necesarios, {available} disponibles en todos los bancos); el solapamiento de locales aun no esta implementado")
+            }
+            CodegenError::OutOfRam { needed, available, block } => {
+                write!(
+                    f,
+                    "la RAM del dispositivo no alcanza: un bloque contiguo de {block} bytes no cabe en lo que queda de ningun banco ({needed} bytes necesarios, {available} disponibles en total)"
+                )
             }
             CodegenError::Device(s) => f.write_str(s),
             CodegenError::Asm(errs) => {
@@ -113,9 +122,9 @@ pub struct Options {
     pub device: String,
     /// Palabras de la memoria de programa.
     pub program_words: u32,
-    /// Rango de RAM del banco 0 que usa el compilador (sin la zona comun 70h-7Fh).
-    pub ram_start: u16,
-    pub ram_end: u16,
+    /// Rangos de RAM de proposito general que usa el compilador, (primera, ultima) direccion de 9 bits, sin la zona comun (70h-7Fh y sus espejos).
+    /// El primero es el del banco 0 y se llena antes que los demas.
+    pub ram: Vec<(u16, u16)>,
     /// Palabras de configuracion que se programan: (direccion, valor). Un PIC puede tener una o varias.
     pub config: Vec<(u32, u16)>,
     /// Relojes del oscilador por ciclo de instruccion (4 en PIC16): convierte tiempo en ciclos.
@@ -161,8 +170,7 @@ impl Default for Options {
         Options {
             device: "PIC16F887".into(),
             program_words: 8192,
-            ram_start: 0x20,
-            ram_end: 0x6F,
+            ram: vec![(0x20, 0x6F), (0xA0, 0xEF), (0x110, 0x16F), (0x190, 0x1EF)],
             config: vec![(CONFIG1, BLINK_CONFIG1), (CONFIG2, BLINK_CONFIG2)],
             clocks_per_cycle: 4,
             registers: builtin_registers(),
@@ -193,17 +201,17 @@ pub fn device_limits(device: &str) -> Option<&'static str> {
 #[derive(Debug, Clone)]
 pub struct GlobalSym {
     pub name: String,
-    pub addr: u8,
+    pub addr: u16,
     pub ty: Type,
     /// Constante `Const`: se sustituye por su valor al compilar y no ocupa RAM (`addr` no es valido).
     pub is_const: bool,
 }
 
-/// Un arreglo de RAM ya ubicado: nombre, direccion del primer elemento (banco 0) y capacidad.
+/// Un arreglo de RAM ya ubicado: nombre, direccion del primer elemento (9 bits) y capacidad.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArraySym {
     pub name: String,
-    pub addr: u8,
+    pub addr: u16,
     pub len: usize,
 }
 
@@ -265,13 +273,18 @@ pub struct Compiled {
     pub listing: String,
     pub flash_words: usize,
     pub ram_bytes: usize,
+    /// Los mismos bytes repartidos por banco.
+    pub ram_by_bank: [usize; 4],
 }
 
 // ---- ensamblado con etiquetas ---------------------------------------------------------------
 type Label = usize;
 
+#[derive(Clone, Copy)]
 enum Item {
     Inst(Inst),
+    /// Una instruccion sobre un dato de otro banco (1 a 3), con la direccion ya reducida a 7 bits; `lower_banks` le pone el cambio de banco.
+    Data(u8, Inst),
     Goto(Label),
     Call(Label),
     Label(Label),
@@ -330,49 +343,93 @@ fn size(ty: Type) -> Result<usize, CodegenError> {
 #[derive(Clone, Copy)]
 enum B {
     Imm(u8),
-    Reg(u8),
+    Reg(u16),
 }
 
 struct Alloc {
-    /// 5 bytes de contadores para las esperas (solo si el programa las usa; solo contexto principal).
-    delay_ws: u8,
+    /// 5 bytes de contadores para las esperas (solo si el programa las usa; solo contexto principal). Siempre en el banco 0: su duracion es exacta.
+    delay_ws: u16,
     /// Bloque de trabajo de las rutinas de runtime de cada contexto (main, interrupcion): 0 si no las usa.
-    rt: [u8; 2],
+    rt: [u16; 2],
     /// Ancho en bytes del bloque de trabajo de cada contexto (2 o 4): A, B y R miden lo mismo; el bloque ocupa `3 * ancho + 3` bytes.
     rt_w: [usize; 2],
     /// Los bytes 2 y 3 del valor de retorno de 32 bits de cada contexto (el byte 0 sale en W y el 1 en RETV): 0 si ninguna funcion lo devuelve.
-    ret_hi: [u8; 2],
-    globals: Vec<u8>,
-    /// Direccion (banco 0) del primer elemento de cada arreglo de RAM.
-    arrays: Vec<u8>,
-    locals: HashMap<usize, Vec<u8>>,
-    temps: HashMap<usize, Vec<u8>>,
+    ret_hi: [u16; 2],
+    globals: Vec<u16>,
+    /// Direccion del primer elemento de cada arreglo de RAM.
+    arrays: Vec<u16>,
+    locals: HashMap<usize, Vec<u16>>,
+    temps: HashMap<usize, Vec<u16>>,
     used: usize,
+    by_bank: [usize; 4],
+}
+
+/// Un bloque contiguo de RAM por ubicar; `bank0` si no puede estar en otro banco.
+struct Block {
+    len: usize,
+    bank0: bool,
+}
+
+/// Ubica los bloques. Si todo cabe en el primer rango (banco 0) salen seguidos y en orden. Si no, primero los que exigen el banco 0 y despues
+/// los demas, en orden, en el primer rango donde quepan enteros (un bloque no se parte entre bancos).
+fn place_blocks(blocks: &[Block], ram: &[(u16, u16)]) -> Result<Vec<u16>, CodegenError> {
+    let total: usize = blocks.iter().map(|b| b.len).sum();
+    let cap: Vec<usize> = ram.iter().map(|&(a, z)| (z - a + 1) as usize).collect();
+    let available: usize = cap.iter().sum();
+    if total > available {
+        return Err(CodegenError::OutOfRam { needed: total, available, block: 0 });
+    }
+    let mut addr = vec![0u16; blocks.len()];
+    let mut used = vec![0usize; ram.len()];
+    let mut order: Vec<usize> = (0..blocks.len()).collect();
+    if total > cap[0] {
+        order.sort_by_key(|&i| !blocks[i].bank0); // estable: los demas conservan su orden
+    }
+    for i in order {
+        let b = &blocks[i];
+        if b.len == 0 {
+            continue;
+        }
+        let limit = if b.bank0 && total > cap[0] { 1 } else { ram.len() };
+        let Some(r) = (0..limit).find(|&r| used[r] + b.len <= cap[r]) else {
+            return Err(CodegenError::OutOfRam { needed: total, available, block: b.len });
+        };
+        addr[i] = ram[r].0 + used[r] as u16;
+        used[r] += b.len;
+    }
+    Ok(addr)
+}
+
+/// El nombre aparece como palabra en el texto de ensamblador.
+fn mentions(text: &str, name: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == name)
 }
 
 fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options) -> Result<Alloc, CodegenError> {
-    let mut next = opts.ram_start as usize;
-    let mut take = |n: usize| -> u8 {
-        let a = next;
-        next += n;
-        a as u8
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut take = |len: usize, bank0: bool| -> usize {
+        blocks.push(Block { len, bank0 });
+        blocks.len() - 1
     };
+    // el ensamblador en linea usa los nombres como direcciones sin cambiar de banco: lo que nombra se queda en el banco 0
+    let asm_texts: Vec<&str> = live.iter().filter_map(|&fi| m.functions[fi].asm.as_ref().map(|a| a.text.as_str())).collect();
     let mut globals = Vec::new();
     for g in &m.globals {
         if g.is_const {
-            globals.push(0); // las constantes se sustituyen por su valor al compilar: no ocupan RAM
+            globals.push(None); // las constantes se sustituyen por su valor al compilar: no ocupan RAM
             continue;
         }
         let n = size(g.ty)?;
-        globals.push(take(n));
+        globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name)))));
     }
-    let arrays: Vec<u8> = m.arrays.iter().map(|(_, n)| take(*n)).collect();
+    let arrays: Vec<usize> = m.arrays.iter().map(|(_, n)| take(*n, false)).collect();
     let mut locals = HashMap::new();
     let mut temps = HashMap::new();
     for &fi in live {
         let f = &m.functions[fi];
-        locals.insert(fi, f.locals.iter().map(|l| size(l.ty).map(&mut take)).collect::<Result<Vec<_>, _>>()?);
-        temps.insert(fi, f.temps.iter().map(|&t| size(t).map(&mut take)).collect::<Result<Vec<_>, _>>()?);
+        let is_asm = f.asm.is_some();
+        locals.insert(fi, f.locals.iter().map(|l| size(l.ty).map(|n| take(n, is_asm))).collect::<Result<Vec<_>, _>>()?);
+        temps.insert(fi, f.temps.iter().map(|&t| size(t).map(|n| take(n, is_asm))).collect::<Result<Vec<_>, _>>()?);
     }
     // ADC.read espera la adquisicion con la misma espera exacta que `delay_cycles`
     let uses_delay = live.iter().any(|&fi| {
@@ -387,7 +444,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
             })
         })
     });
-    let delay_ws = if uses_delay { take(5) } else { 0 };
+    let delay_ws = uses_delay.then(|| take(5, true));
     // cada contexto que use una rutina de runtime (`*`, `//`, `%`) tiene su propio bloque de 9 bytes
     // el ancho del bloque es el de la rutina mas ancha del contexto (minimo 2 bytes: el bloque de 9 bytes de siempre)
     let rt_width = |isr: bool| -> usize {
@@ -406,15 +463,31 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
         w
     };
     let rt_w = [rt_width(false), rt_width(true)];
-    let rt = [if rt_w[0] > 0 { take(3 * rt_w[0] + 3) } else { 0 }, if rt_w[1] > 0 { take(3 * rt_w[1] + 3) } else { 0 }];
+    let rt = rt_w.map(|w| (w > 0).then(|| take(3 * w + 3, true))); // en el banco 0: sus costos no cambian
     let returns32 = |isr: bool| live.iter().filter(|fi| isr_ctx.contains(fi) == isr).any(|&fi| m.functions[fi].ret.bits() == 32);
-    let ret_hi = [if returns32(false) { take(2) } else { 0 }, if returns32(true) { take(2) } else { 0 }];
-    let used = next - opts.ram_start as usize;
-    let available = (opts.ram_end - opts.ram_start + 1) as usize;
-    if used > available {
-        return Err(CodegenError::OutOfRam { needed: used, available });
+    let ret_hi = [returns32(false), returns32(true)].map(|r| r.then(|| take(2, true)));
+
+    let addr = place_blocks(&blocks, &opts.ram)?;
+    let mut by_bank = [0usize; 4];
+    for (b, &a) in blocks.iter().zip(&addr) {
+        if b.len > 0 {
+            by_bank[(a >> 7) as usize & 3] += b.len;
+        }
     }
-    Ok(Alloc { delay_ws, rt, rt_w, ret_hi, globals, arrays, locals, temps, used })
+    let at = |i: Option<usize>| i.map_or(0, |i| addr[i]);
+    let all = |v: Vec<usize>| v.into_iter().map(|i| addr[i]).collect::<Vec<u16>>();
+    Ok(Alloc {
+        delay_ws: at(delay_ws),
+        rt: rt.map(at),
+        rt_w,
+        ret_hi: ret_hi.map(at),
+        globals: globals.into_iter().map(at).collect(),
+        arrays: all(arrays),
+        locals: locals.into_iter().map(|(f, v)| (f, all(v))).collect(),
+        temps: temps.into_iter().map(|(f, v)| (f, all(v))).collect(),
+        used: blocks.iter().map(|b| b.len).sum(),
+        by_bank,
+    })
 }
 
 // ---- grafo de llamadas -----------------------------------------------------------------------
@@ -447,6 +520,100 @@ fn reachable_blocks(f: &Function) -> Vec<bool> {
         }
     }
     seen
+}
+
+// ---- bancos de datos --------------------------------------------------------------------------
+fn is_skip(i: Inst) -> bool {
+    matches!(i, Btfsc(..) | Btfss(..) | Decfsz(..) | Incfsz(..))
+}
+
+/// Pone el cambio de banco alrededor de cada instruccion con un dato fuera del banco 0 y vuelve al banco 0 (invariante de la ABI).
+/// `BSF`/`BCF STATUS,RPx` no alteran W ni las banderas. Un salto condicional (`BTFSx`, `DECFSZ`, `INCFSZ`) salta **una** palabra: si el salto o
+/// la instruccion que le sigue cambian de banco, se convierten en saltos con `GOTO` para que el banco se restaure por los dos caminos.
+fn lower_banks(asm: &mut Asm) -> Result<(), CodegenError> {
+    if !asm.items.iter().any(|i| matches!(i, Item::Data(..))) {
+        return Ok(()); // todo en el banco 0: ni una palabra distinta
+    }
+    fn select(out: &mut Vec<Item>, bank: u8, on: bool) {
+        for (mask, bit) in [(1, BIT_RP0), (2, BIT_RP1)] {
+            if bank & mask != 0 {
+                out.push(Item::Inst(if on { Bsf(STATUS, bit) } else { Bcf(STATUS, bit) }));
+            }
+        }
+    }
+    fn parts(item: Item) -> Option<(u8, Inst)> {
+        match item {
+            Item::Inst(i) => Some((0, i)),
+            Item::Data(b, i) => Some((b, i)),
+            _ => None,
+        }
+    }
+    fn emit(out: &mut Vec<Item>, item: Item) {
+        match item {
+            Item::Data(bank, inst) => {
+                select(out, bank, true);
+                out.push(Item::Inst(inst));
+                select(out, bank, false);
+            }
+            other => out.push(other),
+        }
+    }
+    let items = std::mem::take(&mut asm.items);
+    let mut out = Vec::with_capacity(items.len() * 2);
+    let mut i = 0;
+    while i < items.len() {
+        let item = items[i];
+        let Some((skip_bank, skip)) = parts(item).filter(|(_, inst)| is_skip(*inst)) else {
+            emit(&mut out, item);
+            i += 1;
+            continue;
+        };
+        let Some(&next) = items.get(i + 1) else { return unsupported("error interno: salto condicional al final del codigo") };
+        let next_bank = if let Item::Data(b, _) = next { b } else { 0 };
+        if skip_bank == 0 && next_bank == 0 {
+            // el siguiente puede ser otro salto condicional: no debe necesitar banco, porque este solo salta una palabra
+            if parts(next).is_some_and(|(_, n)| is_skip(n)) && matches!(items.get(i + 2), Some(Item::Data(..))) {
+                return unsupported("error interno: dos saltos condicionales seguidos antes de un acceso a otro banco");
+            }
+            out.push(Item::Inst(skip));
+            i += 1;
+            continue;
+        }
+        if matches!(next, Item::Label(_) | Item::PageSet(_) | Item::PageHere) || parts(next).is_some_and(|(_, n)| is_skip(n)) {
+            return unsupported("error interno: un salto condicional sobre otro banco seguido de algo que no es una instruccion simple");
+        }
+        let end = asm.label("banco.fin");
+        let inverse = match skip {
+            Btfsc(f, b) => Some(Btfss(f, b)),
+            Btfss(f, b) => Some(Btfsc(f, b)),
+            _ => None,
+        };
+        match inverse {
+            // el salto no cambia de banco: se invierte y un GOTO rodea la instruccion con su cambio de banco
+            Some(inv) if skip_bank == 0 => {
+                out.push(Item::Inst(inv));
+                out.push(Item::Goto(end));
+                emit(&mut out, next);
+            }
+            _ => {
+                let (run, skipped) = (asm.label("banco.si"), asm.label("banco.no"));
+                select(&mut out, skip_bank, true);
+                out.push(Item::Inst(skip));
+                out.push(Item::Goto(run));
+                out.push(Item::Goto(skipped));
+                out.push(Item::Label(run));
+                select(&mut out, skip_bank, false);
+                emit(&mut out, next);
+                out.push(Item::Goto(end));
+                out.push(Item::Label(skipped));
+                select(&mut out, skip_bank, false);
+            }
+        }
+        out.push(Item::Label(end));
+        i += 2;
+    }
+    asm.items = out;
+    Ok(())
 }
 
 // ---- generador ------------------------------------------------------------------------------
@@ -517,23 +684,15 @@ impl<'a> Gen<'a> {
         self.force_isr.unwrap_or_else(|| self.isr_ctx.contains(&self.cur))
     }
 
-    fn scratch(&self) -> u8 {
-        if self.in_isr() {
-            SCRATCH_ISR
-        } else {
-            SCRATCH_MAIN
-        }
+    fn scratch(&self) -> u16 {
+        u16::from(if self.in_isr() { SCRATCH_ISR } else { SCRATCH_MAIN })
     }
 
-    fn retv(&self) -> u8 {
-        if self.in_isr() {
-            RETV_ISR
-        } else {
-            RETV_MAIN
-        }
+    fn retv(&self) -> u16 {
+        u16::from(if self.in_isr() { RETV_ISR } else { RETV_MAIN })
     }
 
-    fn place_addr(&self, p: Place) -> u8 {
+    fn place_addr(&self, p: Place) -> u16 {
         match p {
             Place::Global(i) => self.al.globals[i as usize],
             Place::Local(i) => self.al.locals[&self.cur][i as usize],
@@ -555,38 +714,45 @@ impl<'a> Gen<'a> {
             }
             Operand::Place(p) => {
                 let a = self.place_addr(p);
-                (0..n).map(|i| B::Reg(a + i as u8)).collect()
+                (0..n).map(|i| B::Reg(a + i as u16)).collect()
             }
         })
     }
 
-    fn regs(&self, p: Place) -> Result<Vec<u8>, CodegenError> {
+    fn regs(&self, p: Place) -> Result<Vec<u16>, CodegenError> {
         let n = size(self.m.place_ty(self.f(), p))?;
         let a = self.place_addr(p);
-        Ok((0..n).map(|i| a + i as u8).collect())
+        Ok((0..n).map(|i| a + i as u16).collect())
     }
 
     // ---- primitivas (W es el unico acumulador) ----
-    fn ld(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Movlw(k),
-            B::Reg(r) => Movf(r, W),
-        });
+    /// Una instruccion sobre el byte de datos `addr` (9 bits): fuera del banco 0 y de la zona comun queda marcada para `lower_banks`.
+    /// No se usa dentro de `banked`, que ya tiene otro banco seleccionado.
+    fn mem(&mut self, addr: u16, op: impl FnOnce(u8) -> Inst) {
+        let (bank, f) = (((addr >> 7) & 3) as u8, (addr & 0x7F) as u8);
+        self.asm.items.push(if bank == 0 || f >= W_TEMP { Item::Inst(op(f)) } else { Item::Data(bank, op(f)) });
     }
-    fn st(&mut self, r: u8) {
-        self.asm.i(Movwf(r));
+
+    fn ld(&mut self, b: B) {
+        match b {
+            B::Imm(k) => self.asm.i(Movlw(k)),
+            B::Reg(r) => self.mem(r, |f| Movf(f, W)),
+        }
+    }
+    fn st(&mut self, r: u16) {
+        self.mem(r, Movwf);
     }
     fn add_w(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Addlw(k),
-            B::Reg(r) => Addwf(r, W),
-        });
+        match b {
+            B::Imm(k) => self.asm.i(Addlw(k)),
+            B::Reg(r) => self.mem(r, |f| Addwf(f, W)),
+        }
     }
     /// W = b - W
     /// `d = l + r` o `d = l - r` byte a byte con el acarreo (o el prestamo) del byte anterior. En el ultimo byte basta sumar el acarreo a un
     /// operando (el que sale se descarta); en un byte **intermedio** (de 32 bits) `0xFF + 1` perderia el acarreo de salida: ahi se suma en dos pasos
     /// y se une el de cada uno.
-    fn addsub_bytes(&mut self, add: bool, d: &[u8], l: &[B], r: &[B]) {
+    fn addsub_bytes(&mut self, add: bool, d: &[u16], l: &[B], r: &[B]) {
         let n = d.len();
         for i in 0..n {
             if add {
@@ -617,7 +783,7 @@ impl<'a> Gen<'a> {
     }
 
     /// Byte intermedio de una suma: `d = l + r + C` y C = el acarreo de salida (el de `l + r` o el de sumar el acarreo de entrada).
-    fn add_mid(&mut self, d: u8, l: B, r: B) {
+    fn add_mid(&mut self, d: u16, l: B, r: B) {
         let s0 = self.scratch();
         self.asm.i(Movlw(0));
         self.asm.i(Btfsc(STATUS, BIT_C));
@@ -629,16 +795,16 @@ impl<'a> Gen<'a> {
         self.asm.i(Movlw(0));
         self.asm.i(Btfsc(STATUS, BIT_C));
         self.asm.i(Movlw(2));
-        self.asm.i(Addwf(s0, F)); // s0 = entrada + 2 * acarreo de l + r
-        self.asm.i(Movf(s0, W));
+        self.mem(s0, |f| Addwf(f, F)); // s0 = entrada + 2 * acarreo de l + r
+        self.mem(s0, |f| Movf(f, W));
         self.asm.i(Andlw(1));
-        self.asm.i(Addwf(d, F)); // d += entrada; C = su acarreo
-        self.asm.i(Btfsc(s0, 1));
+        self.mem(d, |f| Addwf(f, F)); // d += entrada; C = su acarreo
+        self.mem(s0, |f| Btfsc(f, 1));
         self.asm.i(Bsf(STATUS, BIT_C)); // C = el de uno o el del otro
     }
 
     /// Byte intermedio de una resta: `d = l - r - !C` y C = 1 si no hubo prestamo (en los dos pasos).
-    fn sub_mid(&mut self, d: u8, l: B, r: B) {
+    fn sub_mid(&mut self, d: u16, l: B, r: B) {
         let s0 = self.scratch();
         self.asm.i(Movlw(0));
         self.asm.i(Btfss(STATUS, BIT_C));
@@ -650,37 +816,37 @@ impl<'a> Gen<'a> {
         self.asm.i(Movlw(0));
         self.asm.i(Btfss(STATUS, BIT_C));
         self.asm.i(Movlw(2));
-        self.asm.i(Addwf(s0, F)); // s0 = entrada + 2 * prestamo de l - r
-        self.asm.i(Movf(s0, W));
+        self.mem(s0, |f| Addwf(f, F)); // s0 = entrada + 2 * prestamo de l - r
+        self.mem(s0, |f| Movf(f, W));
         self.asm.i(Andlw(1));
-        self.asm.i(Subwf(d, F)); // d -= entrada; C = 1 si no hubo prestamo
-        self.asm.i(Btfsc(s0, 1));
+        self.mem(d, |f| Subwf(f, F)); // d -= entrada; C = 1 si no hubo prestamo
+        self.mem(s0, |f| Btfsc(f, 1));
         self.asm.i(Bcf(STATUS, BIT_C)); // prestamo si lo hubo en cualquiera de los dos
     }
 
     fn sub_from(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Sublw(k),
-            B::Reg(r) => Subwf(r, W),
-        });
+        match b {
+            B::Imm(k) => self.asm.i(Sublw(k)),
+            B::Reg(r) => self.mem(r, |f| Subwf(f, W)),
+        }
     }
     fn and_w(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Andlw(k),
-            B::Reg(r) => Andwf(r, W),
-        });
+        match b {
+            B::Imm(k) => self.asm.i(Andlw(k)),
+            B::Reg(r) => self.mem(r, |f| Andwf(f, W)),
+        }
     }
     fn or_w(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Iorlw(k),
-            B::Reg(r) => Iorwf(r, W),
-        });
+        match b {
+            B::Imm(k) => self.asm.i(Iorlw(k)),
+            B::Reg(r) => self.mem(r, |f| Iorwf(f, W)),
+        }
     }
     fn xor_w(&mut self, b: B) {
-        self.asm.i(match b {
-            B::Imm(k) => Xorlw(k),
-            B::Reg(r) => Xorwf(r, W),
-        });
+        match b {
+            B::Imm(k) => self.asm.i(Xorlw(k)),
+            B::Reg(r) => self.mem(r, |f| Xorwf(f, W)),
+        }
     }
 
     // ---- instrucciones de IR ----
@@ -729,20 +895,20 @@ impl<'a> Gen<'a> {
                         (BinOp::Shl, _) => {
                             self.asm.i(Bcf(STATUS, BIT_C));
                             for &r in &d {
-                                self.asm.i(Rlf(r, F));
+                                self.mem(r, |f| Rlf(f, F));
                             }
                         }
                         (_, false) => {
                             self.asm.i(Bcf(STATUS, BIT_C));
                             for &r in d.iter().rev() {
-                                self.asm.i(Rrf(r, F));
+                                self.mem(r, |f| Rrf(f, F));
                             }
                         }
                         (_, true) => {
                             let hi = *d.last().unwrap();
-                            self.asm.i(Rlf(hi, W)); // C = signo
+                            self.mem(hi, |f| Rlf(f, W)); // C = signo
                             for &r in d.iter().rev() {
-                                self.asm.i(Rrf(r, F));
+                                self.mem(r, |f| Rrf(f, F));
                             }
                         }
                     }
@@ -798,7 +964,7 @@ impl<'a> Gen<'a> {
             self.st(s0);
             self.ld(b[hi]);
             self.asm.i(Xorlw(0x80));
-            self.asm.i(Subwf(s0, W));
+            self.mem(s0, |f| Subwf(f, W));
         } else {
             self.ld(b[hi]);
             self.sub_from(a[hi]);
@@ -832,13 +998,13 @@ impl<'a> Gen<'a> {
                     for i in 1..l.len() {
                         self.ld(l[i]);
                         self.xor_w(r[i]);
-                        self.asm.i(Iorwf(s0, if i + 1 == l.len() { W } else { F }));
+                        self.mem(s0, |f| Iorwf(f, if i + 1 == l.len() { W } else { F }));
                     }
                 }
                 self.asm.i(Movlw(0));
                 self.st(d);
                 self.asm.i(if op == CmpOp::Eq { Btfsc(STATUS, BIT_Z) } else { Btfss(STATUS, BIT_Z) });
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
             _ => {
                 // a >= b deja C=1; Lt/Gt son verdaderos con C=0, Ge/Le con C=1 (Gt y Le intercambian operandos)
@@ -852,7 +1018,7 @@ impl<'a> Gen<'a> {
                 self.asm.i(Movlw(0));
                 self.st(d);
                 self.asm.i(if true_when_c { Btfsc(STATUS, BIT_C) } else { Btfss(STATUS, BIT_C) });
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
         }
         Ok(())
@@ -877,11 +1043,11 @@ impl<'a> Gen<'a> {
         }
         for i in s.len()..d.len() {
             // extension: con signo copia el bit 7 del ultimo byte; sin signo, ceros
-            self.asm.i(Clrf(d[i]));
+            self.mem(d[i], Clrf);
             if signed_src {
                 if let B::Reg(last) = s[s.len() - 1] {
-                    self.asm.i(Btfsc(last, 7));
-                    self.asm.i(Decf(d[i], F));
+                    self.mem(last, |f| Btfsc(f, 7));
+                    self.mem(d[i], |f| Decf(f, F));
                 }
             }
         }
@@ -896,7 +1062,7 @@ impl<'a> Gen<'a> {
             let bytes = self.bytes(a)?;
             for (k, b) in bytes.into_iter().enumerate().take(n) {
                 self.ld(b);
-                self.st(slot + k as u8);
+                self.st(slot + k as u16);
             }
         }
         let l = self.fn_labels[&func];
@@ -906,12 +1072,12 @@ impl<'a> Gen<'a> {
             self.st(d[0]); // el byte bajo vuelve en W
             if d.len() >= 2 {
                 let r = self.retv();
-                self.asm.i(Movf(r, W));
+                self.mem(r, |f| Movf(f, W));
                 self.st(d[1]);
             }
             for (k, &b) in d.iter().enumerate().skip(2) {
-                let hi = self.al.ret_hi[self.in_isr() as usize] + (k - 2) as u8;
-                self.asm.i(Movf(hi, W));
+                let hi = self.al.ret_hi[self.in_isr() as usize] + (k - 2) as u16;
+                self.mem(hi, |f| Movf(f, W));
                 self.st(b);
             }
         }
@@ -974,15 +1140,15 @@ impl<'a> Gen<'a> {
 
     /// Cuenta atras con 1 a 3 contadores (valores efectivos 1..=256; el registro 0 vale 256) en `ws`.
     /// Con una sola etiqueta de retorno: cada `DECFSZ` que no llega a 0 salta de vuelta al primero.
-    fn count_loops(&mut self, ws: u8, v: &[u64]) {
+    fn count_loops(&mut self, ws: u16, v: &[u64]) {
         for (i, &k) in v.iter().enumerate() {
             self.asm.i(Movlw((k & 0xFF) as u8));
-            self.asm.i(Movwf(ws + i as u8));
+            self.mem(ws + i as u16, Movwf);
         }
         let l = self.asm.label("espera");
         self.asm.place(l);
         for i in 0..v.len() {
-            self.asm.i(Decfsz(ws + i as u8, F));
+            self.mem(ws + i as u16, |f| Decfsz(f, F));
             self.asm.goto(l);
         }
     }
@@ -990,7 +1156,7 @@ impl<'a> Gen<'a> {
     /// Emite codigo que dura **exactamente** `n` ciclos. Formulas (derivadas del recuento de ciclos de
     /// `DECFSZ`/`GOTO` y comprobadas contra el simulador): un contador `3a+1`, dos `4+3a+770b-769`,
     /// tres `6+3a+770b+197122c-197889`; lo que sobra (hasta 6 ciclos) se completa con relleno.
-    fn exact_cycles(&mut self, mut n: u64, ws: u8) {
+    fn exact_cycles(&mut self, mut n: u64, ws: u16) {
         const BLOCK: u64 = 50_000_000;
         while n > BLOCK {
             self.exact_block(BLOCK, ws);
@@ -999,7 +1165,7 @@ impl<'a> Gen<'a> {
         self.exact_block(n, ws);
     }
 
-    fn exact_block(&mut self, n: u64, ws: u8) {
+    fn exact_block(&mut self, n: u64, ws: u16) {
         if n <= 16 {
             return self.pad(n);
         }
@@ -1054,18 +1220,18 @@ impl<'a> Gen<'a> {
                 self.ld(b[1]);
                 self.st(hi);
                 let (done, top) = (self.asm.label("espera.fin"), self.asm.label("espera.vuelta"));
-                self.asm.i(Movf(lo, W));
-                self.asm.i(Iorwf(hi, W));
+                self.mem(lo, |f| Movf(f, W));
+                self.mem(hi, |f| Iorwf(f, W));
                 self.asm.i(Btfsc(STATUS, BIT_Z));
                 self.asm.goto(done); // cantidad 0: no espera
                 self.asm.place(top);
                 self.exact_cycles(per - 9, ws);
                 self.asm.i(Movlw(1));
-                self.asm.i(Subwf(lo, F));
+                self.mem(lo, |f| Subwf(f, F));
                 self.asm.i(Btfss(STATUS, BIT_C));
-                self.asm.i(Decf(hi, F)); // 16 bits: el prestamo baja el byte alto
-                self.asm.i(Movf(lo, W));
-                self.asm.i(Iorwf(hi, W));
+                self.mem(hi, |f| Decf(f, F)); // 16 bits: el prestamo baja el byte alto
+                self.mem(lo, |f| Movf(f, W));
+                self.mem(hi, |f| Iorwf(f, W));
                 self.asm.i(Btfss(STATUS, BIT_Z));
                 self.asm.goto(top);
                 self.asm.i(Nop); // iguala la ultima vuelta: el salto no tomado cuesta 1 ciclo menos
@@ -1082,7 +1248,7 @@ impl<'a> Gen<'a> {
             B::Reg(r) => {
                 // sin parpadeos intermedios: se decide antes de tocar el pin
                 let (clear, end) = (self.asm.label("pin.clr"), self.asm.label("pin.fin"));
-                self.asm.i(Movf(r, W)); // Z = 1 si el valor es 0
+                self.mem(r, |f| Movf(f, W)); // Z = 1 si el valor es 0
                 self.asm.i(Btfsc(STATUS, BIT_Z));
                 self.asm.goto(clear);
                 self.asm.i(Bsf(reg, bit));
@@ -1149,9 +1315,9 @@ impl<'a> Gen<'a> {
             I::PinGet { dst, pin } => {
                 let (reg, bit) = port_reg(&self.m.pins[*pin])?;
                 let d = self.regs(*dst)?[0];
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.asm.i(Btfsc(reg, bit));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
                 Ok(())
             }
         }
@@ -1167,7 +1333,7 @@ impl<'a> Gen<'a> {
             }
             for (k, &byte) in b.iter().enumerate().skip(2) {
                 self.ld(byte);
-                let hi = self.al.ret_hi[self.in_isr() as usize] + (k - 2) as u8;
+                let hi = self.al.ret_hi[self.in_isr() as usize] + (k - 2) as u16;
                 self.st(hi);
             }
             self.ld(b[0]); // el byte bajo sale en W
@@ -1326,8 +1492,11 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
             return Err(CodegenError::Device(format!("el programa declara '{d}' pero se compila para '{}'", opts.device)));
         }
     }
-    if opts.ram_start > opts.ram_end || opts.ram_end >= W_TEMP as u16 {
-        return Err(CodegenError::Device(format!("rango de RAM invalido {:#x}-{:#x}: debe terminar antes de la zona comun que usa la ABI ({:#x})", opts.ram_start, opts.ram_end, W_TEMP)));
+    if opts.ram.first().is_none_or(|r| r.0 >> 7 != 0) {
+        return Err(CodegenError::Device("falta el rango de RAM del banco 0".into()));
+    }
+    if let Some(&(a, z)) = opts.ram.iter().find(|&&(a, z)| a > z || a >> 7 != z >> 7 || z & 0x7F >= u16::from(W_TEMP) || z > 0x1FF) {
+        return Err(CodegenError::Device(format!("rango de RAM invalido {a:#x}-{z:#x}: debe estar dentro de un banco y terminar antes de la zona comun que usa la ABI ({W_TEMP:#x})")));
     }
     let main = m.functions.iter().position(|f| f.name == "main").ok_or(CodegenError::NoMain)?;
     let isrs: Vec<usize> = (0..m.functions.len()).filter(|&i| m.functions[i].is_interrupt).collect();
@@ -1422,10 +1591,10 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
         for k in 0..n {
             let byte = (v >> (8 * k)) as u8;
             if byte == 0 {
-                g.asm.i(Clrf(addr + k as u8));
+                g.mem(addr + k as u16, Clrf);
             } else {
                 g.asm.i(Movlw(byte));
-                g.asm.i(Movwf(addr + k as u8));
+                g.st(addr + k as u16);
             }
         }
     }
@@ -1436,27 +1605,33 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
             // con valores iniciales: MOVLW/MOVWF por cada elemento distinto de cero (CLRF para los ceros)
             for (k, &byte) in init.iter().enumerate() {
                 if byte == 0 {
-                    g.asm.i(Clrf(base + k as u8));
+                    g.mem(base + k as u16, Clrf);
                 } else {
                     g.asm.i(Movlw(byte));
-                    g.asm.i(Movwf(base + k as u8));
+                    g.st(base + k as u16);
                 }
             }
         } else if *n <= 4 {
             for k in 0..*n {
-                g.asm.i(Clrf(base + k as u8));
+                g.mem(base + k as u16, Clrf);
             }
         } else {
             let top = g.asm.label("arr.cero");
-            g.asm.i(Movlw(base));
+            g.asm.i(Movlw((base & 0xFF) as u8));
             g.asm.i(Movwf(FSR));
+            if base > 0xFF {
+                g.asm.i(Bsf(STATUS, BIT_IRP));
+            }
             g.asm.place(top);
             g.asm.i(Clrf(INDF));
             g.asm.i(Incf(FSR, F));
-            g.asm.i(Movlw(base + *n as u8));
+            g.asm.i(Movlw(((base + *n as u16) & 0xFF) as u8));
             g.asm.i(Xorwf(FSR, W));
             g.asm.i(Btfss(STATUS, BIT_Z));
             g.asm.goto(top);
+            if base > 0xFF {
+                g.asm.i(Bcf(STATUS, BIT_IRP));
+            }
         }
     }
     let mut ports: Vec<u8> = Vec::new();
@@ -1488,6 +1663,8 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     }
     g.emit_roms();
     g.emit_runtime();
+
+    lower_banks(&mut g.asm)?;
 
     // ---- ensamblado: direcciones y etiquetas ----
     let mut addr_of = vec![None::<u32>; g.asm.names.len()];
@@ -1604,7 +1781,7 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     let globals = m.globals.iter().enumerate().map(|(i, gl)| GlobalSym { name: gl.name.clone(), addr: g.al.globals[i], ty: gl.ty, is_const: gl.is_const }).collect();
     let functions = live.iter().map(|&fi| (m.functions[fi].name.clone(), addr_of[g.fn_labels[&fi]].unwrap())).collect();
     let arrays = m.arrays.iter().enumerate().map(|(i, (n, len))| ArraySym { name: n.clone(), addr: g.al.arrays[i], len: *len }).collect();
-    Ok(Compiled { timing: g.timing, uart: g.uart_report, image, globals, arrays, functions, listing, flash_words, ram_bytes: g.al.used })
+    Ok(Compiled { timing: g.timing, uart: g.uart_report, image, globals, arrays, functions, listing, flash_words, ram_bytes: g.al.used, ram_by_bank: g.al.by_bank })
 }
 
 // ---- temporizadores (pyxpic.periph.timer) ---------------------------------------------------------------
@@ -1688,7 +1865,7 @@ impl<'a> Gen<'a> {
         match self.bytes(index)?[0] {
             B::Imm(k) => self.asm.i(Movlw(k.min((n - 1) as u8))),
             B::Reg(r) => {
-                self.asm.i(Movf(r, W));
+                self.mem(r, |f| Movf(f, W));
                 if n < 256 {
                     self.asm.i(Sublw((n - 1) as u8));
                     self.asm.i(Btfss(STATUS, BIT_C));
@@ -1697,12 +1874,12 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        self.asm.i(Movwf(d));
+        self.mem(d, Movwf);
         self.asm.items.push(Item::HighOf(label));
         self.asm.i(Movwf(PCLATH));
-        self.asm.i(Movf(d, W));
+        self.mem(d, |f| Movf(f, W));
         self.asm.call(label);
-        self.asm.i(Movwf(d));
+        self.mem(d, Movwf);
         if self.multi {
             self.asm.items.push(Item::PageHere); // solo los bits de pagina: W lleva el valor
         } else {
@@ -1753,7 +1930,7 @@ impl<'a> Gen<'a> {
                 if pos != 0 {
                     return Err(CodegenError::Unsupported("TX9D no es el bit 0 de su registro".into()));
                 }
-                self.asm.i(Movf(r, W));
+                self.mem(r, |f| Movf(f, W));
                 self.asm.i(Andlw(1));
                 self.banked(addr, |g, f| {
                     g.asm.i(Bcf(f, 0));
@@ -1768,23 +1945,24 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
-    /// `FSR` = direccion del elemento `index` de un arreglo del banco 0, con el indice saturado a `len - 1` (igual que las tablas Rom):
+    /// `FSR` = byte bajo de la direccion del elemento `index`, con el indice saturado a `len - 1` (igual que las tablas Rom):
     ///
     /// ```text
     ///   MOVF  index,W / SUBLW len-1 / BTFSS STATUS,C / CLRW / SUBLW len-1   ; satura un indice >= len a len-1
     ///   ADDLW base / MOVWF FSR                                              ; 9 ciclos con el indice variable, sin importar el valor
     /// ```
     ///
-    /// Requiere IRP = 0 (la ABI lo mantiene) y que el arreglo este en el banco 0.
+    /// Un arreglo entero queda dentro de un banco. Con `IRP` = 0 (invariante de la ABI) `FSR` alcanza los bancos 0 y 1; para los bancos
+    /// 2 y 3 se pone `IRP` = 1 solo durante el acceso a `INDF` (`indf`).
     fn arr_fsr(&mut self, arr: usize, index: B) {
         let len = self.m.arrays[arr].1;
-        let base = self.al.arrays[arr];
+        let base = (self.al.arrays[arr] & 0xFF) as u8;
         match index {
             B::Imm(k) => {
                 self.asm.i(Movlw(base + (k as usize).min(len - 1) as u8));
             }
             B::Reg(r) => {
-                self.asm.i(Movf(r, W));
+                self.mem(r, |f| Movf(f, W));
                 self.asm.i(Sublw(len as u8 - 1));
                 self.asm.i(Btfss(STATUS, BIT_C));
                 self.asm.i(Clrw);
@@ -1795,17 +1973,29 @@ impl<'a> Gen<'a> {
         self.asm.i(Movwf(FSR));
     }
 
-    /// `dst = ARR[index]`: un indice constante es un acceso directo (2 ciclos); uno variable, con `FSR` e `INDF`.
+    /// Una instruccion sobre `INDF` apuntando al arreglo `arr`.
+    fn indf(&mut self, arr: usize, inst: Inst) {
+        let high = self.al.arrays[arr] > 0xFF;
+        if high {
+            self.asm.i(Bsf(STATUS, BIT_IRP));
+        }
+        self.asm.i(inst);
+        if high {
+            self.asm.i(Bcf(STATUS, BIT_IRP));
+        }
+    }
+
+    /// `dst = ARR[index]`: un indice constante es un acceso directo; uno variable, con `FSR` e `INDF`.
     fn arr_get(&mut self, dst: Place, arr: usize, index: &Operand) -> Result<(), CodegenError> {
         let d = self.regs(dst)?[0];
         match self.bytes(index)?[0] {
             B::Imm(k) => {
-                let addr = self.al.arrays[arr] + (k as usize).min(self.m.arrays[arr].1 - 1) as u8;
-                self.asm.i(Movf(addr, W));
+                let addr = self.al.arrays[arr] + (k as usize).min(self.m.arrays[arr].1 - 1) as u16;
+                self.mem(addr, |f| Movf(f, W));
             }
             r => {
                 self.arr_fsr(arr, r);
-                self.asm.i(Movf(INDF, W));
+                self.indf(arr, Movf(INDF, W));
             }
         }
         self.st(d);
@@ -1817,14 +2007,14 @@ impl<'a> Gen<'a> {
         let v = self.bytes(value)?[0];
         match self.bytes(index)?[0] {
             B::Imm(k) => {
-                let addr = self.al.arrays[arr] + (k as usize).min(self.m.arrays[arr].1 - 1) as u8;
+                let addr = self.al.arrays[arr] + (k as usize).min(self.m.arrays[arr].1 - 1) as u16;
                 self.ld(v);
-                self.asm.i(Movwf(addr));
+                self.st(addr);
             }
             r => {
                 self.arr_fsr(arr, r);
                 self.ld(v);
-                self.asm.i(Movwf(INDF));
+                self.indf(arr, Movwf(INDF));
             }
         }
         Ok(())
@@ -1833,9 +2023,9 @@ impl<'a> Gen<'a> {
     fn uart_flag(&mut self, flag: &str, dst: Place) -> Result<(), CodegenError> {
         let (addr, bit) = self.bit_loc(flag)?;
         let d = self.regs(dst)?[0];
-        self.asm.i(Clrf(d));
+        self.mem(d, Clrf);
         self.asm.i(Btfsc(addr as u8, bit));
-        self.asm.i(Incf(d, F));
+        self.mem(d, |f| Incf(f, F));
         Ok(())
     }
 
@@ -1891,9 +2081,9 @@ impl<'a> Gen<'a> {
                 let d = self.regs(dst.expect("Read9/Recv9 llevan destino"))?;
                 // RX9D es del caracter que esta a punto de salir del FIFO: se lee ANTES que RCREG, que lo saca (12.1.2.4)
                 let (addr, bit) = self.bit_loc("RX9D")?;
-                self.asm.i(Clrf(d[1]));
+                self.mem(d[1], Clrf);
                 self.asm.i(Btfsc(addr as u8, bit));
-                self.asm.i(Incf(d[1], F));
+                self.mem(d[1], |f| Incf(f, F));
                 let rcreg = self.reg_bank0("RCREG")?;
                 self.asm.i(Movf(rcreg, W));
                 self.st(d[0]);
@@ -1915,11 +2105,11 @@ impl<'a> Gen<'a> {
                 // TRMT esta en el banco 1: se lee con MOVF y se aisla con ANDLW (no se puede saltar entre bancos)
                 let d = self.regs(dst.expect("Sending lleva destino"))?[0];
                 let (addr, bit) = self.bit_loc("TRMT")?;
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.banked(addr, |g, f| g.asm.i(Movf(f, W)));
                 self.asm.i(Andlw(1 << bit));
                 self.asm.i(Btfsc(STATUS, BIT_Z)); // TRMT = 0: el registro de desplazamiento esta ocupado
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
             UartOp::ClearOverrun => {
                 // OERR solo se borra apagando y volviendo a encender CREN (12.1.2.5)
@@ -1937,31 +2127,31 @@ impl<'a> Gen<'a> {
             BitsOp::SetCarry => self.asm.i(Bsf(STATUS, BIT_C)),
             BitsOp::Carry => {
                 let d = self.regs(dst.expect("Carry lleva destino"))?[0];
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.asm.i(Btfsc(STATUS, BIT_C));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
             BitsOp::Swap => {
                 let d = self.regs(dst.expect("Swap lleva destino"))?[0];
                 match self.bytes(src.expect("Swap lleva valor"))?[0] {
                     B::Imm(k) => self.asm.i(Movlw(k.rotate_left(4))),
                     B::Reg(r) if r == d => {
-                        self.asm.i(Swapf(r, F));
+                        self.mem(r, |f| Swapf(f, F));
                         return Ok(());
                     }
-                    B::Reg(r) => self.asm.i(Swapf(r, W)),
+                    B::Reg(r) => self.mem(r, |f| Swapf(f, W)),
                 }
                 self.st(d);
             }
             BitsOp::RolC | BitsOp::RorC => {
                 let B::Reg(r) = self.bytes(src.expect("la rotacion lleva una variable"))?[0] else { unreachable!("el verificador exige una variable") };
-                let rot = |dest| if op == BitsOp::RolC { Rlf(r, dest) } else { Rrf(r, dest) };
+                let rot = |dest| move |f| if op == BitsOp::RolC { Rlf(f, dest) } else { Rrf(f, dest) };
                 match dst.map(|d| self.regs(d)).transpose()? {
                     // `x = rol_c(x)` o `rol_c(x)` suelto: se rota en su sitio, una sola instruccion
-                    None => self.asm.i(rot(F)),
-                    Some(d) if d[0] == r => self.asm.i(rot(F)),
+                    None => self.mem(r, rot(F)),
+                    Some(d) if d[0] == r => self.mem(r, rot(F)),
                     Some(d) => {
-                        self.asm.i(rot(W));
+                        self.mem(r, rot(W));
                         self.st(d[0]);
                     }
                 }
@@ -1971,13 +2161,13 @@ impl<'a> Gen<'a> {
                 let B::Reg(r) = regs[(n / 8) as usize] else { unreachable!("el verificador exige una variable") };
                 let bit = n % 8;
                 match op {
-                    BitsOp::BitSet(_) => self.asm.i(Bsf(r, bit)),
-                    BitsOp::BitClear(_) => self.asm.i(Bcf(r, bit)),
+                    BitsOp::BitSet(_) => self.mem(r, |f| Bsf(f, bit)),
+                    BitsOp::BitClear(_) => self.mem(r, |f| Bcf(f, bit)),
                     _ => {
                         let d = self.regs(dst.expect("BitTest lleva destino"))?[0];
-                        self.asm.i(Clrf(d));
-                        self.asm.i(Btfsc(r, bit));
-                        self.asm.i(Incf(d, F));
+                        self.mem(d, Clrf);
+                        self.mem(r, |f| Btfsc(f, bit));
+                        self.mem(d, |f| Incf(f, F));
                     }
                 }
             }
@@ -2036,9 +2226,9 @@ impl<'a> Gen<'a> {
             AdcOp::Go => self.bit_op("GO_DONE", true)?,
             AdcOp::Done => {
                 let d = self.regs(dst.expect("Done lleva destino"))?[0];
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.asm.i(Btfss(go_addr as u8, go_bit));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
             AdcOp::Result => self.adc_result(dst.expect("Result lleva destino"))?,
             AdcOp::Read(n) => {
@@ -2102,11 +2292,11 @@ impl<'a> Gen<'a> {
                     CompOp::Out => {
                         let d = self.regs(dst.expect("Out lleva destino"))?[0];
                         let out = self.bit_pos(&format!("C{n}OUT"))?;
-                        self.asm.i(Clrf(d));
+                        self.mem(d, Clrf);
                         self.banked(con0, |g, f| g.asm.i(Movf(f, W)));
                         self.asm.i(Andlw(1 << out));
                         self.asm.i(Btfss(STATUS, BIT_Z));
-                        self.asm.i(Incf(d, F));
+                        self.mem(d, |f| Incf(f, F));
                     }
                 }
             }
@@ -2185,12 +2375,12 @@ impl<'a> Gen<'a> {
                 if let Some(dst) = dst {
                     let d = self.regs(dst)?[0];
                     let (addr, ackstat) = self.bit_loc("ACKSTAT")?;
-                    self.asm.i(Clrf(d));
+                    self.mem(d, Clrf);
                     self.banked(addr, |g, f| g.asm.i(Movf(f, W)));
                     self.asm.i(Andlw(1 << ackstat));
                     // ACKSTAT = 0: el esclavo respondio
                     self.asm.i(Btfsc(STATUS, BIT_Z));
-                    self.asm.i(Incf(d, F));
+                    self.mem(d, |f| Incf(f, F));
                 }
             }
             I2cOp::Read => {
@@ -2202,7 +2392,7 @@ impl<'a> Gen<'a> {
                 self.asm.i(Movf(sspbuf, W)); // se lee siempre: baja BF
                 if let Some(dst) = dst {
                     let d = self.regs(dst)?[0];
-                    self.asm.i(Movwf(d));
+                    self.mem(d, Movwf);
                 }
                 // 13.4.10: ACKDT = 0 es ACK, 1 es NACK
                 match *ack {
@@ -2257,7 +2447,7 @@ impl<'a> Gen<'a> {
                 self.asm.i(Movf(sspbuf, W));
                 if let Some(dst) = dst {
                     let d = self.regs(dst)?[0];
-                    self.asm.i(Movwf(d));
+                    self.mem(d, Movwf);
                 }
             }
         }
@@ -2339,11 +2529,11 @@ impl<'a> Gen<'a> {
             }
             EepromOp::Busy | EepromOp::Failed => {
                 let (bit, d) = (if call.op == EepromOp::Busy { wr } else { wrerr }, self.regs(dst.expect("la consulta lleva destino"))?[0]);
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.banked(eecon1, |g, f| g.asm.i(Movf(f, W)));
                 self.asm.i(Andlw(1 << bit));
                 self.asm.i(Btfss(STATUS, BIT_Z));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
         }
         Ok(())
@@ -2403,7 +2593,7 @@ impl<'a> Gen<'a> {
                     B::Reg(r) => {
                         // 0..3 -> bits 5:4 (el nibble bajo pasa al alto)
                         debug_assert_eq!(dc0, 4);
-                        self.asm.i(Swapf(r, W));
+                        self.mem(r, |f| Swapf(f, W));
                         self.asm.i(Andlw(3 << dc0));
                     }
                 }
@@ -2417,7 +2607,7 @@ impl<'a> Gen<'a> {
     // ---- rutinas de runtime: * // % y desplazamientos por una cantidad variable (docs/sdk-runtime.md) ----
 
     /// Base del bloque de trabajo de las rutinas del contexto actual: A, B y R (de `rt_w` bytes cada uno), CNT, M y SGN.
-    fn rt_base(&self) -> u8 {
+    fn rt_base(&self) -> u16 {
         if self.in_isr() {
             self.al.rt[1]
         } else {
@@ -2441,25 +2631,25 @@ impl<'a> Gen<'a> {
     }
 
     /// Un paso de desplazamiento de un bit sobre `d` (byte bajo primero).
-    fn shift_step(&mut self, d: &[u8], op: BinOp, signed: bool) {
+    fn shift_step(&mut self, d: &[u16], op: BinOp, signed: bool) {
         match (op, signed) {
             (BinOp::Shl, _) => {
                 self.asm.i(Bcf(STATUS, BIT_C));
                 for &r in d {
-                    self.asm.i(Rlf(r, F));
+                    self.mem(r, |f| Rlf(f, F));
                 }
             }
             (_, false) => {
                 self.asm.i(Bcf(STATUS, BIT_C));
                 for &r in d.iter().rev() {
-                    self.asm.i(Rrf(r, F));
+                    self.mem(r, |f| Rrf(f, F));
                 }
             }
             (_, true) => {
                 let hi = *d.last().unwrap();
-                self.asm.i(Rlf(hi, W)); // C = signo
+                self.mem(hi, |f| Rlf(f, W)); // C = signo
                 for &r in d.iter().rev() {
-                    self.asm.i(Rrf(r, F));
+                    self.mem(r, |f| Rrf(f, F));
                 }
             }
         }
@@ -2467,7 +2657,7 @@ impl<'a> Gen<'a> {
 
     /// `x << n` / `x >> n` con `n` en una variable: un bucle en linea (sin CALL ni RAM propia; usa el byte de trabajo del
     /// contexto). La cantidad se acota al ancho del tipo: un desplazamiento de `8 * bytes` o mas da 0 (o el signo).
-    fn var_shift(&mut self, d: &[u8], op: BinOp, signed: bool, lhs: &Operand, rhs: &Operand) -> Result<(), CodegenError> {
+    fn var_shift(&mut self, d: &[u16], op: BinOp, signed: bool, lhs: &Operand, rhs: &Operand) -> Result<(), CodegenError> {
         let l = self.bytes(lhs)?;
         for i in 0..d.len() {
             self.ld(l[i]);
@@ -2481,7 +2671,7 @@ impl<'a> Gen<'a> {
             // un byte alto distinto de cero es una cantidad enorme
             let ok = self.asm.label("shift.cnt");
             match hi {
-                B::Reg(r) => self.asm.i(Movf(r, F)),
+                B::Reg(r) => self.mem(r, |f| Movf(f, F)),
                 B::Imm(k) => {
                     self.asm.i(Movlw(k));
                     self.asm.i(Iorlw(0));
@@ -2496,18 +2686,18 @@ impl<'a> Gen<'a> {
         let width = (8 * d.len()) as u8;
         let (capped, top, done) = (self.asm.label("shift.cap"), self.asm.label("shift.lazo"), self.asm.label("shift.fin"));
         self.asm.i(Movlw(width));
-        self.asm.i(Subwf(s0, W)); // C = (cantidad >= ancho)
+        self.mem(s0, |f| Subwf(f, W)); // C = (cantidad >= ancho)
         self.asm.i(Btfss(STATUS, BIT_C));
         self.asm.goto(capped);
         self.asm.i(Movlw(width));
         self.st(s0);
         self.asm.place(capped);
         self.asm.place(top);
-        self.asm.i(Movf(s0, F));
+        self.mem(s0, |f| Movf(f, F));
         self.asm.i(Btfsc(STATUS, BIT_Z));
         self.asm.goto(done);
         self.shift_step(d, op, signed);
-        self.asm.i(Decf(s0, F));
+        self.mem(s0, |f| Decf(f, F));
         self.asm.goto(top);
         self.asm.place(done);
         Ok(())
@@ -2544,7 +2734,7 @@ impl<'a> Gen<'a> {
                         }
                         _ => {
                             for &r in &d {
-                                self.asm.i(Clrf(r));
+                                self.mem(r, Clrf);
                             }
                         }
                     }
@@ -2581,20 +2771,20 @@ impl<'a> Gen<'a> {
         let isr = self.in_isr();
         let label = self.rt_label(isr, kind_id, n);
         let base = self.rt_base();
-        let w = self.al.rt_w[self.in_isr() as usize] as u8;
+        let w = self.al.rt_w[self.in_isr() as usize] as u16;
         let (a, b, r) = (base, base + w, base + 2 * w);
         let (l, rr) = (self.bytes(lhs)?, self.bytes(rhs)?);
         for i in 0..n {
             self.ld(l[i]);
-            self.st(a + i as u8);
+            self.st(a + i as u16);
             self.ld(rr[i]);
-            self.st(b + i as u8);
+            self.st(b + i as u16);
         }
         self.call_to(label);
         // la multiplicacion y el modulo dejan el resultado en R; el cociente queda en A
         let from = if op == BinOp::Div { a } else { r };
         for i in 0..n {
-            self.asm.i(Movf(from + i as u8, W));
+            self.mem(from + i as u16, |f| Movf(f, W));
             self.st(d[i]);
         }
         Ok(())
@@ -2608,7 +2798,7 @@ impl<'a> Gen<'a> {
             i += 1;
             self.force_isr = Some(isr);
             let base = if isr { self.al.rt[1] } else { self.al.rt[0] };
-            let w = self.al.rt_w[isr as usize] as u8;
+            let w = self.al.rt_w[isr as usize] as u16;
             let (a, b, r, cnt, m, sgn) = (base, base + w, base + 2 * w, base + 3 * w, base + 3 * w + 1, base + 3 * w + 2);
             let label = self.rt_labels[&(isr, kind, n)];
             self.asm.items.push(Item::FuncStart(label));
@@ -2626,22 +2816,22 @@ impl<'a> Gen<'a> {
         self.force_isr = None;
     }
 
-    fn emit_mul(&mut self, n: usize, a: u8, b: u8, r: u8, cnt: u8, m: u8) {
-        for i in 0..n as u8 {
-            self.asm.i(Clrf(r + i));
+    fn emit_mul(&mut self, n: usize, a: u16, b: u16, r: u16, cnt: u16, m: u16) {
+        for i in 0..n as u16 {
+            self.mem(r + i, Clrf);
         }
         self.asm.i(Movlw(8 * n as u8));
         self.st(cnt);
         let top = self.asm.label("mul.lazo");
         self.asm.place(top);
         self.asm.i(Bcf(STATUS, BIT_C));
-        for i in (0..n as u8).rev() {
-            self.asm.i(Rrf(b + i, F)); // C = bit bajo del multiplicador
+        for i in (0..n as u16).rev() {
+            self.mem(b + i, |f| Rrf(f, F)); // C = bit bajo del multiplicador
         }
-        self.asm.i(Clrf(m));
+        self.mem(m, Clrf);
         self.asm.i(Btfsc(STATUS, BIT_C));
-        self.asm.i(Comf(m, F)); // M = 0xFF si el bit es 1
-        for i in 0..n as u8 {
+        self.mem(m, |f| Comf(f, F)); // M = 0xFF si el bit es 1
+        for i in 0..n as u16 {
             if i > 0 && (i as usize) + 1 < n {
                 // byte intermedio: el acarreo de entrada se suma aparte para no perder el de salida (como en `add_mid`)
                 let s0 = self.scratch();
@@ -2649,122 +2839,122 @@ impl<'a> Gen<'a> {
                 self.asm.i(Btfsc(STATUS, BIT_C));
                 self.asm.i(Movlw(1));
                 self.st(s0);
-                self.asm.i(Movf(a + i, W));
-                self.asm.i(Andwf(m, W));
-                self.asm.i(Addwf(r + i, F));
+                self.mem(a + i, |f| Movf(f, W));
+                self.mem(m, |f| Andwf(f, W));
+                self.mem(r + i, |f| Addwf(f, F));
                 self.asm.i(Movlw(0));
                 self.asm.i(Btfsc(STATUS, BIT_C));
                 self.asm.i(Movlw(2));
-                self.asm.i(Addwf(s0, F));
-                self.asm.i(Movf(s0, W));
+                self.mem(s0, |f| Addwf(f, F));
+                self.mem(s0, |f| Movf(f, W));
                 self.asm.i(Andlw(1));
-                self.asm.i(Addwf(r + i, F));
-                self.asm.i(Btfsc(s0, 1));
+                self.mem(r + i, |f| Addwf(f, F));
+                self.mem(s0, |f| Btfsc(f, 1));
                 self.asm.i(Bsf(STATUS, BIT_C));
                 continue;
             }
-            self.asm.i(Movf(a + i, W));
-            self.asm.i(Andwf(m, W));
+            self.mem(a + i, |f| Movf(f, W));
+            self.mem(m, |f| Andwf(f, W));
             if i > 0 {
                 self.asm.i(Btfsc(STATUS, BIT_C));
                 self.asm.i(Addlw(1));
             }
-            self.asm.i(Addwf(r + i, F)); // R += A si el bit es 1
+            self.mem(r + i, |f| Addwf(f, F)); // R += A si el bit es 1
         }
         self.asm.i(Bcf(STATUS, BIT_C));
-        for i in 0..n as u8 {
-            self.asm.i(Rlf(a + i, F));
+        for i in 0..n as u16 {
+            self.mem(a + i, |f| Rlf(f, F));
         }
-        self.asm.i(Decfsz(cnt, F));
+        self.mem(cnt, |f| Decfsz(f, F));
         self.asm.goto(top);
         self.asm.i(Return);
     }
 
     /// Division por restas con restauracion: el cociente se forma en A, el resto en R. Con divisor 0 todos los
     /// bits del cociente son 1 y el resto es el dividendo.
-    fn emit_udivmod(&mut self, n: usize, a: u8, b: u8, r: u8, cnt: u8, m: u8) {
-        for i in 0..n as u8 {
-            self.asm.i(Clrf(r + i));
+    fn emit_udivmod(&mut self, n: usize, a: u16, b: u16, r: u16, cnt: u16, m: u16) {
+        for i in 0..n as u16 {
+            self.mem(r + i, Clrf);
         }
         self.asm.i(Movlw(8 * n as u8));
         self.st(cnt);
         let (top, skip) = (self.asm.label("div.lazo"), self.asm.label("div.sig"));
         self.asm.place(top);
         self.asm.i(Bcf(STATUS, BIT_C));
-        for i in 0..n as u8 {
-            self.asm.i(Rlf(a + i, F)); // el bit alto del dividendo sale por C...
+        for i in 0..n as u16 {
+            self.mem(a + i, |f| Rlf(f, F)); // el bit alto del dividendo sale por C...
         }
-        for i in 0..n as u8 {
-            self.asm.i(Rlf(r + i, F)); // ...y entra por el bit bajo del resto; C = bit que se pierde del resto
+        for i in 0..n as u16 {
+            self.mem(r + i, |f| Rlf(f, F)); // ...y entra por el bit bajo del resto; C = bit que se pierde del resto
         }
-        self.asm.i(Clrf(m));
+        self.mem(m, Clrf);
         self.asm.i(Btfsc(STATUS, BIT_C));
-        self.asm.i(Incf(m, F));
-        let (rb, bb): (Vec<B>, Vec<B>) = ((0..n as u8).map(|i| B::Reg(r + i)).collect(), (0..n as u8).map(|i| B::Reg(b + i)).collect());
+        self.mem(m, |f| Incf(f, F));
+        let (rb, bb): (Vec<B>, Vec<B>) = ((0..n as u16).map(|i| B::Reg(r + i)).collect(), (0..n as u16).map(|i| B::Reg(b + i)).collect());
         self.sub_flags(&rb, &bb, false); // C = (R >= B)
         self.asm.i(Btfsc(STATUS, BIT_C));
-        self.asm.i(Incf(m, F));
-        self.asm.i(Movf(m, F));
+        self.mem(m, |f| Incf(f, F));
+        self.mem(m, |f| Movf(f, F));
         self.asm.i(Btfsc(STATUS, BIT_Z));
         self.asm.goto(skip); // R < B: no se resta
-        let rregs: Vec<u8> = (0..n as u8).map(|i| r + i).collect();
+        let rregs: Vec<u16> = (0..n as u16).map(|i| r + i).collect();
         self.addsub_bytes(false, &rregs, &rb, &bb); // R -= B
-        self.asm.i(Bsf(a, 0)); // bit del cociente
+        self.mem(a, |f| Bsf(f, 0)); // bit del cociente
         self.asm.place(skip);
-        self.asm.i(Decfsz(cnt, F));
+        self.mem(cnt, |f| Decfsz(f, F));
         self.asm.goto(top);
         self.asm.i(Return);
     }
 
-    fn neg_bytes(&mut self, x: u8, n: usize) {
-        for i in 0..n as u8 {
-            self.asm.i(Comf(x + i, F));
+    fn neg_bytes(&mut self, x: u16, n: usize) {
+        for i in 0..n as u16 {
+            self.mem(x + i, |f| Comf(f, F));
         }
-        self.asm.i(Incf(x, F));
+        self.mem(x, |f| Incf(f, F));
         // el acarreo del +1 sube mientras el byte anterior dio 0 (Z)
-        for i in 1..n as u8 {
+        for i in 1..n as u16 {
             self.asm.i(Btfsc(STATUS, BIT_Z));
-            self.asm.i(Incf(x + i, F));
+            self.mem(x + i, |f| Incf(f, F));
         }
     }
 
     /// Division con signo: trunca hacia cero y el resto lleva el signo del dividendo (como C). Con divisor 0, igual que sin signo.
-    fn emit_sdivmod(&mut self, n: usize, a: u8, b: u8, r: u8, sgn: u8, udiv: Label) {
-        let hi = (n - 1) as u8;
+    fn emit_sdivmod(&mut self, n: usize, a: u16, b: u16, r: u16, sgn: u16, udiv: Label) {
+        let hi = (n - 1) as u16;
         let (nz, apos, bpos, n1, n2) = (self.asm.label("sdiv.nz"), self.asm.label("sdiv.ap"), self.asm.label("sdiv.bp"), self.asm.label("sdiv.q"), self.asm.label("sdiv.r"));
-        self.asm.i(Movf(b, W));
-        for i in 1..n as u8 {
-            self.asm.i(Iorwf(b + i, W));
+        self.mem(b, |f| Movf(f, W));
+        for i in 1..n as u16 {
+            self.mem(b + i, |f| Iorwf(f, W));
         }
         self.asm.i(Btfss(STATUS, BIT_Z));
         self.asm.goto(nz);
-        for i in 0..n as u8 {
-            self.asm.i(Movf(a + i, W));
+        for i in 0..n as u16 {
+            self.mem(a + i, |f| Movf(f, W));
             self.st(r + i); // resto = dividendo
             self.asm.i(Movlw(0xFF));
             self.st(a + i); // cociente = todo unos
         }
         self.asm.i(Return);
         self.asm.place(nz);
-        self.asm.i(Clrf(sgn));
-        self.asm.i(Btfss(a + hi, 7));
+        self.mem(sgn, Clrf);
+        self.mem(a + hi, |f| Btfss(f, 7));
         self.asm.goto(apos);
         self.neg_bytes(a, n);
         self.asm.i(Movlw(3));
         self.st(sgn);
         self.asm.place(apos);
-        self.asm.i(Btfss(b + hi, 7));
+        self.mem(b + hi, |f| Btfss(f, 7));
         self.asm.goto(bpos);
         self.neg_bytes(b, n);
         self.asm.i(Movlw(1));
-        self.asm.i(Xorwf(sgn, F));
+        self.mem(sgn, |f| Xorwf(f, F));
         self.asm.place(bpos);
         self.call_to(udiv);
-        self.asm.i(Btfss(sgn, 0));
+        self.mem(sgn, |f| Btfss(f, 0));
         self.asm.goto(n1);
         self.neg_bytes(a, n);
         self.asm.place(n1);
-        self.asm.i(Btfss(sgn, 1));
+        self.mem(sgn, |f| Btfss(f, 1));
         self.asm.goto(n2);
         self.neg_bytes(r, n);
         self.asm.place(n2);
@@ -2795,11 +2985,11 @@ impl<'a> Gen<'a> {
             RegOp::Value => {
                 // el bit se aisla con ANDLW porque entre el BTFSC y el resultado habria que cambiar de banco
                 let d = self.regs(dst.expect("Value lleva destino"))?[0];
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.banked(addr, |g, f| g.asm.i(Movf(f, W)));
                 self.asm.i(Andlw(mask));
                 self.asm.i(Btfss(STATUS, BIT_Z));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
             }
         }
         Ok(())
@@ -2852,7 +3042,7 @@ impl<'a> Gen<'a> {
                         self.asm.i(Movf(l, W));
                         self.st(d[0]);
                         self.asm.i(Movf(h, W));
-                        self.asm.i(Subwf(d[1], W));
+                        self.mem(d[1], |f| Subwf(f, W));
                         self.asm.i(Btfss(STATUS, BIT_Z));
                         self.asm.goto(retry);
                     }
@@ -2865,16 +3055,16 @@ impl<'a> Gen<'a> {
                     TimerId::T0 | TimerId::T2 => {
                         let r = self.reg_bank0(if t == TimerId::T0 { "TMR0" } else { "TMR2" })?;
                         self.ld(b[0]);
-                        self.st(r);
+                        self.st(r.into());
                     }
                     TimerId::T1 => {
                         // se pone a cero el byte bajo antes de escribir el alto para que un acarreo no ensucie la escritura
                         let (h, l) = (self.reg_bank0("TMR1H")?, self.reg_bank0("TMR1L")?);
                         self.asm.i(Clrf(l));
                         self.ld(b[1]);
-                        self.st(h);
+                        self.st(h.into());
                         self.ld(b[0]);
-                        self.st(l);
+                        self.st(l.into());
                     }
                 }
                 Ok(())
@@ -2885,9 +3075,9 @@ impl<'a> Gen<'a> {
                     return unsupported("la bandera del temporizador no esta en el banco 0");
                 }
                 let d = self.regs(dst.expect("Expired lleva destino"))?[0];
-                self.asm.i(Clrf(d));
+                self.mem(d, Clrf);
                 self.asm.i(Btfsc(addr as u8, bit));
-                self.asm.i(Incf(d, F));
+                self.mem(d, |f| Incf(f, F));
                 Ok(())
             }
             TimerOp::Clear => self.bit_op(Self::timer_flag(t), false),

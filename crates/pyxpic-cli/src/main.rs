@@ -79,10 +79,12 @@ fn analog_pins(pack: &DevicePack) -> std::collections::BTreeMap<u8, (char, u8)> 
     out
 }
 
-/// Parametros del backend tomados del Device Pack: RAM util del banco 0, tamano de programa y direcciones de CONFIG.
+/// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
 fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<pyxpic_pic14::Options, String> {
     let d = &pack.memory.data;
-    let first = d.gpr.first().ok_or("el pack no define RAM de propósito general")?;
+    if d.gpr.is_empty() {
+        return Err("el pack no define RAM de propósito general".into());
+    }
     if pack.config.words.is_empty() || d.common.start.0 == 0 {
         return Err("el pack no define palabras de configuracion o la zona comun".into());
     }
@@ -99,12 +101,53 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
         device: pack.device.name.clone(),
         program_words: pack.memory.program.words,
         clocks_per_cycle: pack.device.cpu.clocks_per_instruction,
-        ram_start: first.start.0 as u16,
-        ram_end: (d.common.start.0 - 1) as u16,
+        // cada rango sin la zona comun (70h-7Fh y sus espejos), que usa la ABI
+        ram: d
+            .gpr
+            .iter()
+            .map(|r| {
+                let common = d.common.start.0 & 0x7F;
+                let end = if r.end.0 & 0x7F >= common { (r.end.0 & !0x7F) | (common - 1) } else { r.end.0 };
+                (r.start.0 as u16, end as u16)
+            })
+            .collect(),
         config,
         registers: pack.registers.clone(),
         analog_pins: analog_pins(pack),
     })
+}
+
+/// `CLOCK` fija el oscilador (`FOSC`) y sus ajustes: se agregan a los de `--config`, y pedirlos tambien a mano es una contradiccion.
+fn clock_settings(module: &pyxpic_ir::ir::Module, settings: &mut Vec<(String, String)>) -> Result<(), String> {
+    let Some(cs) = &module.clock_source else { return Ok(()) };
+    if settings.iter().any(|(n, _)| n == "FOSC") {
+        return Err(format!("el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)", cs.kind.name(), cs.fosc));
+    }
+    settings.push(("FOSC".to_string(), cs.fosc.to_string()));
+    for (n, v) in &cs.extra_config {
+        if settings.iter().any(|(s, _)| s == n) {
+            return Err(format!("el programa declara 'CLOCK: {}' con ajustes que fijan {n} = {v}: quita --config {n}=...", cs.kind.name()));
+        }
+        settings.push((n.clone(), v.clone()));
+    }
+    Ok(())
+}
+
+/// Lo que haria fallar a `build` despues del analisis (RAM, tamaño del programa, configuracion): `check` lo informa sin escribir ningun archivo.
+fn check_backend(program: &pyxpic_frontend::Program, pack: &DevicePack, settings: &[(String, String)], optimize: bool) -> Option<String> {
+    let module = if optimize { pyxpic_ir::lower(program) } else { pyxpic_ir::lower_unoptimized(program) };
+    if let Err(errs) = pyxpic_ir::verify(&module) {
+        return Some(format!("error interno: la IR generada no es valida: {}", errs.join("; ")));
+    }
+    let mut settings = settings.to_vec();
+    let opts = match clock_settings(&module, &mut settings).and_then(|()| backend_options(pack, &settings)) {
+        Ok(o) => o,
+        Err(e) => return Some(e),
+    };
+    match pyxpic_pic14::compile(&module, &opts) {
+        Ok(_) | Err(pyxpic_pic14::CodegenError::NoMain) => None,
+        Err(e) => Some(e.to_string()),
+    }
 }
 
 fn fmt_ns(ns: f64) -> String {
@@ -636,6 +679,17 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             format!("el programa no declara su dispositivo: se usa {} del perfil de pyxpic.toml; ponlo en la primera linea ('from pyxpic.device import {}') para que el codigo diga que PIC espera y se compruebe contra el perfil", device_name.as_deref().unwrap_or("?"), device_name.as_deref().unwrap_or("PIC16F887")),
         );
     }
+    // `check` genera tambien el codigo (sin escribir nada): lo que solo sabe el backend (la RAM, el tamaño del programa) tiene que salir al verificar,
+    // no solo al compilar. Un archivo sin `main` (solo funciones) o sin dispositivo no tiene programa que generar.
+    if cmd == "check" {
+        let failure = match (&res.program, &pack) {
+            (Some(program), Some(pack)) if device_name.is_some() => check_backend(program, pack, &settings, optimize),
+            _ => None,
+        };
+        if let Some(message) = failure {
+            res.diagnostics.error("PYP2900", pyxpic_frontend::Span::new(0, 0), message);
+        }
+    }
     if json && cmd != "memory" {
         if cmd != "check" {
             eprintln!("--format json solo vale con check y memory: build e ir imprimen texto");
@@ -658,6 +712,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         }
     }
     if cmd == "check" {
+        if res.diagnostics.has_errors() {
+            return ExitCode::from(1);
+        }
         println!("{file}: ok");
         return ExitCode::SUCCESS;
     }
@@ -676,24 +733,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     }
     // build: IR -> instrucciones PIC14 -> Intel HEX
     let pack = pack.expect("comprobado arriba");
-    // `CLOCK: Crystal` fija el oscilador (FOSC): pedir otro con --config seria una contradiccion
-    if let Some(cs) = &module.clock_source {
-        if settings.iter().any(|(n, _)| n == "FOSC") {
-            eprintln!(
-                "{file}: error: el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)",
-                cs.kind.name(),
-                cs.fosc
-            );
-            return ExitCode::from(1);
-        }
-        settings.push(("FOSC".to_string(), cs.fosc.to_string()));
-        for (n, v) in &cs.extra_config {
-            if settings.iter().any(|(s, _)| s == n) {
-                eprintln!("{file}: error: el programa declara 'CLOCK: {}' con ajustes que fijan {n} = {v}: quita --config {n}=...", cs.kind.name());
-                return ExitCode::from(1);
-            }
-            settings.push((n.clone(), v.clone()));
-        }
+    if let Err(e) = clock_settings(&module, &mut settings) {
+        eprintln!("{file}: error: {e}");
+        return ExitCode::from(1);
     }
     let opts = match backend_options(&pack, &settings) {
         Ok(o) => o,
@@ -759,7 +801,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         println!("  Perfil:        {tn} ({})", pj.file.display());
     }
     println!("  Programa:      {} palabras", compiled.flash_words);
-    println!("  RAM:           {} bytes (banco 0)", compiled.ram_bytes);
+    let banks: Vec<String> = compiled.ram_by_bank.iter().enumerate().filter(|(_, n)| **n > 0).map(|(b, n)| format!("banco {b}: {n}")).collect();
+    let detail = if compiled.ram_by_bank[0] == compiled.ram_bytes { "banco 0".to_string() } else { banks.join(", ") };
+    println!("  RAM:           {} bytes ({detail})", compiled.ram_bytes);
     if let Some(hz) = module.clock_hz {
         let source = if module.clock_defaulted { "por defecto" } else { "declarado" };
         println!("  Reloj:         {hz} Hz ({source})");

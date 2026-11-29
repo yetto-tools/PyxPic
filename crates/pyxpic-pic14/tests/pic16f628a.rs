@@ -26,8 +26,7 @@ fn options(p: &DevicePack) -> Options {
     Options {
         device: p.device.name.clone(),
         program_words: p.memory.program.words,
-        ram_start: 0x20,
-        ram_end: 0x6F,
+        ram: vec![(0x20, 0x6F), (0xA0, 0xEF), (0x120, 0x14F)], // sus bancos (memory.json)
         config: p.config.build_words(),
         registers: p.registers.clone(),
         analog_pins: Default::default(),

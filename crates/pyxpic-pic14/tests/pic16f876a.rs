@@ -29,8 +29,6 @@ fn try_build(src: &str) -> Result<Compiled, CodegenError> {
         &Options {
             device: p.device.name.clone(),
             program_words: p.memory.program.words,
-            ram_start: 0x20,
-            ram_end: 0x6F,
             config: p.config.build_words(),
             registers: p.registers.clone(),
             analog_pins: Default::default(),

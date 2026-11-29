@@ -62,15 +62,17 @@ pub fn report(i: &Inputs) -> Value {
         })
         .collect();
 
-    // RAM: el compilador solo usa el banco 0 (docs/sdk-modulos.md y #26); el resto del chip se dice tal cual
+    // RAM: lo que el compilador puede usar es la RAM de proposito general de todos los bancos sin la zona comun
     let data = &mem.data;
-    let usable = (i.opts.ram_end - i.opts.ram_start + 1) as u64;
+    let size = |&(a, z): &(u16, u16)| (z - a + 1) as u64;
+    let usable: u64 = i.opts.ram.iter().map(size).sum();
     let ram_used = i.compiled.ram_bytes as u64;
     let common_bytes = (data.common.end.0 - data.common.start.0 + 1) as u64;
     let banks: Vec<Value> = (0..data.banks)
         .map(|b| {
             let capacity: u32 = data.gpr.iter().filter(|r| r.start.0 / data.bank_size == b).map(|r| r.len()).sum();
-            let (compiler_capacity, compiler_used) = if b == 0 { (usable, ram_used) } else { (0, 0) };
+            let compiler_capacity: u64 = i.opts.ram.iter().filter(|r| u32::from(r.0) / data.bank_size == b).map(size).sum();
+            let compiler_used = i.compiled.ram_by_bank.get(b as usize).copied().unwrap_or(0) as u64;
             json!({ "bank": b, "gpr_bytes": capacity, "compiler_capacity": compiler_capacity, "used": compiler_used })
         })
         .collect();
@@ -183,7 +185,7 @@ pub fn text(v: &Value, details: bool) -> String {
     );
     s += &format!("                     arranque y vectores: {} palabras; configuración: {} palabras (no cuentan como programa)\n", n("/program/startup_and_vectors"), n("/program/config_words"));
     s += &format!(
-        "  RAM de datos:      {} de {} bytes ({} %) en el banco 0, el único que usa el compilador por ahora; el chip tiene {} bytes y la zona común reserva {}\n",
+        "  RAM de datos:      {} de {} bytes ({} %) en todos los bancos; el chip tiene {} bytes y la zona común reserva {}\n",
         n("/ram/used"),
         n("/ram/compiler_usable"),
         pct_text(f("/ram/used_percent")),

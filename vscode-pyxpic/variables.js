@@ -68,7 +68,7 @@ function readyHtml(model) {
     ${stale}${declared}
     <section><div class="section-title"><h2>Predefinidas en uso</h2><span>${g.usedPredefined.length} / ${g.usedPredefined.length + g.freePredefined.length}</span></div>${used}
     <details><summary>Disponibles sin usar (${g.freePredefined.length})</summary><div class="chips">${free}</div></details></section>
-    <p class="footnote"><code>b0</code>..<code>b27</code> son BYTE (0 a 255) y <code>w0</code>..<code>w13</code> son WORD (0 a 65535); existen sin declarar. A diferencia de PICAXE no se solapan (<code>w0</code> no es <code>b0:b1</code>): usar los dos a la vez es un error. Cada variable ocupa su tamaño en el banco 0 de RAM solo si el programa la usa.</p>`;
+    <p class="footnote"><code>b0</code>..<code>b27</code> son BYTE (0 a 255) y <code>w0</code>..<code>w13</code> son WORD (0 a 65535); existen sin declarar. A diferencia de PICAXE no se solapan (<code>w0</code> no es <code>b0:b1</code>): usar los dos a la vez es un error. Cada variable ocupa su tamaño en la RAM solo si el programa la usa.</p>`;
 }
 
 function html(webview, extensionUri, model) {

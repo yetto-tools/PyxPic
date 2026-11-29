@@ -12,7 +12,7 @@ Antes de habilitar la sintaxis debe definirse expresamente si se permite declara
 
 - **Frontend:** analizar declaración, lectura y asignación indexada; comprobar tipo, capacidad e índices constantes; emitir diagnósticos con ubicación.
 - **IR e intérprete:** representar el almacenamiento mutable y las operaciones de lectura y escritura; definir el comportamiento de los índices variables y la inicialización. Validar las referencias y los tipos en el verificador IR.
-- **PIC14:** reservar RAM de forma explícita y contabilizar capacidad, temporales y acceso indirecto. El backend actual utiliza únicamente el banco 0 (`20h–6Fh`, 80 bytes compartidos por globales, locales y temporales); no prometer que un arreglo de 80 bytes cabrá en cualquier programa. Dar error si no cabe.
+- **PIC14:** reservar RAM de forma explícita y contabilizar capacidad, temporales y acceso indirecto. El backend usa la RAM de todos los bancos (352 bytes en el PIC16F887, compartidos por globales, locales y temporales); no prometer que un arreglo de 80 bytes cabrá en cualquier programa. Dar error si no cabe.
 - **Interrupciones:** preservar FSR y el estado de banco necesarios cuando el código principal y una ISR utilicen acceso indirecto. Probar una interrupción durante un acceso al arreglo y respetar el ABI documentado.
 - **Pruebas y documentación:** contrastar intérprete IR y simulador PIC14 para lectura, escritura, límites y RAM agotada; documentar sintaxis, inicialización, costo y restricciones. Probar cualquier ejemplo de recepción por separado antes de declararlo funcional.
 

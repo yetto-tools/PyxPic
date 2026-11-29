@@ -1019,3 +1019,40 @@ fn init_can_create_a_basic_project_that_checks_and_builds() {
     let o = pyxpic(&root(), &["init", dir.to_str().unwrap(), "--language", "cobol", "--devices-dir", &devices()]);
     assert!(!o.status.success() && !dir.exists(), "{}", text(&o));
 }
+
+#[test]
+fn check_reports_the_errors_only_the_backend_knows() {
+    let dir = tmp("check-ram");
+    let file = dir.join("ram.py");
+    std::fs::write(&file, "from pyxpic.device import PIC16F887\na: uint8[200]\nb: uint8[200]\n\ndef main() -> None:\n    a[0] = b[0]\n").unwrap();
+    let path = file.to_str().unwrap();
+    let result = pyxpic(&root(), &["check", path]);
+    assert_eq!(result.status.code(), Some(1), "{}", text(&result));
+    assert!(text(&result).contains("error[PYP2900]") && text(&result).contains("RAM"), "{}", text(&result));
+    assert!(!text(&result).contains(": ok"), "{}", text(&result));
+    let json = pyxpic(&root(), &["check", path, "--format", "json"]);
+    assert_eq!(json.status.code(), Some(1), "{}", text(&json));
+    assert!(text(&json).contains("\"PYP2900\"") && text(&json).contains("\"ok\": false"), "{}", text(&json));
+    // un archivo sin main no tiene programa que generar: check lo sigue aceptando
+    std::fs::write(&file, "from pyxpic.device import PIC16F887\n\ndef doble(x: uint8) -> uint8:\n    return x + x\n").unwrap();
+    let library = pyxpic(&root(), &["check", path]);
+    assert!(library.status.success(), "{}", text(&library));
+}
+
+#[test]
+fn the_ram_the_compiler_can_use_comes_from_each_device_pack() {
+    let dir = tmp("ram-por-pack");
+    for (device, usable) in [("PIC16F887", 352), ("PIC16F876A", 352), ("PIC16F628A", 208)] {
+        let file = dir.join(format!("{device}.py"));
+        std::fs::write(&file, format!("from pyxpic.device import {device}\na: uint8[80]\nb: uint8[40]\n\ndef main() -> None:\n    a[0] = b[0]\n")).unwrap();
+        let o = pyxpic(&root(), &["memory", file.to_str().unwrap(), "--format", "json"]);
+        assert!(o.status.success(), "{device}: {}", text(&o));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(v["ram"]["compiler_usable"], usable, "{device}");
+        assert_eq!(
+            (v["ram"]["used"].as_u64(), v["ram"]["banks"][0]["used"].as_u64(), v["ram"]["banks"][1]["used"].as_u64()),
+            (Some(121), Some(80), Some(41)),
+            "{device}: el arreglo de 80 llena el banco 0; el otro y el temporal van al banco 1"
+        );
+    }
+}

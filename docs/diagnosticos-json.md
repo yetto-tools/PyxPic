@@ -53,6 +53,10 @@ El orden de los campos de arriba es el de la salida y no hay que depender de él
 analizar **mientras se escribe**, con el texto del editor, guardado o no (`pyxpic.liveCheck`, activo por defecto): muestra el error, su causa y su solución en
 Problemas, y el origen dice qué analizador lo encontró (`PyxPic · sintaxis` o `PyxPic · semántica`).
 
+## Errores del generador de código (`PYP2900`)
+
+Con un dispositivo declarado y sin errores en el análisis, `check` (en texto y en JSON) genera también el código, sin escribir ningún archivo. Lo que haría fallar a `build` (la RAM no alcanza, el programa no cabe, algo que el backend no soporta todavía) sale como error `PYP2900`. El backend no conoce la línea del fuente, así que la posición es el comienzo del archivo. Un archivo sin `main` no se genera.
+
 ## Con errores de sintaxis
 
 Con errores de sintaxis también salen los errores de tipos de lo que el parser sí leyó (#4): en el ejemplo, el `300` fuera de rango (línea 10) y el error de sintaxis de la línea 11 salen juntos. No hay avisos mientras haya errores de sintaxis.
