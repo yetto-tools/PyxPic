@@ -121,7 +121,7 @@ solo se usa el núcleo y PORTB/TRISB, que coinciden). **En hardware (2026-11-28)
 - Del oscilador interno solo se admiten 4 MHz; el de 48 kHz (`PCON<OSCF>`) no.
 - Falta: límites eléctricos de los pines y los encapsulados SSOP y QFN.
 
-Esquemas ampliados para este chip: `config.json` versión 3 (`extra_bits`, campos de bits no contiguos) y `memory.json` versión 2
+Esquemas ampliados para este chip: `config.json` versión 3 (`extra_bits`, campos de bits no contiguos, y `aliases`, otros nombres que admite PIC-AS, tomados de `pic/dat/cfgdata` del DFP) y `memory.json` versión 2
 (`data.unimplemented`, huecos de un banco). Las versiones anteriores siguen siendo válidas.
 
 Criterios de aceptación (`crates/pyxpic-pic14/tests/pic16f628a.rs`): el pack valida; el ejemplo conmuta RB0 cada 500 ms en el simulador;

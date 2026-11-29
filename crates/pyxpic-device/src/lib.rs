@@ -300,6 +300,10 @@ pub struct ConfigField {
     /// Nombre del valor en el ensamblador PIC-AS (`CONFIG WDTE = OFF`) -> valor (texto decimal). Solo los que tienen nombre.
     #[serde(default)]
     pub names: BTreeMap<String, String>,
+    /// Otros nombres que PIC-AS admite para esos valores (schema 3), p. ej. `INTOSCIO` en el PIC16F628A. Solo los usa el
+    /// ensamblador; `--config` y `pyxpic.toml` usan `names`.
+    #[serde(default)]
+    pub aliases: BTreeMap<String, String>,
     /// Valor (como texto decimal) -> significado.
     pub values: BTreeMap<String, String>,
 }
@@ -757,6 +761,9 @@ impl DevicePack {
         }
         if self.config.schema_version < 3 && self.config.words.iter().any(|w| w.fields.iter().any(|f| !f.extra_bits.is_empty())) {
             e.push("config.json: extra_bits requiere schema_version 3".into());
+        }
+        if self.config.schema_version < 3 && self.config.words.iter().any(|w| w.fields.iter().any(|f| !f.aliases.is_empty())) {
+            e.push("config.json: aliases requiere schema_version 3".into());
         }
         if self.memory.schema_version < 2 && !self.memory.data.unimplemented.is_empty() {
             e.push("memory.json: data.unimplemented requiere schema_version 2".into());
@@ -1235,6 +1242,11 @@ impl DevicePack {
                             }
                         }
                         _ => e.push(format!("{ctx}.{}: el nombre '{n}' apunta a '{v}', que no es un valor del campo", f.name)),
+                    }
+                }
+                for (n, v) in &f.aliases {
+                    if f.names.contains_key(n) || !v.parse::<u64>().is_ok_and(|v| seen.contains(&v)) {
+                        e.push(format!("{ctx}.{}: el alias '{n}' repite un nombre o apunta a '{v}', que no es un valor del campo", f.name));
                     }
                 }
             }

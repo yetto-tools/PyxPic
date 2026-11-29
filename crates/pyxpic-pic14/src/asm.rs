@@ -59,8 +59,17 @@ pub struct EnvReg {
 pub struct EnvConfigField {
     pub name: String,
     pub lsb: u32,
-    pub width: u32,
+    /// Posicion en la palabra de cada bit del valor, del menos al mas significativo (puede no ser contigua).
+    pub positions: Vec<u32>,
+    /// Los nombres del Device Pack y sus alias de PIC-AS.
     pub names: BTreeMap<String, u64>,
+}
+
+impl EnvConfigField {
+    /// Los bits de la palabra que son de este campo.
+    fn mask(&self) -> u16 {
+        self.positions.iter().fold(0, |m, p| m | (1 << p))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -69,6 +78,13 @@ pub struct EnvConfigWord {
     pub address: u32,
     pub default: u16,
     pub fields: Vec<EnvConfigField>,
+}
+
+impl EnvConfigWord {
+    /// Los bits implementados: los de sus campos. Los demas conservan el valor por defecto, como en PIC-AS.
+    fn implemented(&self) -> u16 {
+        self.fields.iter().fold(0, |m, f| m | f.mask())
+    }
 }
 
 /// Lo que el ensamblador sabe del dispositivo (viene del Device Pack) y de la linea de ordenes.
@@ -108,7 +124,12 @@ impl AsmEnv {
                 fields: w
                     .fields
                     .iter()
-                    .map(|f| EnvConfigField { name: f.name.clone(), lsb: f.lsb, width: f.width, names: f.names.iter().filter_map(|(k, v)| v.parse().ok().map(|v| (k.clone(), v))).collect() })
+                    .map(|f| EnvConfigField {
+                        name: f.name.clone(),
+                        lsb: f.lsb,
+                        positions: f.positions().collect(),
+                        names: f.names.iter().chain(&f.aliases).filter_map(|(k, v)| v.parse().ok().map(|v| (k.clone(), v))).collect(),
+                    })
                     .collect(),
             })
             .collect();
@@ -1963,7 +1984,12 @@ fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, 
                     if !e.1.insert(w.name.clone()) {
                         errors.push(AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{} se configura dos veces", w.name) });
                     }
-                    e.0 = truncated as u16;
+                    let mask = w.implemented();
+                    let word = (w.default & !mask) | (truncated as u16 & mask);
+                    if word != truncated as u16 {
+                        warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} toca bits no implementados: se usa {word:#06x}", w.name) });
+                    }
+                    e.0 = word;
                 }
                 Ok(v) => errors.push(AsmError { line: c.line, col: c.col, code: "ASM004", message: format!("{} = {v}: la palabra de configuracion tiene 14 bits (0..=0x3FFF)", w.name) }),
                 Err(e) => errors.push(e),
@@ -1980,38 +2006,50 @@ fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, 
             });
             continue;
         };
-        // el valor es primero un nombre predefinido (ON, OFF, INTRC_NOCLKOUT...) y solo si no lo es, una constante
-        let value: Option<u64> = match c.value.as_slice() {
-            [(Tok::Ident(n) | Tok::Str(n), _)] if f.names.contains_key(n.as_str()) => Some(f.names[n.as_str()]),
+        // el valor es primero un nombre predefinido (ON, OFF, INTRC_NOCLKOUT...) y solo si no lo es, una constante.
+        // Un nombre da el valor logico del campo; una constante son los bits crudos desde `lsb`, como en PIC-AS: en un campo
+        // partido (FOSC del PIC16F628A, bits 4 y 1:0) `FOSC = 0x10` enciende el bit 4.
+        let mask = f.mask();
+        let bits: Option<u16> = match c.value.as_slice() {
+            [(Tok::Ident(n) | Tok::Str(n), _)] if f.names.contains_key(n.as_str()) => {
+                let v = f.names[n.as_str()];
+                Some(f.positions.iter().enumerate().fold(0, |word, (i, p)| word | ((((v >> i) & 1) as u16) << p)))
+            }
             toks => match eval(toks, &ctx, c.col) {
                 Ok(v) if v >= 0 => {
-                    let mask = (1u64 << f.width) - 1;
-                    let truncated = (v as u64) & mask;
-                    if v as u64 > mask {
-                        warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} excede {} bit(s): se usa {truncated}", f.name, f.width) });
+                    let raw = (v as u128) << f.lsb;
+                    let bits = (raw & mask as u128) as u16;
+                    if raw != bits as u128 {
+                        warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} excede los bits del campo: se usa {}", f.name, bits >> f.lsb) });
                     }
-                    Some(truncated)
+                    Some(bits)
                 }
                 Ok(v) => {
-                    errors.push(AsmError { line: c.line, col: c.col, code: "ASM004", message: format!("{} = {v}: el campo tiene {} bit(s)", f.name, f.width) });
+                    errors.push(AsmError { line: c.line, col: c.col, code: "ASM004", message: format!("{} = {v}: el campo tiene {} bit(s)", f.name, f.positions.len()) });
                     None
                 }
                 Err(e) => {
                     let names: Vec<&str> = f.names.keys().map(String::as_str).collect();
-                    let hint = if names.is_empty() { format!("un numero 0..={}", (1u64 << f.width) - 1) } else { format!("{} o un numero", names.join(", ")) };
+                    let hint = if names.is_empty() { format!("un numero 0..={}", mask >> f.lsb) } else { format!("{} o un numero", names.join(", ")) };
                     errors.push(AsmError { line: e.line, col: e.col, code: "ASM013", message: format!("valor no valido para {}: se esperaba {hint}", f.name) });
                     None
                 }
             },
         };
-        let Some(v) = value else { continue };
+        let Some(bits) = bits else { continue };
         let e = words.entry(w.address).or_insert((w.default, BTreeSet::new()));
         if !e.1.insert(f.name.clone()) {
             errors.push(AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{} se configura dos veces", f.name) });
             continue;
         }
-        let mask = (((1u32 << f.width) - 1) << f.lsb) as u16;
-        e.0 = (e.0 & !mask) | ((v as u16) << f.lsb);
+        e.0 = (e.0 & !mask) | bits;
+    }
+    // como PIC-AS: si se declara alguna palabra de configuracion se emiten todas, las demas con su valor por defecto.
+    // Las posiciones de ID no arrastran a las palabras de configuracion.
+    if env.config.iter().any(|w| words.contains_key(&w.address)) {
+        for w in &env.config {
+            words.entry(w.address).or_insert((w.default, BTreeSet::new()));
+        }
     }
     for (addr, (w, _)) in words {
         if let Err(e) = image.set(addr, w) {

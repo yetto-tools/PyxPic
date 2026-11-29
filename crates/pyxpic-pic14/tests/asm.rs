@@ -334,7 +334,7 @@ fn operands_that_do_not_fit_need_bankmask_or_pagemask() {
 fn config_settings_use_the_names_of_the_dfp_and_start_from_the_default_word() {
     let a = ok("CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF, PWRTE = OFF, MCLRE = OFF, CP = OFF, CPD = OFF\nCONFIG BOREN = OFF\nCONFIG IESO = OFF, FCMEN = OFF, LVP = OFF, DEBUG = OFF\n");
     assert_eq!(a.image.get(0x2007), Some(0x20D4));
-    assert_eq!(a.image.get(0x2008), None); // CONFIG2 no se tocó
+    assert_eq!(a.image.get(0x2008), Some(0x3FFF)); // como PIC-AS: la otra palabra sale con su valor por defecto
     let a = ok("CONFIG BOR4V = BOR21V, WRT = HALF\n");
     assert_eq!(a.image.get(0x2008), Some(0x3FFF & !(1 << 8) & !(3 << 9)));
 }
@@ -467,4 +467,54 @@ fn listing_shows_address_word_and_source() {
 fn end_stops_the_assembly() {
     let a = ok(&abs("    nop\n    END\n    this is not even assembly"));
     assert_eq!(a.image.len(), 1);
+}
+
+// ---- #67: CONFIG como PIC-AS ----------------------------------------------------------------------------------------
+
+fn env_628a() -> AsmEnv {
+    AsmEnv::from_pack(&DevicePack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../devices/pic16f628a")).unwrap())
+}
+
+fn config_628a(src: &str) -> u16 {
+    w(&ok_with(src, &env_628a()), 0x2007)
+}
+
+#[test]
+fn config_declaring_one_word_emits_all_of_them_but_id_locations_do_not() {
+    let a = ok("CONFIG WRT = HALF\n");
+    assert_eq!((a.image.get(0x2007), a.image.get(0x2008)), (Some(0x3FFF), Some(0x39FF)));
+    let a = ok("CONFIG IDLOC0 = 0x41\n");
+    assert_eq!((a.image.get(0x2000), a.image.get(0x2007), a.image.get(0x2008)), (Some(0x41), None, None));
+    let a = ok(&abs("    nop"));
+    assert_eq!((a.image.get(0x2007), a.image.get(0x2008)), (None, None));
+}
+
+#[test]
+fn config_whole_words_keep_the_unimplemented_bits_at_their_default() {
+    let a = ok("CONFIG CONFIG2 = 0\n");
+    assert_eq!(a.image.get(0x2008), Some(0x38FF));
+    assert_eq!(a.warnings[0].code, "ASMW001");
+    assert_eq!(config_628a("CONFIG CONFIG = 0\n"), 0x1E00);
+    assert_eq!(config_628a("CONFIG CONFIG = 0x1234\n"), 0x1E34);
+}
+
+#[test]
+fn config_split_field_of_the_628a_uses_every_one_of_its_bits() {
+    // FOSC: bit 4 y bits 1:0. INTRC_NOCLKOUT (4) enciende solo el bit 4
+    assert_eq!(config_628a("CONFIG FOSC = INTRC_NOCLKOUT\n"), 0x3FFC);
+    assert_eq!(config_628a("CONFIG FOSC = LP\n"), 0x3FEC);
+    assert_eq!(config_628a("CONFIG FOSC = LP, WDTE = OFF\n"), 0x3FE8);
+    // un numero son los bits crudos, como en PIC-AS
+    assert_eq!(config_628a("CONFIG FOSC = 0x10\n"), 0x3FFC);
+    assert_eq!(config_628a("CONFIG FOSC = 7\n"), 0x3FEF);
+    assert_eq!(ok_with("CONFIG FOSC = 7\n", &env_628a()).warnings[0].code, "ASMW001");
+}
+
+#[test]
+fn config_accepts_the_pic_as_names_of_the_628a() {
+    for (xc8, pack) in [("INTOSCIO", "INTRC_NOCLKOUT"), ("INTOSCCLK", "INTRC_CLKOUT"), ("ECIO", "EC"), ("EXTRCIO", "EXTRC_NOCLKOUT"), ("EXTRCCLK", "EXTRC_CLKOUT")] {
+        assert_eq!(config_628a(&format!("CONFIG FOSC = {xc8}\n")), config_628a(&format!("CONFIG FOSC = {pack}\n")), "{xc8}");
+    }
+    assert_eq!(config_628a("CONFIG CPD = DATA_CP_ON\n"), config_628a("CONFIG CPD = ON\n"));
+    assert_eq!(config_628a("CONFIG CPD = DATA_CP_OFF\n"), 0x3FFF);
 }

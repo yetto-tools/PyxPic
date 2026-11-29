@@ -6,13 +6,13 @@ En PIC16F887, `CONFIG IDLOC0 = 0x41` hasta `IDLOC3` emiten identificadores opcio
 
 `pyxpic disasm firmware.hex --pic-as -mcpu=16F887` escribe en la salida estándar instrucciones en sintaxis PIC-AS, con `PROCESSOR`, `PSECT` absoluto y `ORG` para conservar direcciones. El Device Pack permite identificar los vectores y emitir las palabras de configuración conocidas como `CONFIG CONFIGn = valor`. Las palabras no reconocidas o con codificaciones alternativas se conservan como `DW`; otras direcciones fuera de la memoria de programa se muestran como datos de zona especial. `--devices-dir` permite localizar Device Packs. Sin `-mcpu`, no se presupone un dispositivo y las zonas especiales se representan con `DW`. El formato sin `--pic-as` conserva el listado anterior.
 
-El HEX no contiene nombres, tipos ni una separación fiable entre código y datos: la salida numérica no recupera el programa original. Se rotulan los vectores conocidos, pero los saltos y registros se mantienen numéricos porque la página y el banco dependen del estado en ejecución. `pyxpic asm` emite únicamente las palabras CONFIG mencionadas; compare las regiones relevantes al reensamblar con otros toolchains.
+El HEX no contiene nombres, tipos ni una separación fiable entre código y datos: la salida numérica no recupera el programa original. Se rotulan los vectores conocidos, pero los saltos y registros se mantienen numéricos porque la página y el banco dependen del estado en ejecución. Al reensamblar, `pyxpic asm` emite todas las palabras CONFIG si se declara alguna (como PIC-AS), aunque el HEX original solo tuviera una; compare las regiones relevantes.
 
 La prueba automatizada reensambla con `pyxpic asm` una imagen con direcciones dispersas y CONFIG. Además, se contrastó una imagen pequeña con vectores y ambas palabras CONFIG mediante PIC-AS 4.00 y el DFP oficial PIC16Fxxx 1.9.176: el HEX coincidió. Esta prueba no demuestra compatibilidad de todas las instrucciones, datos o zonas especiales. PIC-AS emitió un aviso sobre bits reservados de CONFIG2. Para ejecutar el ensamblador oficial se necesita el DFP correspondiente mediante `-mdfp`; no es una dependencia de PyxPic.
 
-Para PIC16F887 se reconoce `CONFIG WRT = 256`, nombre del DFP que protege las primeras 256 palabras. No debe confundirse con el literal hexadecimal `0x100`: al no ser un nombre, se trata como número y se conservan solamente los bits del ancho del campo, igual que PIC-AS en las pruebas con WRT. Por ejemplo, `256` produce CONFIG2 `0x3DFF`, pero `0x100` produce `0x39FF`. Los números negativos se rechazan. Un número que exceda el campo o la palabra completa se trunca y genera `warning[ASMW001]` con el valor aplicado.
+Para PIC16F887 se reconoce `CONFIG WRT = 256`, nombre del DFP que protege las primeras 256 palabras. No debe confundirse con el literal hexadecimal `0x100`: al no ser un nombre, se trata como número. Por ejemplo, `256` produce CONFIG2 `0x3DFF`, pero `0x100` produce `0x39FF`. Los números negativos se rechazan. Un número que exceda el campo o la palabra completa se trunca y genera `warning[ASMW001]` con el valor aplicado.
 
-En las pruebas con PIC-AS 4.00, declarar una palabra CONFIG hace que el enlazador también emita la otra con su valor predeterminado; sin ninguna declaración CONFIG no emite ninguna. PyxPic emite solo las palabras declaradas. Esta diferencia puede cambiar el contenido del HEX y debe tenerse en cuenta al programar fusibles.
+Igual que PIC-AS, declarar un ajuste o una palabra CONFIG hace que se emitan **todas** las palabras de configuración del dispositivo, las no mencionadas con su valor por defecto; sin ninguna declaración no se emite ninguna, y `IDLOC` por sí solo no las arrastra. Esto cambia el contenido del HEX y debe tenerse en cuenta al programar fusibles.
 
 **Estado: implementación parcial.** `pyxpic asm` ensambla un subconjunto de la sintaxis de `pic-as` para PIC16 clásico (MPLAB XC8 PIC Assembler, guía DS50002974F, cap. 4 y 5). No se garantiza compatibilidad completa: las directivas pendientes y las diferencias deben comprobarse con PIC-AS real. Es la base del ensamblador en línea ([asm-inline.md](asm-inline.md)).
 Verificado: el blink escrito en PIC-AS (`examples/asm/gpio/blink_rd0.s`) produce **byte por byte** el mismo `.hex` que se probó en Proteus,
@@ -150,12 +150,24 @@ se usa `STATUS_Z_POSN`.
 
 ### `CONFIG`
 
-`CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF` o entre comillas `CONFIG "WDTE = OFF"`. El valor es **primero un nombre** del dispositivo (`ON`, `OFF`,
-`XT`, `INTRC_NOCLKOUT`…) y solo si no lo es, una constante. Una palabra configurada parte de su valor por defecto (`0x3FFF`); las palabras no mencionadas no se emiten. `CONFIG CONFIG1 = 0x20D4`
-fija la palabra entera. Se repite un ajuste: error. Los nombres están en `devices/<pic>/config.json` (`names`) y se validan contra los valores del datasheet.
+`CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF` o entre comillas `CONFIG "WDTE = OFF"`. Se repite un ajuste: error. Reglas, comparadas con PIC-AS
+(XC8 4.00, DFP PIC16Fxxx 1.9.176) en los tres dispositivos (`crates/pyxpic-pic14/tests/asm_config_picas.rs`):
 
-> **A comprobar:** los nombres de valor del PIC16F887 (`INTRC_NOCLKOUT`, `BOR21V`, `1FOURTH`…) están tomados de las convenciones del DFP de Microchip; conviene
-> contrastarlos con `pic_chipinfo.html` del DFP. Los de un solo bit `ON`/`OFF` siguen el significado ("`CP = ON` = protección de código activa").
+| Caso | Resultado |
+|---|---|
+| Un **nombre** (`ON`, `XT`, `INTOSCIO`) | El valor lógico del campo, repartido en sus bits aunque no sean contiguos |
+| Un **número** | Son los bits crudos desde el primer bit del campo: en el `FOSC` del PIC16F628A (bits 4 y 1:0), `FOSC = 0x10` enciende el bit 4. Lo que sobra se descarta con `ASMW001` |
+| Una palabra entera (`CONFIG CONFIG1 = 0x20D4`) | Solo cambian los bits implementados (los de sus campos); los demás conservan el valor por defecto, con `ASMW001` si el número pedía otra cosa |
+| Palabras no mencionadas | Si se declara alguna, salen con su valor por defecto (`0x3FFF`); `IDLOC` por sí solo no las emite |
+
+Los nombres están en `devices/<pic>/config.json`: `names` y, cuando PIC-AS usa otro, `aliases` (en el PIC16F628A: `ECIO`, `INTOSCIO`, `INTOSCCLK`,
+`EXTRCIO`, `EXTRCCLK`, `DATA_CP_ON`, `DATA_CP_OFF`).
+
+**Diferencia que queda:** `pyxpic asm` también acepta en el PIC16F628A los nombres de `FOSC` propios de PyxPic (`EC`, `INTRC_NOCLKOUT`,
+`INTRC_CLKOUT`, `EXTRC_NOCLKOUT`, `EXTRC_CLKOUT`), que usan `--config` y `pyxpic.toml`; **PIC-AS los rechaza**. Un `.s` que deba servir en XC8 usa
+los nombres de la lista anterior.
+
+> Los nombres de valor de los tres dispositivos se contrastaron con PIC-AS (arriba). Los de un solo bit `ON`/`OFF` siguen el significado ("`CP = ON` = protección de código activa").
 
 ## Las 35 instrucciones
 
