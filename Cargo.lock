@@ -131,9 +131,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyxpic-c"
+version = "0.0.1"
+dependencies = [
+ "pyxpic-device",
+ "serde_json",
+]
+
+[[package]]
 name = "pyxpic-cli"
 version = "0.0.1"
 dependencies = [
+ "pyxpic-c",
  "pyxpic-device",
  "pyxpic-frontend",
  "pyxpic-ir",

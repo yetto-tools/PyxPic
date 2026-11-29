@@ -1056,3 +1056,21 @@ fn the_ram_the_compiler_can_use_comes_from_each_device_pack() {
         );
     }
 }
+
+#[test]
+fn cpp_preprocesses_c_and_the_other_commands_say_c_is_not_compiled_yet() {
+    let dir = tmp("cpp");
+    let file = dir.join("blink.c");
+    std::fs::write(&file, "#include <xc.h>\n#define LED PORTDbits.RD0\nvoid main(void) { LED = 1; }\n").unwrap();
+    let path = file.to_str().unwrap();
+    let o = pyxpic(&root(), &["cpp", path, "-mcpu=16F887"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("PORTDbits.RD0 = 1;"), "{}", &text(&o)[text(&o).len().saturating_sub(300)..]);
+    let o = pyxpic(&root(), &["cpp", path]);
+    assert_eq!(o.status.code(), Some(1), "sin dispositivo no hay <xc.h>: {}", text(&o));
+    for command in ["check", "build"] {
+        let o = pyxpic(&root(), &[command, path]);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+        assert!(text(&o).contains("todavia no compila C"), "{}", text(&o));
+    }
+}

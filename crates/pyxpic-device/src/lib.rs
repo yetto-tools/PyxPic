@@ -509,6 +509,8 @@ pub struct DevicePack {
     pub oscillator: Option<Oscillator>,
     /// Los nombres de `<xc.inc>` (`xc_inc.json`, generado desde el DFP de Microchip); opcional: sin el, solo los de `registers.json`.
     pub xc_inc: Option<XcInc>,
+    /// Los encabezados de C del dispositivo (`include/*.h`, del DFP de Microchip) por nombre de archivo.
+    pub c_headers: std::collections::BTreeMap<String, String>,
 }
 
 /// `xc_inc.json`: los `equ` y `#define` del `.inc` del dispositivo en el DFP (Apache 2.0, devices/NOTICE-xc_inc.md).
@@ -683,6 +685,13 @@ impl DevicePack {
             peripherals: read(dir, "peripherals.json")?,
             oscillator: if dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None },
             xc_inc: if dir.join("xc_inc.json").exists() { Some(read(dir, "xc_inc.json")?) } else { None },
+            c_headers: std::fs::read_dir(dir.join("include"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "h"))
+                .filter_map(|e| Some((e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).ok()?)))
+                .collect(),
         })
     }
 

@@ -1,0 +1,12 @@
+[package]
+name = "pyxpic-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PyxPic: frontend de C (etapa 1: preprocesador, <xc.h> y las declaraciones del dispositivo)"
+
+[dependencies]
+
+[dev-dependencies]
+pyxpic-device = { path = "../pyxpic-device" }
+serde_json = "1"

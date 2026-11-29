@@ -5,6 +5,7 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::TargetProfile;
 use pyxpic_pic14::{disassemble, Image};
 
+mod c;
 mod clean;
 mod memory;
 mod monitor;
@@ -20,6 +21,7 @@ const USAGE: &str = "uso:
   pyxpic vars <archivo.bas | -> [--format text|json]     variables de un programa BASIC: predefinidas, DIM y SYMBOL, con tipo, linea y uso (- lee la entrada estandar)
   pyxpic monitor --list | --port COM3 [--baud 9600] | --sim programa     terminal serial (ver pyxpic monitor --help)
   pyxpic clean [archivo.py] [-o salida.hex] [--project pyxpic.toml] [--target perfil] [--dry-run]   borra el .hex que build escribe (solo ese archivo)
+  pyxpic cpp <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]] [-o salida.i]   preprocesador de C (PyxPic todavia no compila C)
   pyxpic asm <archivo.s> [-mcpu=16F887] [-Wl,-pNOMBRE=dir,...] [-o salida.hex] [--listing]
   pyxpic disasm <archivo.hex> [--pic-as] [-mcpu=16F887] [--devices-dir <dir>]
   pyxpic device validate <directorio-del-pack>
@@ -258,6 +260,7 @@ fn main() -> ExitCode {
         Some("disasm") => disasm(&args[1..]),
         Some("vars") => vars_cmd(&args[1..]),
         Some("asm") => asm_cmd(&args[1..]),
+        Some("cpp") => c::cpp_cmd(&args[1..]),
         Some(c @ ("check" | "ir" | "build" | "memory")) => compile(c, &args[1..]),
         _ => usage(),
     }
@@ -579,6 +582,11 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         if out_path.is_none() {
             out_path = t.output.as_ref().map(|o| o.to_string_lossy().into_owned());
         }
+    }
+    // un .c no es Python: que se diga claro en lugar de dar errores de sintaxis sin sentido
+    if c::is_c_source(&file) {
+        eprintln!("{file}: error: PyxPic todavia no compila C (docs/plan-c.md); por ahora solo lo preprocesa: pyxpic cpp {file} -mcpu=16F887");
+        return ExitCode::from(1);
     }
     // `-` lee el programa de la entrada estandar (la extension de VS Code revisa lo que se escribe, sin guardar)
     let src = if file == "-" {
