@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use pyxpic_device::DevicePack;
-use pyxpic_frontend::{analyze, analyze_in, declared_device_in, declares_clock_in, Language, TargetProfile};
+use pyxpic_frontend::{analyze_in, declared_device_in, declares_clock_in, Language, TargetProfile};
 
 use crate::project::{self, Project, Target};
 
@@ -72,12 +72,24 @@ fn toml_str(s: &str) -> String {
 
 const MAIN_TEMPLATE: &str = "\"\"\"@NAME@: parpadeo de RB0 cada 500 ms. El dispositivo se declara aqui, en el codigo; el reloj y la configuracion estan en pyxpic.toml (docs/proyecto.md).\"\"\"\nfrom pyxpic.device import @DEVICE@\nfrom pyxpic.periph.gpio import RB0\nfrom pyxpic.system.time import pause\n\n\ndef main() -> None:\n    RB0.output()\n    while True:\n        RB0.toggle()\n        pause(500)\n";
 
-/// `pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock "Internal 4MHz"] [--devices-dir D]`
+/// El programa de partida en PyxPic BASIC, equivalente al de Python.
+const MAIN_BASIC_TEMPLATE: &str = "' @NAME@: parpadeo de RB0 cada 500 ms. El dispositivo se declara aqui; el reloj y la configuracion estan en pyxpic.toml (docs/proyecto.md).\nDEVICE @DEVICE@\n\nmain:\n  HIGH B.0\n  PAUSE 500\n  LOW B.0\n  PAUSE 500\n  GOTO main\n";
+
+/// `pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock "Internal 4MHz"] [--language python|basic] [--devices-dir D]`
 pub fn init(args: &[String]) -> ExitCode {
     let (mut dir, mut name, mut device, mut clock, mut devices_dir) = (None::<String>, None::<String>, None::<String>, None::<String>, None::<String>);
+    let mut lang = Language::Python;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--language" => match it.next().map(String::as_str) {
+                Some("python") => lang = Language::Python,
+                Some("basic") => lang = Language::Basic,
+                _ => {
+                    eprintln!("--language es 'python' o 'basic'");
+                    return ExitCode::from(2);
+                }
+            },
             "--name" => name = it.next().cloned(),
             "--device" => device = it.next().cloned(),
             "--clock" => clock = it.next().cloned(),
@@ -116,23 +128,27 @@ pub fn init(args: &[String]) -> ExitCode {
         eprintln!("--clock \"{clock}\" no es valido para {device}");
         return ExitCode::from(1);
     }
-    let main_src = MAIN_TEMPLATE.replace("@NAME@", &name).replace("@DEVICE@", &device);
+    let (template, main_file) = match lang {
+        Language::Python => (MAIN_TEMPLATE, "main.py"),
+        Language::Basic => (MAIN_BASIC_TEMPLATE, "main.bas"),
+    };
+    let main_src = template.replace("@NAME@", &name).replace("@DEVICE@", &device);
     // el programa de partida debe ser valido para este dispositivo y este reloj antes de escribir nada
     let mut probe: TargetProfile = target.clone();
     probe.project_clock = pyxpic_frontend::parse_clock(&clock, &target).ok();
-    let res = analyze(&main_src, &probe);
+    let res = analyze_in(lang, &main_src, &probe);
     if res.program.is_none() {
-        eprint!("{}", res.diagnostics.render(&main_src, "main.py"));
+        eprint!("{}", res.diagnostics.render(&main_src, main_file));
         eprintln!("el programa de partida no es valido para {device}: no se crea nada");
         return ExitCode::from(1);
     }
-    let (toml_path, main_path) = (dir.join(project::FILE), dir.join("main.py"));
+    let (toml_path, main_path) = (dir.join(project::FILE), dir.join(main_file));
     let existing: Vec<String> = [&toml_path, &main_path].iter().filter(|p| p.exists()).map(|p| p.display().to_string()).collect();
     if !existing.is_empty() {
         eprintln!("ya existe {}: no se sobrescribe nada (borra el archivo o usa otra carpeta)", existing.join(" y "));
         return ExitCode::from(1);
     }
-    let mut toml = format!("# Proyecto PyxPic (docs/proyecto.md): un perfil por destino.\n[project]\nname = {}\nmain = \"main.py\"\n", toml_str(&name));
+    let mut toml = format!("# Proyecto PyxPic (docs/proyecto.md): un perfil por destino.\n[project]\nname = {}\nmain = \"{main_file}\"\n", toml_str(&name));
     if let Some(d) = &devices_dir {
         toml += &format!("devices_dir = {}\n", toml_str(d));
     }
@@ -143,7 +159,7 @@ pub fn init(args: &[String]) -> ExitCode {
     }
     println!("Proyecto creado en {}:", dir.display());
     println!("  {}     el proyecto (dispositivo {device}, reloj {clock})", project::FILE);
-    println!("  main.py         un programa de partida (parpadeo de RB0)");
+    println!("  {main_file:<15} un programa de partida (parpadeo de RB0)");
     println!("siguiente: cd {} && pyxpic build   (o: pyxpic project check)", dir.display());
     ExitCode::SUCCESS
 }

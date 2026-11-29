@@ -45,6 +45,14 @@ async function create(vscode, init, devices) {
   if (!name) return undefined;
   const location = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: "Elegir carpeta" });
   if (!location || !location[0]) return undefined;
+  const language = await vscode.window.showQuickPick(
+    [
+      { label: "Python", detail: "main.py con la sintaxis de PyxPic", value: "python" },
+      { label: "BASIC", detail: "main.bas, estilo PICAXE", value: "basic" },
+    ],
+    { title: "PyxPic · Lenguaje", placeHolder: "¿En qué lenguaje vas a programar?" },
+  );
+  if (!language) return undefined;
   const target = await chooseTarget(vscode, devices);
   if (!target) return undefined;
 
@@ -57,11 +65,11 @@ async function create(vscode, init, devices) {
     // La ausencia es la precondición para crear un proyecto nuevo.
   }
   await vscode.workspace.fs.createDirectory(root);
-  const main = vscode.Uri.joinPath(root, "main.py");
+  const main = vscode.Uri.joinPath(root, language.value === "basic" ? "main.bas" : "main.py");
   if (init) {
     // la CLI escribe pyxpic.toml y main.py (un proyecto, no un archivo suelto)
     try {
-      await init(root.fsPath, name, target.device, target.clock);
+      await init(root.fsPath, name, target.device, target.clock, language.value);
     } catch (error) {
       void vscode.window.showErrorMessage(`No se creó el proyecto: ${error instanceof Error ? error.message : String(error)}`);
       return undefined;

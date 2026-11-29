@@ -198,6 +198,10 @@ test("PyxPic BASIC (.bas): lenguaje, gramatica, ayuda, completado y dispositivo 
   assert.equal(language.declaredDevice("' parpadeo\nDEVICE PIC16F887   ' el PIC\nCLOCK INTERNAL 4 MHZ\n"), "PIC16F887");
   assert.equal(language.declaredDevice("device pic16f887\n"), "PIC16F887");
   assert.equal(language.declaredDevice("from pyxpic.device import PIC16F887\n"), "PIC16F887", "Python sigue igual");
+  for (const name of ["PIC16F628A", "PIC16F876A"]) {
+    assert.equal(language.declaredDevice(`DEVICE ${name}\n`), name, "nombres que acaban en letra, en BASIC");
+    assert.equal(language.declaredDevice(`from pyxpic.device import ${name}\n`), name, "y en Python");
+  }
   assert.ok(language.basicCompletions("HI").includes("HIGH") && language.basicCompletions("").includes("READADC10"));
   assert.deepEqual(language.basicCompletions("EEPROM."), ["read", "write", "start_write", "busy", "failed"]);
   assert.deepEqual(language.basicCompletions("adc.re"), language.basicCompletions("ADC."), "el objeto no distingue mayusculas");

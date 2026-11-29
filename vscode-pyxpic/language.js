@@ -150,8 +150,8 @@ function isPyxPic(text) {
 }
 
 function declaredDevice(text) {
-  // Python: from pyxpic.device import PIC16F887; BASIC: DEVICE PIC16F887
-  const match = /^\s*from\s+pyxpic\.device\s+import\s+(PIC\d+[A-Z]\d+)\s*$/m.exec(text) || /^\s*DEVICE\s+(PIC\d+[A-Z]\d+)\s*(?:'.*)?$/im.exec(text);
+  // Python: from pyxpic.device import PIC16F887; BASIC: DEVICE PIC16F887. El nombre puede acabar en letra (16F628A).
+  const match = /^\s*from\s+pyxpic\.device\s+import\s+(PIC\d+[A-Z]+\d+[A-Z]?)\s*$/m.exec(text) || /^\s*DEVICE\s+(PIC\d+[A-Z]+\d+[A-Z]?)\s*(?:'.*)?$/im.exec(text);
   return match ? match[1].toUpperCase() : undefined;
 }
 

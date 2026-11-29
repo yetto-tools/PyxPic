@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.37.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.38.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -9,7 +9,7 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 3. Al abrir un ejemplo dentro del repositorio, la extensión busca la CLI compilada y sus Device Packs automáticamente. También puedes usar **Seleccionar compilador** y **Seleccionar Device Packs** en la barra lateral. Se guardan por carpeta del proyecto cuando el archivo activo pertenece a una carpeta abierta; si no, en los ajustes del usuario. Cancelar no modifica la configuración.
 4. Selecciona el icono PyxPic de la barra de actividad y abre **Inicio de PyxPic**. Desde allí puedes crear un proyecto, abrir un ejemplo y ver si el compilador y los Device Packs están listos.
    La sección **Pinout** permanece visible en la misma barra lateral y sigue el PIC declarado en el archivo o el perfil de proyecto activo.
-5. **Crear proyecto** es un asistente: nombre, carpeta, PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Configurar PIC…** es un asistente de tres pasos (PIC, reloj y ajustes como watchdog, MCLR, LVP o protección) que evita editar `pyxpic.toml` a mano: pide confirmación, actualiza el programa y el perfil (deja copias `.bak`) y, si algo no es válido, no cambia nada. En un programa sin proyecto crea su `pyxpic.toml`. Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
+5. **Crear proyecto** es un asistente: nombre, carpeta, lenguaje (Python o BASIC), PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Configurar PIC…** es un asistente de tres pasos (PIC, reloj y ajustes como watchdog, MCLR, LVP o protección) que evita editar `pyxpic.toml` a mano: pide confirmación, actualiza el programa y el perfil (deja copias `.bak`) y, si algo no es válido, no cambia nada. En un programa sin proyecto crea su `pyxpic.toml`. Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
 6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Compilar deja el `.hex` y, a su lado, un `.S` en sintaxis PIC-AS: es el desensamblado de ese `.hex` (direcciones y registros numéricos, sin los nombres del programa) y al ensamblarlo (con PIC-AS o con `pyxpic asm`) sale el mismo `.hex`. Un `.S` escrito a mano no se sobrescribe y **Limpiar** solo borra los generados. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
 
@@ -26,6 +26,19 @@ La sección **Grabador K150** de la barra lateral y el botón ⚡ **Compilar y g
 | **Prueba de voltajes** | Enciende VCC y VPP **sin chip** en el zócalo. |
 
 Grabar y borrar piden confirmación. Sin PIC declarado no se hace ninguna operación sobre el chip.
+
+## Instalar el `.vsix` y probar la extensión
+
+```
+cd vscode-pyxpic
+npx @vscode/vsce package                      # genera pyxpic-ide-x.y.z.vsix
+code --install-extension pyxpic-ide-x.y.z.vsix   # desde una terminal; con doble clic se abre el instalador de Visual Studio
+```
+
+Pruebas (necesitan `cargo build -p pyxpic-cli`):
+
+- `npm test`: la lógica, con un VS Code simulado y la CLI real. Las de XC8 se omiten si no está instalado.
+- `npm run test:vscode`: dentro de un **VS Code real** con perfil y carpeta temporales (rutas con espacios, diagnósticos, compilar, cancelar, CLI ausente, Device Packs externos, BASIC, pinout, recursos y asistentes). No corre en el CI y no comprueba el aspecto visual ni la accesibilidad.
 
 ## C y ensamblador con XC8 / PIC-AS
 

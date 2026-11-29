@@ -998,3 +998,24 @@ fn clock_settings_reach_the_configuration_words() {
     let o = pyxpic(&root(), &["build", src.to_str().unwrap(), "-o", dir.join("x.hex").to_str().unwrap(), "--config", "FCMEN=OFF"]);
     assert!(!o.status.success() && text(&o).contains("FCMEN"), "{}", text(&o));
 }
+
+#[test]
+fn init_can_create_a_basic_project_that_checks_and_builds() {
+    for device in ["PIC16F887", "PIC16F628A", "PIC16F876A"] {
+        let dir = fresh(&format!("init-bas-{device}"));
+        // el 16F876A no tiene oscilador interno: hay que indicar el reloj
+        let clock = if device == "PIC16F876A" { "Crystal 20MHz" } else { "Internal 4MHz" };
+        let o = pyxpic(&root(), &["init", dir.to_str().unwrap(), "--name", "luz", "--device", device, "--clock", clock, "--language", "basic", "--devices-dir", &devices()]);
+        assert!(o.status.success(), "{}", text(&o));
+        assert!(!dir.join("main.py").exists());
+        assert!(std::fs::read_to_string(dir.join("main.bas")).unwrap().contains(&format!("DEVICE {device}")));
+        assert!(std::fs::read_to_string(dir.join("pyxpic.toml")).unwrap().contains("main = \"main.bas\""));
+        let o = pyxpic(&dir, &["project", "check"]);
+        assert!(o.status.success(), "{}", text(&o));
+        let o = pyxpic(&dir, &["build"]);
+        assert!(o.status.success() && dir.join("build/luz.hex").is_file(), "{}", text(&o));
+    }
+    let dir = fresh("init-bad-language");
+    let o = pyxpic(&root(), &["init", dir.to_str().unwrap(), "--language", "cobol", "--devices-dir", &devices()]);
+    assert!(!o.status.success() && !dir.exists(), "{}", text(&o));
+}

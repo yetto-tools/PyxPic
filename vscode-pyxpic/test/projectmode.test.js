@@ -263,7 +263,7 @@ test("Crear proyecto crea un proyecto de verdad con pyxpic.toml", async () => {
   const h = harness(path.join(parent, "x.py"));
   h.inputs.push("bateria");
   h.openQueue.push([{ fsPath: parent }]);
-  h.pickQueue.push((item) => item.label === "PIC16F887", (item) => item.value === "Crystal 20MHz");
+  h.pickQueue.push((item) => item.value === "python", (item) => item.label === "PIC16F887", (item) => item.value === "Crystal 20MHz");
   await h.commands.get("pyxpic.newProject")();
   const created = path.join(parent, "bateria");
   const toml = fs.readFileSync(path.join(created, "pyxpic.toml"), "utf8");
@@ -279,7 +279,7 @@ test("Crear proyecto para el PIC16F628A: el asistente ofrece sus relojes y el pr
   const h = harness(path.join(parent, "x.py"));
   h.inputs.push("luz");
   h.openQueue.push([{ fsPath: parent }]);
-  h.pickQueue.push((item) => item.label === "PIC16F628A", (item) => item.value === "Internal 4MHz");
+  h.pickQueue.push((item) => item.value === "python", (item) => item.label === "PIC16F628A", (item) => item.value === "Internal 4MHz");
   await h.commands.get("pyxpic.newProject")();
   assert.ok(!h.pickItems.some((item) => item.value === "Internal 8MHz"), "el 628A no tiene 8 MHz internos");
   const created = path.join(parent, "luz");
