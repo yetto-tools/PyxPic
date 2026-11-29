@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.27.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.35.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -12,6 +12,20 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 5. **Crear proyecto** es un asistente: nombre, carpeta, PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Cambiar de PIC…** pasa el proyecto a otro chip: compila primero sin escribir, pide confirmación y actualiza el programa y `pyxpic.toml` (deja copias `.bak`). Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
 6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
+
+## Grabar con un K150
+
+La sección **Grabador K150** de la barra lateral y el botón ⚡ **Compilar y grabar** (editor, panel y barra de estado) graban el PIC. Necesitan la extensión [PicBrnCraft](https://github.com/yetto-tools/PicBrnCraft/releases/latest) 0.4.0 o posterior, que trae el programador; PyxPic no habla con la placa.
+
+| Acción | Qué hace |
+|---|---|
+| **Compilar y grabar** | Compila y, solo si termina bien, graba ese `.hex` en el PIC del programa. |
+| **Grabar el último HEX** | Graba sin compilar; avisa si el código cambió desde entonces. |
+| **Verificar / Leer / Borrar / En blanco / Leer ID / Fusibles** | Sobre el chip que declara el programa (en un proyecto, el del perfil). |
+| **Elegir puerto o simulador** | Puerto COM, o el simulador para probar sin placa. |
+| **Prueba de voltajes** | Enciende VCC y VPP **sin chip** en el zócalo. |
+
+Grabar y borrar piden confirmación. Sin PIC declarado no se hace ninguna operación sobre el chip.
 
 ## Archivo suelto o proyecto
 
@@ -36,7 +50,7 @@ Si tienes **Code Spell Checker** (`streetsidesoftware.code-spell-checker`), la e
 
 El autocompletado y la ayuda también incluyen `CLOCK`, `Internal`, `Crystal`, `Hz`, `kHz` y `MHz`. La configuración real del reloj se describe en [la guía del SDK](../docs/sdk-reloj.md).
 
-El pinout se elige automáticamente desde el código fuente y, si no hay declaración, desde el perfil activo de `pyxpic.toml`. El selector permanece disponible para inspeccionar cualquier Device Pack instalado y permite volver a **Automático**; esa elección solo cambia la vista y no modifica el proyecto. Esta versión no implementa comprobación continua mientras se escribe, informe de memoria, grabación, terminal serie, simulación visual ni depuración. El comando de compilación puede sustituir el HEX seleccionado; el diálogo de guardado es el del editor.
+El pinout se elige automáticamente desde el código fuente y, si no hay declaración, desde el perfil activo de `pyxpic.toml`. El selector permanece disponible para inspeccionar cualquier Device Pack instalado y permite volver a **Automático**; esa elección solo cambia la vista y no modifica el proyecto. Esta versión no implementa comprobación continua mientras se escribe, informe de memoria, terminal serie, simulación visual ni depuración. El comando de compilación puede sustituir el HEX seleccionado; el diálogo de guardado es el del editor.
 
 **Seleccionar PIC-AS (opcional)** guarda su ruta para referencia; la extensión todavía no ejecuta PIC-AS ni integra otros toolchains. PyxPic no necesita XC8 para compilar.
 

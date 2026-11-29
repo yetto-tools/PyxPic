@@ -1,0 +1,120 @@
+"use strict";
+
+// Grabador K150: PyxPic no habla con la placa. Cada acción se la pide a la extensión PicBrnCraft (que trae el programa) con el PIC y el .hex
+// de este programa, para que no haya que ajustar `k150.chip` a mano. Sin dependencia de VS Code para poder probarlo con `node --test`.
+
+const fs = require("node:fs");
+
+const EXTENSION_ID = "local.picbrncraft";
+const MIN_VERSION = [0, 4, 0];
+const DOWNLOAD_URL = "https://github.com/yetto-tools/PicBrnCraft/releases/latest";
+
+/** Las acciones de la sección "Grabador K150", en el orden en que se muestran. */
+const actions = Object.freeze([
+  { label: "Compilar y grabar", command: "pyxpic.buildAndFlash", icon: "zap" },
+  { label: "Grabar el último HEX", command: "pyxpic.flash", icon: "arrow-up" },
+  { label: "Verificar el chip", command: "pyxpic.k150Verify", icon: "verified" },
+  { label: "Leer el chip a un HEX…", command: "pyxpic.k150Read", icon: "arrow-down" },
+  { label: "Borrar el chip", command: "pyxpic.k150Erase", icon: "trash" },
+  { label: "¿Está en blanco?", command: "pyxpic.k150Blank", icon: "circle-outline" },
+  { label: "Leer ID del chip", command: "pyxpic.k150Info", icon: "info" },
+  { label: "Ver fusibles", command: "pyxpic.k150Fuses", icon: "symbol-boolean" },
+  { label: "Elegir puerto o simulador", command: "pyxpic.k150Port", icon: "plug" },
+  { label: "Prueba de voltajes (sin chip)", command: "pyxpic.k150Voltage", icon: "pulse" },
+  { label: "Abrir PicBrnCraft", command: "pyxpic.k150Open", icon: "link-external" },
+]);
+
+/** `PIC16F887` -> `16F887`, que es como lo nombra el grabador. */
+function chipName(device) {
+  return device ? String(device).replace(/^PIC/i, "").toUpperCase() : undefined;
+}
+
+function supported(version) {
+  const parts = String(version).split(".").map(Number);
+  for (let i = 0; i < MIN_VERSION.length; i += 1) {
+    if ((parts[i] || 0) !== MIN_VERSION[i]) return (parts[i] || 0) > MIN_VERSION[i];
+  }
+  return true;
+}
+
+/**
+ * Registra los comandos. `program()` describe el programa activo (o `undefined`):
+ * `{ uri, device, hex, build() }`, donde `hex` es el último compilado y `build()` compila y devuelve la ruta del .hex.
+ */
+function register(vscode, context, { program }) {
+  async function ready() {
+    const extension = vscode.extensions.getExtension(EXTENSION_ID);
+    if (extension && supported(extension.packageJSON.version)) return true;
+    const reason = extension ? `la versión ${extension.packageJSON.version} es antigua; hace falta la ${MIN_VERSION.join(".")} o posterior` : "no está instalada";
+    const choice = await vscode.window.showErrorMessage(`PyxPic: para usar el K150 se necesita la extensión PicBrnCraft, y ${reason}.`, "Descargar");
+    if (choice === "Descargar") await vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL));
+    return false;
+  }
+
+  const run = (command, ...args) => vscode.commands.executeCommand(command, ...args);
+
+  /** El programa activo, o un aviso si no hay uno abierto. */
+  async function needProgram() {
+    const current = await program();
+    if (!current) void vscode.window.showErrorMessage("PyxPic: abre el programa (Python o BASIC) que quieres grabar.");
+    return current;
+  }
+
+  /** El PIC del programa activo: las operaciones sobre el chip no se hacen con uno adivinado. */
+  async function needChip() {
+    const current = await needProgram();
+    if (!current) return undefined;
+    const chip = chipName(current.device);
+    if (!chip) {
+      void vscode.window.showErrorMessage("PyxPic: este programa no declara el PIC, así que no se sabe qué chip tratar.");
+      return undefined;
+    }
+    return { ...current, chip };
+  }
+
+  const hexOf = (current) => (current.hex && fs.existsSync(current.hex) ? current.hex : undefined);
+
+  async function flash(current, hex) {
+    // Sin .hex recordado, PicBrnCraft busca el del programa (mismo nombre o la salida del proyecto).
+    await run("k150.programPyxPic", current.uri, { hex, chip: chipName(current.device) });
+  }
+
+  const handlers = {
+    "pyxpic.buildAndFlash": async () => {
+      const current = await needProgram();
+      if (!current) return;
+      const hex = await current.build();
+      if (hex) await flash(current, hex);
+    },
+    "pyxpic.flash": async () => {
+      const current = await needProgram();
+      if (current) await flash(current, hexOf(current));
+    },
+    "pyxpic.k150Verify": async () => {
+      const current = await needChip();
+      if (!current) return;
+      const hex = hexOf(current);
+      if (!hex) {
+        void vscode.window.showErrorMessage("PyxPic: compila el programa antes de verificar el chip contra él.");
+        return;
+      }
+      await run("k150.verify", vscode.Uri.file(hex), { chip: current.chip });
+    },
+    "pyxpic.k150Port": () => run("k150.selectPort"),
+    "pyxpic.k150Open": () => run("k150.openApp"),
+  };
+  for (const [name, command] of [["Read", "k150.read"], ["Erase", "k150.erase"], ["Blank", "k150.blank"], ["Info", "k150.info"], ["Fuses", "k150.showFuses"], ["Voltage", "k150.voltageTest"]]) {
+    handlers[`pyxpic.k150${name}`] = async () => {
+      const current = await needChip();
+      if (current) await run(command, undefined, { chip: current.chip });
+    };
+  }
+
+  for (const [command, handler] of Object.entries(handlers)) {
+    context.subscriptions.push(vscode.commands.registerCommand(command, async () => {
+      if (await ready()) await handler();
+    }));
+  }
+}
+
+module.exports = { actions, register, chipName, supported, EXTENSION_ID };

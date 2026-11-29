@@ -8,6 +8,7 @@ const language = require("./language");
 const project = require("./project");
 const modes = require("./projectmode");
 const sidebar = require("./sidebar");
+const k150 = require("./k150");
 const welcome = require("./welcome");
 const pinout = require("./pinout");
 const resources = require("./resources");
@@ -46,6 +47,7 @@ function activate(context) {
   const buttons = [
     ["$(check) Verificar", "pyxpic.check", "PyxPic: verificar el código (pyxpic check)"],
     ["$(tools) Compilar", "pyxpic.build", "PyxPic: compilar a HEX (pyxpic build)"],
+    ["$(zap) Grabar", "pyxpic.buildAndFlash", "PyxPic: compilar y grabar en el PIC con el K150 (PicBrnCraft)"],
     ["$(trash) Limpiar", "pyxpic.clean", "PyxPic: borrar los .hex que PyxPic generó"],
   ].map(([text, command, tooltip], index) => {
     const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99 - index);
@@ -376,7 +378,13 @@ function activate(context) {
     output.appendLine(ctx.mode === "project" ? `Proyecto: ${ctx.projectFile}${ctx.target ? ` (perfil ${ctx.target})` : ""}` : "Archivo suelto");
     // al comprobar o compilar se abre y se selecciona el panel Salida (canal PyxPic) sin quitar el foco del editor
     if (!quiet) output.show(true);
+    let finish;
+    const finished = new Promise((resolve) => { finish = resolve; });
     execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const built = !error && kind === "build" ? modes.outputFile(stdout) : undefined;
+      const hex = built && path.resolve(cwd, built);
+      if (hex) void context.workspaceState.update(hexKey(file, ctx), hex);
+      finish(hex);
       if (stdout) output.append(stdout);
       if (stderr) output.append(stderr);
       if (!error) void resourcesView.measure();
@@ -388,12 +396,39 @@ function activate(context) {
         output.appendLine(`\nNo se completó: ${error.message}`);
         if (!quiet) void vscode.window.showErrorMessage("PyxPic no pudo completar la operación. Consulta la salida PyxPic y la ruta del ejecutable.");
       } else if (!quiet) {
-        const hex = kind === "build" ? modes.outputFile(stdout) : undefined;
-        if (hex) void rememberBuilt(hex);
+        if (built) void rememberBuilt(built);
         void vscode.window.showInformationMessage(kind === "build" ? `PyxPic: compilación terminada${hex ? `: ${hex}` : ""}.` : "PyxPic: comprobación terminada.");
       }
     });
+    // Envuelto en un objeto: quien compila para grabar espera `done`; los botones de compilar no esperan a la CLI.
+    return { done: finished };
   }
+
+  /** El último .hex compilado de un programa se recuerda por archivo y perfil. */
+  function hexKey(file, ctx) {
+    return `pyxpic.hex:${ctx.target || ""}:${file}`;
+  }
+
+  /** El programa activo para el grabador: su PIC (declarado o el del perfil), su último .hex y cómo compilarlo. */
+  async function activeProgram() {
+    const document = vscode.window.activeTextEditor?.document;
+    if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) return undefined;
+    const ctx = contextFor(document);
+    let device = language.declaredDevice(document.getText());
+    if (ctx.mode === "project") {
+      // En un proyecto manda el perfil de destino, que es con lo que se compila.
+      const report = await projectReport(ctx.projectFile).catch(() => undefined); // si falla, la compilación dirá por qué
+      const target = report && report.targets.find((t) => t.name === (ctx.target || report.defaultTarget || report.targets[0]?.name));
+      device = target ? target.device : undefined;
+    }
+    return {
+      uri: document.uri,
+      device,
+      hex: context.workspaceState.get(hexKey(document.uri.fsPath, ctx)),
+      build: async () => (await run("build", document))?.done,
+    };
+  }
+  k150.register(vscode, context, { program: activeProgram });
 
   async function examples() {
     const files = await vscode.workspace.findFiles("**/examples/**/*.{py,bas,s}", "**/{target,node_modules}/**", 200);

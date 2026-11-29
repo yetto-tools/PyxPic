@@ -1,5 +1,7 @@
 "use strict";
 
+const k150 = require("./k150");
+
 const sections = [
   {
     label: "Proyecto",
@@ -24,6 +26,11 @@ const sections = [
     { label: "Revisar proyecto", command: "pyxpic.projectCheck", icon: "checklist" },
     { label: "Estado y ayuda", command: "pyxpic.status", icon: "info" },
     ],
+  },
+  {
+    label: "Grabador K150",
+    icon: "circuit-board",
+    actions: k150.actions,
   },
   {
     label: "Entorno",

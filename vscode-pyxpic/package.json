@@ -1,17 +1,17 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.34 · Comprueba y compila programas PyxPic desde VS Code.",
-  "version": "0.1.34",
+  "description": "v0.1.35 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.35",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/yetto-tools/PyxPic.git" },
-  "files": ["extension.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
+  "files": ["extension.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
-  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js" },
+  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js" },
   "activationEvents": ["onView:pyxpic.actions", "onView:pyxpic.resources", "onView:pyxpic.pinout", "onView:pyxpic.variables", "onView:pyxpic.serial", "onLanguage:python", "onLanguage:pyxpic", "onLanguage:pyxpic-basic", "workspaceContains:pyxpic.toml"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
@@ -53,6 +53,17 @@
       { "command": "pyxpic.mode", "title": "PyxPic: Archivo suelto o proyecto" },
       { "command": "pyxpic.status", "title": "PyxPic: Estado y ayuda" },
       { "command": "pyxpic.revealLine", "title": "PyxPic: Ir a la línea de la variable" },
+      { "command": "pyxpic.buildAndFlash", "title": "PyxPic: Compilar y grabar en el PIC", "icon": "$(zap)" },
+      { "command": "pyxpic.flash", "title": "PyxPic: Grabar el último HEX en el PIC" },
+      { "command": "pyxpic.k150Verify", "title": "PyxPic: K150: verificar el chip" },
+      { "command": "pyxpic.k150Read", "title": "PyxPic: K150: leer el chip a un HEX" },
+      { "command": "pyxpic.k150Erase", "title": "PyxPic: K150: borrar el chip" },
+      { "command": "pyxpic.k150Blank", "title": "PyxPic: K150: comprobar si está en blanco" },
+      { "command": "pyxpic.k150Info", "title": "PyxPic: K150: leer ID del chip" },
+      { "command": "pyxpic.k150Fuses", "title": "PyxPic: K150: ver fusibles" },
+      { "command": "pyxpic.k150Port", "title": "PyxPic: K150: elegir puerto o simulador" },
+      { "command": "pyxpic.k150Voltage", "title": "PyxPic: K150: prueba de voltajes (sin chip)" },
+      { "command": "pyxpic.k150Open", "title": "PyxPic: K150: abrir PicBrnCraft" },
       { "command": "pyxpic.selectCompiler", "title": "PyxPic: Seleccionar compilador" },
       { "command": "pyxpic.selectDevices", "title": "PyxPic: Seleccionar Device Packs" },
       { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (opcional)" }
@@ -63,12 +74,14 @@
     "editor/title": [
       { "command": "pyxpic.check", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
       { "command": "pyxpic.build", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
-      { "command": "pyxpic.clean", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" }
+      { "command": "pyxpic.clean", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
+      { "command": "pyxpic.buildAndFlash", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" }
     ],
     "view/title": [
       { "command": "pyxpic.check", "when": "view == pyxpic.actions", "group": "navigation@1" },
       { "command": "pyxpic.build", "when": "view == pyxpic.actions", "group": "navigation@2" },
       { "command": "pyxpic.clean", "when": "view == pyxpic.actions", "group": "navigation@3" },
+      { "command": "pyxpic.buildAndFlash", "when": "view == pyxpic.actions", "group": "navigation@4" },
       { "command": "pyxpic.refreshResources", "when": "view == pyxpic.resources", "group": "navigation" }
     ] },
     "configuration": {
