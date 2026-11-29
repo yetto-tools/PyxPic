@@ -17,7 +17,7 @@ from pyxpic.system.time import delay_us, pause
 CLOCK: Internal
 FREQUENCY: 4MHz
 
-DIRECCION: uint8 = 0x40        # 0x20 << 1
+DIRECCION: uint8 = 0x4E        # 0x27 << 1 (PCF8574 con A0, A1 y A2 abiertos); PCF8574A: 0x7E
 BIT_RS:    uint8 = 0x01
 BIT_E:     uint8 = 0x04
 BIT_LUZ:   uint8 = 0x08
