@@ -95,7 +95,7 @@ fn the_text_lives_in_flash_and_no_ram_buffer_is_reserved() {
     assert!(long.flash_words >= short.flash_words + 199, "los bytes van a la memoria de programa: {} frente a {}", long.flash_words, short.flash_words);
     // solo tres temporales de un byte: el indice, el byte actual y el resultado de la comparacion del bucle
     let none = compiled("    UART.write(65)\n");
-    assert_eq!(short.ram_bytes, none.ram_bytes + 3, "{} frente a {}", short.ram_bytes, none.ram_bytes);
+    assert_eq!(short.ram_bytes, none.ram_bytes + 2, "{} frente a {}", short.ram_bytes, none.ram_bytes);
 }
 
 #[test]

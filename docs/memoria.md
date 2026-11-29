@@ -60,5 +60,5 @@ Si el programa tiene funciones en **ensamblador** (`@asm_function` o un bloque `
 ## Lo que no hace
 
 - No estima el tamaño de lo que no compiló ni predice el de otro dispositivo: cada informe es de **un** dispositivo y de lo que el compilador generó para él.
-- No modela el *overlay* de variables (#26).
+- No dice qué variables comparten cada byte (falta el archivo `.map`, #26).
 - La memoria de programa que se reserva con `CONFIG`/`IDLOC` en un `.s` o un `ORG` lejano de un programa en ensamblador (`pyxpic asm`) no pasa por este comando: es para programas de Python y de BASIC.

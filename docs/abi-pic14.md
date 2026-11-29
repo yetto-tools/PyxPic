@@ -104,6 +104,6 @@ Multiplicación, división, módulo y desplazamientos por variable son rutinas n
 | Convención de llamada, invariante de banco 0 (el código corre en el banco 0), temporales por contexto, prólogo/epílogo de ISR, arranque | ✅ `codegen` (ver `docs/backend-pic14.md`); verificado con pruebas diferenciales IR ↔ simulador PIC14 e interrupciones inyectadas |
 | Rutinas de runtime (`*`, `//`, `%`, desplazamientos variables), una copia por contexto | ✅ `docs/sdk-runtime.md` |
 | Programas de más de 2048 palabras (PCLATH, una función por página, prólogo en el vector) | ✅ `crates/pyxpic-pic14/tests/pages.rs` |
-| Overlay de locales | ⏳ backend (#26) |
+| Overlay de locales y temporales | ✅ `overlay` (`tests/overlay.rs`) |
 | Datos en los bancos 1 a 3 (selección de banco por acceso, `IRP` en arreglos) | ✅ `codegen` (`tests/banks.rs`) |
 | Re-comprobación de pila con rutinas de runtime | ⏳ backend |

@@ -74,7 +74,7 @@ fn clear_restarts_the_period_and_a_period_that_fits_the_hardware_costs_nothing_e
     assert!(r.program.is_some() && !r.diagnostics.codes().contains(&"PYP3026"), "{}", r.diagnostics.render(&short, "t"));
     let (c_short, _) = build(Language::Basic, &short);
     let (c_long, _) = build(Language::Basic, BASIC);
-    assert_eq!(c_long.ram_bytes, c_short.ram_bytes + 5, "el contador (2 bytes), la bandera de software (1) y dos temporales (2)");
+    assert_eq!(c_long.ram_bytes, c_short.ram_bytes + 3, "el contador (2 bytes) y la bandera de software (1); sus temporales comparten RAM");
     let gaps = toggles_ms(Language::Basic, &short, 400);
     assert!(gaps.iter().all(|g| (g - 20.0).abs() < 0.05), "{gaps:?}");
 }

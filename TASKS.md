@@ -7,7 +7,7 @@ Los issues abiertos están en <https://github.com/yetto-tools/PyxPic/issues>.
 
 ## Fase 0 — Diseño
 - [x] Gramática del subconjunto Python y sistema de tipos (`docs/frontend.md`)
-- [x] IR y ABI PIC14 (`docs/abi-pic14.md`); [~] el overlay de memoria (#26)
+- [x] IR y ABI PIC14 (`docs/abi-pic14.md`); [x] solapamiento de locales y temporales (#26; falta el archivo `.map`)
 - [x] Esquema y validación del Device Pack (`docs/device-packs.md`, `pyxpic device validate`)
 - [x] Licencia (MIT), estructura monorepo y políticas de contribución (`LICENSE`, `CONTRIBUTING.md`, #18)
 
@@ -15,7 +15,7 @@ Los issues abiertos están en <https://github.com/yetto-tools/PyxPic/issues>.
 - [x] Parser y errores con ubicación (`crates/pyxpic-frontend`)
 - [x] Tipado y constantes; [~] sin `u32`/`i32` en el backend (#32)
 - [x] Instrucciones PIC14, codificador y desensamblador (las 35, ida y vuelta de las 16 384 palabras)
-- [~] Bancos, saltos y llamadas: datos en toda la RAM de propósito general (los cuatro bancos; falta el overlay, #26); programas de hasta toda la flash con PCLATH (una función por página, +4 ciclos por llamada); sin enlazador entre módulos
+- [~] Bancos, saltos y llamadas: datos en toda la RAM de propósito general (los cuatro bancos, con solapamiento de locales y temporales); programas de hasta toda la flash con PCLATH (una función por página, +4 ciclos por llamada); sin enlazador entre módulos
 - [x] Arreglos estáticos `uint8[N]` globales e indexado `buf[i]` (#8, primera entrega: `docs/sdk-arreglos.md`) · [ ] otros tipos de elemento, locales, inicializadores y `char[N]`/recepción de texto (#63).
 - [x] Intel HEX y palabras de configuración por nombre (`pyxpic build --config`)
 - [x] Blink y pulsador reales compilados desde `.py`, confirmados en Proteus; [x] blink, EEPROM y UART confirmados en hardware real con un K150 (#16, `docs/programador-k150.md`)

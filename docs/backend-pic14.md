@@ -20,7 +20,7 @@ pyxpic build programa.py -o salida.hex [--listing] [--device devices/pic16f887]
 
 | Aspecto | Decisión |
 |---|---|
-| Memoria | Toda la RAM de propósito general del dispositivo (en el PIC16F887, 352 bytes: `20h–6Fh`, `A0h–EFh`, `110h–16Fh`, `190h–1EFh`): globales, parámetros, locales y temporales, sin solapamiento. Ver «Bancos de datos» |
+| Memoria | Toda la RAM de propósito general del dispositivo (en el PIC16F887, 352 bytes: `20h–6Fh`, `A0h–EFh`, `110h–16Fh`, `190h–1EFh`): globales y arreglos con sus bytes propios; parámetros, locales y temporales solapados. Ver «Bancos de datos» y «Solapamiento» |
 | Zona común `70h–7Fh` | `70h W_TEMP`, `71h STATUS_TEMP`, `72h PCLATH_TEMP`; `74h–77h` temporales del contexto principal, `78h–7Bh` de la ISR; `7Ch`/`7Dh` byte alto del retorno de 16 bits (principal/ISR) |
 | Llamada | Argumentos a las posiciones del llamado, `CALL`, retorno en W (byte 0), `RETV` (byte 1) y, con 32 bits, dos bytes de RAM del contexto (bytes 2 y 3) |
 | Comparaciones | `SUBWF`/`SUBLW` y bit C; con signo se invierte el bit 7 (`XORLW 0x80`); varios bytes: de arriba abajo, el primer byte que difiere decide |
@@ -33,7 +33,17 @@ pyxpic build programa.py -o salida.hex [--listing] [--device devices/pic16f887]
 
 - Solo genera código para el **PIC16F887**: el mapa de registros (PORTx, TRISx, ANSEL) está fijo en el backend (#22). Con otro dispositivo, o si el programa declara uno distinto del compilado, da un error en vez de código equivocado.
 - Enteros de 64 bits, y valores de retorno de más de 32 bits.
-- No hay solapamiento de locales (#26): cada variable y temporal ocupa su byte durante todo el programa.
+
+## Solapamiento de locales y temporales (#26)
+
+Sin pila de datos ni recursión, al compilar se sabe qué valores pueden estar vivos a la vez (`overlay.rs`); los demás comparten bytes.
+
+- Dentro de una función, por el análisis de vida de la IR. El destino de una instrucción no comparte con sus operandos.
+- Entre funciones: lo que el llamador necesita después de la llamada, y los argumentos mientras se copian, no comparten con nada de la función llamada ni de las que ella llama.
+- Lo del programa principal nunca comparte con lo de la interrupción.
+- Tienen bytes propios: globales, arreglos, los locales de las funciones en ensamblador, el espacio de trabajo (esperas y rutinas) y una local que se lee antes de escribirse.
+
+El intérprete de la IR no solapa nada y sirve de referencia. `Options { overlay: false }` lo desactiva para comparar (no hay opción en la línea de comandos). Medido: `examples/c/dino.c` pasa de 343 a 114 bytes y `examples/python/i2c/dino.py` de 124 a 34; el código también baja, porque hay menos cambios de banco.
 
 ## Bancos de datos
 

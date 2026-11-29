@@ -6,7 +6,7 @@
 //! desplazamientos por variable (necesitan rutinas de runtime) ni u32/i32. Programas de hasta
 //! 2048 palabras (no se maneja PCLATH). Todo corre en el host; el MCU ejecuta solo instrucciones nativas.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use pyxpic_frontend::timer::{GateSource, TimerSource};
@@ -23,6 +23,7 @@ use crate::isa::{
     Inst,
     Inst::*,
 };
+use crate::overlay;
 use crate::samples::{BLINK_CONFIG1, BLINK_CONFIG2, CONFIG1, CONFIG2};
 
 // ---- registros y zonas de memoria (DS40001291H p.27-28; reparto en docs/abi-pic14.md) ----------
@@ -90,7 +91,7 @@ impl fmt::Display for CodegenError {
             CodegenError::NoMain => f.write_str("falta la funcion 'main'"),
             CodegenError::Unsupported(s) => write!(f, "no soportado todavia por el backend PIC14: {s}"),
             CodegenError::OutOfRam { needed, available, block: 0 } => {
-                write!(f, "la RAM del dispositivo no alcanza ({needed} bytes necesarios, {available} disponibles en todos los bancos); el solapamiento de locales aun no esta implementado")
+                write!(f, "la RAM del dispositivo no alcanza ({needed} bytes necesarios, {available} disponibles en todos los bancos)")
             }
             CodegenError::OutOfRam { needed, available, block } => {
                 write!(
@@ -134,6 +135,8 @@ pub struct Options {
     pub registers: pyxpic_device::Registers,
     /// Pin de cada canal analogico `ANn` -> (puerto, bit), del Device Pack: el ADC pone su TRIS en entrada.
     pub analog_pins: BTreeMap<u8, (char, u8)>,
+    /// Locales y temporales que no estan vivos a la vez comparten RAM (#26). Sin esto cada uno tiene su byte (para comparar).
+    pub overlay: bool,
 }
 
 /// Registros del PIC16F887 (`devices/pic16f887/registers.json`, incluido en el binario) para los usos sin pack.
@@ -175,6 +178,7 @@ impl Default for Options {
             clocks_per_cycle: 4,
             registers: builtin_registers(),
             analog_pins: builtin_analog_pins(),
+            overlay: true,
         }
     }
 }
@@ -423,13 +427,15 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
         globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name)))));
     }
     let arrays: Vec<usize> = m.arrays.iter().map(|(_, n)| take(*n, false)).collect();
-    let mut locals = HashMap::new();
-    let mut temps = HashMap::new();
+    // los locales de una funcion en ensamblador (y todos sin `overlay`) tienen byte fijo; el resto se reparte despues segun cuando estan vivos
+    let mut locals: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
+    let mut temps: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
     for &fi in live {
         let f = &m.functions[fi];
         let is_asm = f.asm.is_some();
-        locals.insert(fi, f.locals.iter().map(|l| size(l.ty).map(|n| take(n, is_asm))).collect::<Result<Vec<_>, _>>()?);
-        temps.insert(fi, f.temps.iter().map(|&t| size(t).map(|n| take(n, is_asm))).collect::<Result<Vec<_>, _>>()?);
+        let mut slot = |ty: Type| size(ty).map(|n| (is_asm || !opts.overlay).then(|| take(n, is_asm)));
+        locals.insert(fi, f.locals.iter().map(|l| slot(l.ty)).collect::<Result<Vec<_>, _>>()?);
+        temps.insert(fi, f.temps.iter().map(|&t| slot(t)).collect::<Result<Vec<_>, _>>()?);
     }
     // ADC.read espera la adquisicion con la misma espera exacta que `delay_cycles`
     let uses_delay = live.iter().any(|&fi| {
@@ -468,26 +474,73 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     let ret_hi = [returns32(false), returns32(true)].map(|r| r.then(|| take(2, true)));
 
     let addr = place_blocks(&blocks, &opts.ram)?;
-    let mut by_bank = [0usize; 4];
-    for (b, &a) in blocks.iter().zip(&addr) {
-        if b.len > 0 {
-            by_bank[(a >> 7) as usize & 3] += b.len;
-        }
-    }
+    let mut used: BTreeSet<u16> = blocks.iter().zip(&addr).flat_map(|(b, &a)| (0..b.len as u16).map(move |k| a + k)).collect();
     let at = |i: Option<usize>| i.map_or(0, |i| addr[i]);
     let all = |v: Vec<usize>| v.into_iter().map(|i| addr[i]).collect::<Vec<u16>>();
-    Ok(Alloc {
-        delay_ws: at(delay_ws),
-        rt: rt.map(at),
-        rt_w,
-        ret_hi: ret_hi.map(at),
-        globals: globals.into_iter().map(at).collect(),
-        arrays: all(arrays),
-        locals: locals.into_iter().map(|(f, v)| (f, all(v))).collect(),
-        temps: temps.into_iter().map(|(f, v)| (f, all(v))).collect(),
-        used: blocks.iter().map(|b| b.len).sum(),
-        by_bank,
-    })
+    let mut locals: HashMap<usize, Vec<u16>> = locals.into_iter().map(|(f, v)| (f, v.into_iter().map(at).collect())).collect();
+    let mut temps: HashMap<usize, Vec<u16>> = temps.into_iter().map(|(f, v)| (f, v.into_iter().map(at).collect())).collect();
+    if opts.overlay {
+        for (item, a, n) in place_overlay(m, live, isr_ctx, opts, &used)? {
+            let slots = match item.place {
+                Place::Local(i) => &mut locals.get_mut(&item.function).expect("funcion viva")[i as usize],
+                Place::Temp(i) => &mut temps.get_mut(&item.function).expect("funcion viva")[i as usize],
+                Place::Global(_) => unreachable!("las globales no se solapan"),
+            };
+            *slots = a;
+            used.extend((0..n as u16).map(|k| a + k));
+        }
+    }
+    let mut by_bank = [0usize; 4];
+    for &a in &used {
+        by_bank[(a >> 7) as usize & 3] += 1;
+    }
+    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: globals.into_iter().map(at).collect(), arrays: all(arrays), locals, temps, used: used.len(), by_bank })
+}
+
+/// Pone cada local y temporal en la primera direccion libre de su grafo de interferencia: (item, direccion, bytes). Los mas anchos primero;
+/// ninguno se parte entre bancos.
+fn place_overlay(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options, fixed: &BTreeSet<u16>) -> Result<Vec<(overlay::Item, u16, usize)>, CodegenError> {
+    let graph = overlay::graph(m, live, isr_ctx);
+    let mut sizes = Vec::with_capacity(graph.items.len());
+    for item in &graph.items {
+        let f = &m.functions[item.function];
+        sizes.push(size(m.place_ty(f, item.place))?);
+    }
+    let mut order: Vec<usize> = (0..graph.items.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(sizes[i])); // estable: a igual ancho, en el orden del programa
+    let mut address: Vec<Option<u16>> = vec![None; graph.items.len()];
+    for i in order {
+        let n = sizes[i] as u16;
+        if n == 0 {
+            address[i] = Some(0);
+            continue;
+        }
+        // los tramos que ocupan los que no pueden compartir con este
+        let mut busy: Vec<(u16, u16)> = graph.conflicts[i].iter().filter_map(|&j| address[j].filter(|_| sizes[j] > 0).map(|a| (a, a + sizes[j] as u16 - 1))).collect();
+        busy.sort_unstable();
+        let found = opts.ram.iter().find_map(|&(lo, hi)| {
+            let mut at = lo;
+            while at + n <= hi + 1 {
+                if let Some(&(_, end)) = busy.iter().find(|&&(a, b)| a < at + n && b >= at) {
+                    at = end + 1;
+                } else if let Some(k) = (0..n).rev().find(|&k| fixed.contains(&(at + k))) {
+                    at += k + 1;
+                } else {
+                    return Some(at);
+                }
+            }
+            None
+        });
+        match found {
+            Some(a) => address[i] = Some(a),
+            None => {
+                let placed: BTreeSet<u16> = address.iter().zip(&sizes).filter_map(|(a, &n)| a.map(|a| (0..n as u16).map(move |k| a + k))).flatten().collect();
+                let available = opts.ram.iter().map(|&(a, z)| (z - a + 1) as usize).sum();
+                return Err(CodegenError::OutOfRam { needed: fixed.len() + placed.len() + sizes[i], available, block: 0 });
+            }
+        }
+    }
+    Ok(graph.items.iter().zip(address).zip(sizes).map(|((&item, a), n)| (item, a.unwrap_or(0), n)).collect())
 }
 
 // ---- grafo de llamadas -----------------------------------------------------------------------

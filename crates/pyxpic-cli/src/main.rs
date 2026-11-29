@@ -117,6 +117,7 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
         config,
         registers: pack.registers.clone(),
         analog_pins: analog_pins(pack),
+        overlay: true,
     })
 }
 

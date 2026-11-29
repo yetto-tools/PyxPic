@@ -1,6 +1,6 @@
 # Plan: compilar C sin XC8
 
-**Estado: etapa 1 hecha y la mayor parte de la 2: PyxPic compila un subconjunto de C** (la extensión de VS Code sigue llamando a XC8).
+**Estado: etapas 1 y 3 hechas y la mayor parte de la 2: PyxPic compila un subconjunto de C** (la extensión de VS Code sigue llamando a XC8).
 
 **Objetivo** (decidido el 2026-11-29): que PyxPic haga lo que hace XC8 para los PIC16 admitidos, de modo que no haga falta instalarlo.
 
@@ -15,7 +15,7 @@ XC8 se usa **solo para desarrollar**: el mismo `.c` se compila con los dos y se 
 |---|---|---|
 | 1 ✅ | Preprocesador de C (`#include`, macros con argumentos, `#if`) y `<xc.h>` con los registros y bits (`PORTBbits.RB0`) | los encabezados del dispositivo se procesan sin errores |
 | 2 (parcial) | Núcleo del lenguaje: tipos enteros y `<stdint.h>`, globales, `static`, funciones, expresiones con las conversiones de C, `if`/`for`/`while`/`switch`, arreglos globales, `const` y cadenas en flash, `#pragma config`, `__interrupt()`, `__delay_ms` | un programa completo con LCD por I2C, interrupción y EEPROM se comporta igual que compilado con XC8 |
-| 3 | Reparto de RAM por grafo de llamadas (#26) | los temporales dejan de consumir RAM para siempre |
+| 3 ✅ | Reparto de RAM por grafo de llamadas (#26) | los temporales dejan de consumir RAM para siempre |
 | 4 | Punteros (a RAM y a flash), arreglos locales, `struct`, `union`, `enum`, campos de bits, punteros a función | la IR admite acceso indirecto y hay pruebas diferenciales |
 | 5 | `long`, `float` y la biblioteca estándar propia (`<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>`) | `printf` por la UART da la misma salida |
 | 6 | Ensamblador en línea (`asm()`), varios archivos, `__eeprom`, `__persistent`, `__bank()` y el resto de extensiones de XC8 | un proyecto de varios archivos enlaza |
@@ -26,7 +26,7 @@ Cada construcción no admitida debe dar un error con su línea; nunca un `.hex` 
 
 - La biblioteca estándar de XC8 no se copia: se escribe una propia.
 - La IR actual no tiene punteros: la etapa 4 la cambia, igual que el intérprete de referencia.
-- XC8 optimiza más: el código de PyxPic ocupará más flash y RAM, sobre todo antes de la etapa 3.
+- XC8 optimiza más: el código de PyxPic ocupa más flash.
 - La recursión no se admite en estos PIC (ni en PyxPic hoy).
 
 ## Etapa 1: preprocesador y `<xc.h>` (hecha)
@@ -59,12 +59,15 @@ También se compararon 296 programas de expresiones aleatorias: 293 iguales. En 
 
 **Todavía no** (error con su línea): punteros a RAM, a punteros, a funciones o devueltos por una función, `struct`/`union` propias, arreglos de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long`, `goto`, `asm`, varios archivos, la biblioteca de C y las funciones de EEPROM. Tampoco `pyxpic memory` con `.c`.
 
-**`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 4172 palabras y 343 de los 352 bytes de RAM; XC8, 1613 y 121.
+**`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 2312 palabras y 114 bytes de RAM; XC8, 1613 y 121.
 
 **Diferencias con XC8 que conviene saber**
 - Un puntero es una posición (un byte) en una sola tabla de textos de 256 bytes como mucho; las cadenas y tablas que se usan por puntero caben ahí.
-- El código es bastante más grande, sobre todo con `long`: una función no puede pasar de 2048 palabras.
-- Cada temporal ocupa su byte para siempre (etapa 3), así que la RAM se agota antes que con XC8.
+- El código es más grande, sobre todo con `long`: una función no puede pasar de 2048 palabras.
 - Una función no puede llamarse desde `main` y desde la interrupción (XC8 la duplica).
 - `__delay_ms` y `NOP` no se admiten dentro de la interrupción.
 - Una variable de 16 bits compartida con la interrupción no se lee de forma atómica (tampoco en XC8).
+
+## Etapa 3: RAM compartida (hecha)
+
+Los locales y temporales que no están vivos a la vez comparten bytes (`docs/backend-pic14.md`, «Solapamiento»); vale también para Python y BASIC. Se compararon 577 programas aleatorios con llamadas anidadas contra XC8 4.00: 575 iguales, y en los otros 2 el cálculo a mano según C da el resultado de PyxPic (y no el de XC8), con y sin solapamiento. **No probado en hardware.**

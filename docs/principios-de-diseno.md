@@ -66,7 +66,7 @@ La expresividad de un lenguaje de alto nivel, el control del ensamblador y la ef
 | Arreglos y direccionamiento indirecto (`FSR`/`INDF`) | ⏳ #8 |
 | Multiplicar/dividir/módulo y desplazar por una variable (rutinas nativas) | ✅ `docs/sdk-runtime.md` (#27) |
 | Varios bancos de datos | ✅ (`docs/backend-pic14.md`) |
-| Solapamiento de locales | ⏳ #26 |
+| Solapamiento de locales | ✅ (`docs/backend-pic14.md`) |
 | Páginas de programa (`PCLATH`) para más de 2048 palabras | ⏳ #31 |
 | EEPROM de datos, ADC, UART, I²C, PWM... | ⏳ periféricos (#23) |
 

@@ -119,7 +119,7 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
 }
 
 /// Lugares que la instruccion escribe: sus destinos y, en `Bits`, la variable que modifica en su sitio.
-fn written(inst: &Inst) -> Vec<Place> {
+pub fn written(inst: &Inst) -> Vec<Place> {
     let mut tmp = inst.clone();
     let mut out: Vec<Place> = dsts_mut(&mut tmp).into_iter().map(|p| *p).collect();
     if let Inst::Bits { src: Some(Operand::Place(p)), .. } = inst {
@@ -129,7 +129,7 @@ fn written(inst: &Inst) -> Vec<Place> {
 }
 
 /// Lugares que la instruccion lee.
-fn read_places(inst: &Inst) -> Vec<Place> {
+pub fn read_places(inst: &Inst) -> Vec<Place> {
     let mut tmp = inst.clone();
     operands_mut(&mut tmp).into_iter().filter_map(|o| if let Operand::Place(p) = o { Some(*p) } else { None }).collect()
 }

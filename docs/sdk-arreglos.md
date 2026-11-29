@@ -48,7 +48,7 @@ El arreglo queda entero dentro de un banco. En los bancos 0 y 1 basta `FSR` (`IR
 
 ## RAM y límites
 
-El backend usa toda la RAM de propósito general (352 bytes en el PIC16F887) para globales, arreglos, locales y temporales. Un arreglo se reserva **explícitamente** y no se parte entre bancos (como mucho 96 bytes en este chip); si no cabe, la compilación falla con `OutOfRam`. No hay overlay de memoria todavía (#26): cada arreglo ocupa su RAM durante todo el programa.
+El backend usa toda la RAM de propósito general (352 bytes en el PIC16F887) para globales, arreglos, locales y temporales. Un arreglo se reserva **explícitamente** y no se parte entre bancos (como mucho 96 bytes en este chip); si no cabe, la compilación falla con `OutOfRam`. Cada arreglo ocupa su RAM durante todo el programa: el solapamiento (#26) es de locales y temporales.
 
 ## Interrupciones
 
@@ -67,7 +67,7 @@ El acceso indirecto usa `FSR`, que **una interrupción podría pisar** a mitad d
 
 ## Lo que no está
 
-`uint16` y otros tipos de elemento, arreglos locales, inicializadores, `char[N]` y cadenas en RAM, recepción de líneas y `format_into` (de #63), pasar arreglos a funciones, arreglos partidos entre bancos y el solapamiento por grafo de llamadas (#26).
+`uint16` y otros tipos de elemento, arreglos locales, inicializadores, `char[N]` y cadenas en RAM, recepción de líneas y `format_into` (de #63), pasar arreglos a funciones, arreglos partidos entre bancos y su solapamiento por grafo de llamadas (#26).
 
 ## Verificación
 
