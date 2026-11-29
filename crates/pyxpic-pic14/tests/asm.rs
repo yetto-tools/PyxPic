@@ -155,8 +155,8 @@ fn org_is_relative_to_the_psect_and_cannot_go_backwards() {
 }
 
 #[test]
-fn relocatable_code_goes_to_the_first_free_hole_of_its_class() {
-    // -p fija el vector de reset y el de interrupcion; el resto de codigo se coloca despues, en el primer hueco que le cabe
+fn relocatable_code_goes_after_the_pinned_vectors() {
+    // -p fija el vector de reset y el de interrupcion; el resto de codigo va despues, como en PIC-AS
     let e = env_with(&["-presetVec=0h", "-pintentry=4h"]);
     let src = "#include <xc.inc>\nPSECT resetVec,class=CODE,delta=2\n goto main\nPSECT intentry,class=CODE,delta=2\n retfie\nPSECT code\nmain: nop\n nop\n nop\n nop\n nop\n";
     let a = ok_with(src, &e);
@@ -165,18 +165,45 @@ fn relocatable_code_goes_to_the_first_free_hole_of_its_class() {
 }
 
 #[test]
-fn a_small_psect_fills_the_hole_between_the_vectors() {
+fn a_small_psect_does_not_go_into_the_hole_between_the_vectors() {
     let e = env_with(&["-presetVec=0h", "-pintentry=4h"]);
     let src = "#include <xc.inc>\nPSECT resetVec,class=CODE,delta=2\n goto start\nPSECT intentry,class=CODE,delta=2\n retfie\nPSECT code\nstart: nop\n nop\n";
-    // 2 palabras caben en el hueco 1..=3
-    assert_eq!(ok_with(src, &e).symbols["start"], 1);
+    // 2 palabras caben en el hueco 1..=3, pero PIC-AS 4.00 las pone detras del vector de interrupcion
+    assert_eq!(ok_with(src, &e).symbols["start"], 5);
 }
 
 #[test]
-fn the_default_reset_vec_psects_follow_the_official_linker_defaults() {
-    // -preset_vec=00h,intentry,init,end_init
+fn without_p_even_the_reset_vector_goes_to_the_end_like_pic_as() {
+    // medido contra PIC-AS 4.00: ni 'reset_vec' se coloca en 0 por omision; a igual tamaño, el primero del fuente queda mas arriba
     let a = ok("PSECT intentry,class=CODE,delta=2\nisr: retfie\nPSECT reset_vec,class=CODE,delta=2\nrv: goto isr\n");
-    assert_eq!((a.symbols["rv"], a.symbols["isr"]), (0, 1));
+    assert_eq!((a.symbols["rv"], a.symbols["isr"]), (0x7FE, 0x7FF));
+}
+
+#[test]
+fn xc_inc_defines_the_names_of_the_dfp() {
+    let a = ok("#include <xc.inc>\nPSECT v,class=CODE,delta=2,abs\n bsf CARRY\n btfsc GO_nDONE\n movlw ADCON0_CHS_MASK\n movf BANKMASK(EEDATA),w\n btfss ZERO\n");
+    assert_eq!(w(&a, 0), enc(Inst::Bsf(0x03, 0)));
+    assert_eq!(w(&a, 1), enc(Inst::Btfsc(0x1F, 1)));
+    assert_eq!(w(&a, 2), enc(Inst::Movlw(0x3C)));
+    assert_eq!(w(&a, 4), enc(Inst::Btfss(0x03, 2)));
+}
+
+#[test]
+fn unplaced_code_psects_go_from_the_end_the_largest_first() {
+    let src = "PSECT a,class=CODE,delta=2\nA1: nop\nPSECT b,class=CODE,delta=2\nB1: nop\n nop\n nop\nPSECT c,class=CODE,delta=2\nC1: nop\n nop\n";
+    let a = ok(src);
+    assert_eq!((a.symbols["A1"], a.symbols["C1"], a.symbols["B1"]), (0x7FA, 0x7FB, 0x7FD));
+    // con -p en otra direccion, los demas van detras
+    let a = ok_with(src, &env_with(&["-pa=10h"]));
+    assert_eq!((a.symbols["A1"], a.symbols["B1"], a.symbols["C1"]), (0x10, 0x11, 0x14));
+}
+
+#[test]
+fn unplaced_data_psects_start_at_the_bottom_bank_classes_first_and_the_largest_first() {
+    let src =
+        "#include <xc.inc>\nPSECT r,class=RAM,space=1,delta=1\ngeneral: DS 40\nPSECT s,class=BANK0,space=1,delta=1\nchico: DS 2\nPSECT g,class=BANK0,space=1,delta=1\ngrande: DS 5\nPSECT code\n nop\n";
+    let a = ok(src);
+    assert_eq!((a.symbols["grande"], a.symbols["chico"], a.symbols["general"]), (0x20, 0x25, 0x27));
 }
 
 #[test]

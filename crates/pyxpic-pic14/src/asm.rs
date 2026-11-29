@@ -92,6 +92,9 @@ impl EnvConfigWord {
 pub struct AsmEnv {
     pub device: Option<String>,
     pub regs: Vec<EnvReg>,
+    /// Los demas nombres de `<xc.inc>` del DFP (`xc_inc.json` del pack): simbolos y macros. Sus macros mandan sobre las derivadas de `regs`.
+    pub xc_symbols: BTreeMap<String, i64>,
+    pub xc_macros: BTreeMap<String, String>,
     pub config: Vec<EnvConfigWord>,
     pub id_locations: Vec<pyxpic_device::IdLocation>,
     /// Palabras de programa (los psects de la clase `CODE` se colocan dentro de ellas).
@@ -106,7 +109,18 @@ pub struct AsmEnv {
 
 impl Default for AsmEnv {
     fn default() -> Self {
-        AsmEnv { device: None, regs: Vec::new(), config: Vec::new(), id_locations: Vec::new(), program_words: 0x2000, data_classes: BTreeMap::new(), placements: Vec::new(), fixup_ignore: false }
+        AsmEnv {
+            device: None,
+            regs: Vec::new(),
+            xc_symbols: BTreeMap::new(),
+            xc_macros: BTreeMap::new(),
+            config: Vec::new(),
+            id_locations: Vec::new(),
+            program_words: 0x2000,
+            data_classes: BTreeMap::new(),
+            placements: Vec::new(),
+            fixup_ignore: false,
+        }
     }
 }
 
@@ -154,6 +168,8 @@ impl AsmEnv {
         AsmEnv {
             device: Some(pack.device.name.clone()),
             regs,
+            xc_symbols: pack.xc_inc.as_ref().map(|x| x.symbols.clone()).unwrap_or_default(),
+            xc_macros: pack.xc_inc.as_ref().map(|x| x.macros.clone()).unwrap_or_default(),
             config,
             id_locations: pack.config.id_locations.clone(),
             program_words: pack.memory.program.words,
@@ -790,8 +806,10 @@ impl Pre<'_> {
             return;
         }
         self.xc_included = true;
-        let (_, macros) = xc_inc(&self.env.regs);
+        let (_, mut macros) = xc_inc(&self.env.regs);
+        macros.extend(self.env.xc_macros.clone());
         self.defined.extend(self.env.regs.iter().map(|r| r.name.clone()));
+        self.defined.extend(self.env.xc_symbols.keys().cloned());
         self.defined.extend(macros.keys().cloned());
         self.macros.extend(macros);
     }
@@ -1643,7 +1661,60 @@ fn overlaps(used: &[(u32, u32)], s: u32, e: u32) -> bool {
     used.iter().any(|&(a, b)| s <= b && a <= e)
 }
 
-/// Coloca los psects: `abs` en 0, los de `-p` donde se pida y el resto en el primer hueco de su clase.
+/// Primer hueco de `ranges` para `len` unidades, de abajo arriba.
+fn first_hole(used: &[(u32, u32)], ranges: &[(u32, u32)], len: u32, reloc: u32) -> Option<u32> {
+    for &(lo, hi) in ranges {
+        let mut at = lo.div_ceil(reloc) * reloc;
+        while at + len - 1 <= hi {
+            if !overlaps(used, at, at + len - 1) {
+                return Some(at);
+            }
+            // salta al final del psect que estorba
+            let end = used.iter().filter(|&&(a, b)| at <= b && a < at + len).map(|&(_, b)| b).max().unwrap_or(at);
+            at = (end + 1).div_ceil(reloc) * reloc;
+        }
+    }
+    None
+}
+
+/// Los tramos libres de la pagina `lo..=hi`.
+fn free_blocks(used: &[(u32, u32)], lo: u32, hi: u32) -> Vec<(u32, u32)> {
+    let mut taken: Vec<(u32, u32)> = used.iter().copied().filter(|&(a, b)| a <= hi && b >= lo).collect();
+    taken.sort_unstable();
+    let (mut at, mut out) = (lo, Vec::new());
+    for (a, b) in taken {
+        if a > at {
+            out.push((at, a - 1));
+        }
+        at = at.max(b + 1);
+    }
+    if at <= hi {
+        out.push((at, hi));
+    }
+    out
+}
+
+/// Donde pone PIC-AS un psect de la clase `CODE` sin `-p` (medido contra PIC-AS 4.00, docs/asm-pic14.md): la primera pagina con sitio y, en ella,
+/// el tramo libre mas alto donde quepa; al final del tramo si es el unico libre de la pagina o si no llega al final de ella, y al principio si no.
+fn code_hole(used: &[(u32, u32)], pages: &[(u32, u32)], len: u32, reloc: u32) -> Option<u32> {
+    for &(lo, hi) in pages {
+        let blocks = free_blocks(used, lo, hi);
+        let found = blocks.iter().rev().find_map(|&(a, b)| {
+            let first = a.div_ceil(reloc) * reloc;
+            if first + len - 1 > b {
+                return None;
+            }
+            Some(if blocks.len() == 1 || b != hi { (b + 1 - len) / reloc * reloc } else { first })
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// Coloca los psects como PIC-AS: `abs` en 0, los de `-p` donde se pida y el resto por clase. Sin `-p` los de `CODE` van desde el final de la
+/// memoria y los de datos desde el principio, siempre el mayor primero (a igual tamaño, el primero del fuente).
 fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> {
     let mut base: Vec<Option<u32>> = vec![None; psects.len()];
     let mut used: [Vec<(u32, u32)>; 2] = [Vec::new(), Vec::new()];
@@ -1667,12 +1738,8 @@ fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> 
             claim(&mut used, errors, p, 0);
         }
     }
-    // 2) -pNOMBRE=dir[,siguiente...], y los psects de arranque por omision (-preset_vec=00h,intentry,init,end_init)
-    let mut placements: Vec<(String, u32, Vec<String>)> = env.placements.clone();
-    if !placements.iter().any(|p| p.0 == "reset_vec") && psects.iter().any(|p| p.name == "reset_vec") {
-        placements.push(("reset_vec".into(), 0, vec!["intentry".into(), "init".into(), "end_init".into()]));
-    }
-    for (name, addr, followers) in &placements {
+    // 2) -pNOMBRE=dir[,siguiente...]
+    for (name, addr, followers) in &env.placements {
         let mut at = *addr;
         for n in std::iter::once(name).chain(followers.iter()) {
             let Some(i) = psects.iter().position(|p| &p.name == n) else {
@@ -1693,11 +1760,17 @@ fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> 
             at += size_of(&psects[i]);
         }
     }
-    // 3) el resto, en orden de aparicion, en el primer hueco de su clase
-    for (i, p) in psects.iter().enumerate() {
-        if base[i].is_some() {
-            continue;
-        }
+    // 3) el resto, en el orden de PIC-AS: primero las otras clases de programa (en el orden del fuente), despues las de un banco o `CODE` y al
+    // final la clase generica `RAM`; en cada grupo, el mayor primero
+    let order_key = |i: usize| match psects[i].class.as_deref() {
+        Some("STRCODE" | "STRING" | "CONST" | "ENTRY") => (0, 0, i),
+        Some("RAM") => (2, u32::MAX - psects[i].loc, i),
+        _ => (1, u32::MAX - psects[i].loc, i),
+    };
+    let mut order: Vec<usize> = (0..psects.len()).filter(|&i| base[i].is_none()).collect();
+    order.sort_by_key(|&i| order_key(i));
+    for i in order {
+        let p = &psects[i];
         if p.loc == 0 {
             base[i] = Some(0);
             continue;
@@ -1711,19 +1784,8 @@ fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> 
             continue;
         };
         let sp = (p.space.min(1)) as usize;
-        let mut placed = None;
-        'outer: for &(lo, hi) in &ranges {
-            let mut at = lo.div_ceil(p.reloc.max(1)) * p.reloc.max(1);
-            while at + p.loc - 1 <= hi {
-                if !overlaps(&used[sp], at, at + p.loc - 1) {
-                    placed = Some(at);
-                    break 'outer;
-                }
-                // salta al final del psect que estorba
-                let end = used[sp].iter().filter(|&&(a, b)| at <= b && a < at + p.loc).map(|&(_, b)| b).max().unwrap_or(at);
-                at = (end + 1).div_ceil(p.reloc.max(1)) * p.reloc.max(1);
-            }
-        }
+        let reloc = p.reloc.max(1);
+        let placed = if class == "CODE" { code_hole(&used[sp], &ranges, p.loc, reloc) } else { first_hole(&used[sp], &ranges, p.loc, reloc) };
         match placed {
             Some(at) => {
                 base[i] = Some(at);
@@ -1763,6 +1825,7 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     // xc.inc: los registros valen su direccion y cada campo tiene REG_CAMPO_POSN/POSITION/SIZE/LENGTH/MASK
     if xc {
         a.consts.extend(xc_inc(&env.regs).0);
+        a.consts.extend(env.xc_symbols.clone());
     }
     let mut ended = false;
     let mut radix = 10u32;
@@ -1958,7 +2021,12 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     for p in a.psects.iter().filter(|p| !p.abs && matches!(p.name.to_ascii_lowercase().as_str(), "reset_vec" | "resetvec")) {
         if !env.placements.iter().any(|q| q.0 == p.name) {
             let name = &p.name;
-            warnings.push(AsmError { line: 1, col: 1, code: "ASMW002", message: format!("PIC-AS sin -p pone '{name}' al final de la memoria, no en 0: indica -p{name}=0h (en XC8, -Wl,-p{name}=0h)") });
+            warnings.push(AsmError {
+                line: 1,
+                col: 1,
+                code: "ASMW002",
+                message: format!("sin -p, '{name}' queda al final de la memoria (igual que en PIC-AS) y no en el vector de reset: el programa no arranca por el; indica -Wl,-p{name}=0h"),
+            });
         }
     }
     apply_config(&a.configs, env, &syms, &mut image, &mut errors, &mut warnings);
@@ -1986,7 +2054,8 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     }
     let psects = a.psects.iter().enumerate().map(|(i, p)| (p.name.clone(), base[i], p.loc)).collect();
     // no se devuelven los simbolos de xc.inc, solo los del programa
-    let user: BTreeMap<String, i64> = syms.into_iter().filter(|(k, _)| a.labels.contains_key(k) || !env.regs.iter().any(|r| r.name == *k || k.starts_with(&format!("{}_", r.name)))).collect();
+    let user: BTreeMap<String, i64> =
+        syms.into_iter().filter(|(k, _)| a.labels.contains_key(k) || !(env.xc_symbols.contains_key(k) || env.regs.iter().any(|r| r.name == *k || k.starts_with(&format!("{}_", r.name))))).collect();
     Ok(Assembled { image, warnings, symbols: user, listing, psects })
 }
 

@@ -507,6 +507,18 @@ pub struct DevicePack {
     pub peripherals: Peripherals,
     /// Osciladores del dispositivo (`oscillator.json`); opcional: sin el, el compilador usa la tabla del PIC16F887.
     pub oscillator: Option<Oscillator>,
+    /// Los nombres de `<xc.inc>` (`xc_inc.json`, generado desde el DFP de Microchip); opcional: sin el, solo los de `registers.json`.
+    pub xc_inc: Option<XcInc>,
+}
+
+/// `xc_inc.json`: los `equ` y `#define` del `.inc` del dispositivo en el DFP (Apache 2.0, devices/NOTICE-xc_inc.md).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct XcInc {
+    pub source: String,
+    pub license: String,
+    pub symbols: std::collections::BTreeMap<String, i64>,
+    pub macros: std::collections::BTreeMap<String, String>,
 }
 
 /// `oscillator.json`: lo que el dispositivo admite como reloj (DS40001291H cap. 4 y tabla 17-1 en el PIC16F887).
@@ -670,6 +682,7 @@ impl DevicePack {
             registers: read(dir, "registers.json")?,
             peripherals: read(dir, "peripherals.json")?,
             oscillator: if dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None },
+            xc_inc: if dir.join("xc_inc.json").exists() { Some(read(dir, "xc_inc.json")?) } else { None },
         })
     }
 

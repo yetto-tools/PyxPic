@@ -42,6 +42,20 @@ const PSECTS: &[(&str, &[&str])] = &[
     ("PSECT a,class=CODE,delta=2\n    fcall 0x10\n    ljmp 0x10\n    ljmp $\n", &["-pa=800h"]),
 ];
 
+/// Psects sin `-p` (o con solo parte colocada): la colocacion tiene que ser la de PIC-AS (#94).
+const UNPLACED: &[(&str, &[&str])] = &[
+    ("PSECT a,class=CODE,delta=2\n    DW 1\nPSECT b,class=CODE,delta=2\n    DW 2,2\nPSECT c,class=CODE,delta=2\n    DW 3,3,3\n", &[]),
+    ("PSECT z,class=CODE,delta=2\n    DW 3,3\nPSECT a,class=CODE,delta=2\n    DW 1,1\nPSECT m,class=CODE,delta=2\n    DW 2,2\n", &[]),
+    ("PSECT reset_vec,class=CODE,delta=2\n    DW 1,1\nPSECT intentry,class=CODE,delta=2\n    DW 2,2,2\nPSECT x,class=CODE,delta=2\n    DW 3,3,3,3\n", &[]),
+    ("PSECT a,class=CODE,delta=2\n    REPT 0x500\n    DW 1\n    ENDM\nPSECT b,class=CODE,delta=2\n    REPT 0x600\n    DW 2\n    ENDM\nPSECT c,class=CODE,delta=2\n    REPT 0x700\n    DW 3\n    ENDM\n", &[]),
+    ("PSECT a,class=CODE,delta=2,reloc=16\n    DW 1,1,1\nPSECT b,class=CODE,delta=2\n    DW 2,2,2,2,2\n", &[]),
+    ("PSECT rv,class=CODE,delta=2\n    DW 1,1\nPSECT iv,class=CODE,delta=2\n    DW 2,2,2\nPSECT x,class=CODE,delta=2\n    DW 3,3,3,3\nPSECT y,class=CODE,delta=2\n    DW 4\n", &["-prv=0h", "-piv=4h"]),
+    ("PSECT rv,class=CODE,delta=2\n    DW 1,1\nPSECT x,class=CODE,delta=2\n    DW 3,3,3,3\n", &["-prv=0h"]),
+    ("PSECT a,class=CODE,delta=2\n    DW 1,1\nPSECT b,class=CODE,delta=2\n    DW 2,2,2\nPSECT c,class=CODE,delta=2\n    DW 3,3,3,3\n", &["-pa=10h"]),
+    ("PSECT a,class=CODE,delta=2\n    DW 1,1\nPSECT b,class=CODE,delta=2\n    DW 2,2,2\n", &["-pa=900h"]),
+    ("PSECT r,class=RAM,space=1,delta=1\ng: DS 40\nPSECT s,class=BANK0,space=1,delta=1\nch: DS 2\nPSECT t,class=BANK0,space=1,delta=1\ngr: DS 5\nPSECT u,class=BANK1,space=1,delta=1\nu1: DS 3\nPSECT c,class=CODE,delta=2\n    DW g, ch, gr, u1\n", &["-pc=0h"]),
+];
+
 /// Casos que PIC-AS acepta truncando en silencio y `pyxpic asm` rechaza a proposito.
 const STRICTER: &[&str] = &["    movlw 256", "    goto 0x800", "    movwf 0x80", "    DW 0x4000", "    DB 256"];
 
@@ -87,7 +101,7 @@ fn assembles_the_same_image_as_pic_as() {
     // (fuente, opciones -Wl, Some(true) = misma imagen; Some(false) = solo PIC-AS lo acepta; None = lo que haga PIC-AS)
     let mut cases: Vec<(String, Vec<&str>, Option<bool>)> = SAME.iter().map(|body| (absolute(body), vec![], Some(true))).collect();
     cases.extend(CONFIG_AGREE.iter().map(|body| (absolute(&format!("{body}\n    nop")), vec![], None)));
-    cases.extend(PSECTS.iter().map(|(body, link)| (format!("PROCESSOR 16F887\n{body}    END\n"), link.to_vec(), Some(true))));
+    cases.extend(PSECTS.iter().chain(UNPLACED).map(|(body, link)| (format!("PROCESSOR 16F887\n{body}    END\n"), link.to_vec(), Some(true))));
     cases.extend(STRICTER.iter().map(|body| (absolute(body), vec![], Some(false))));
 
     for (n, (source, link, same)) in cases.iter().enumerate() {
@@ -127,4 +141,39 @@ fn absolute(body: &str) -> String {
 
 fn describe(image: &Option<BTreeMap<u32, u8>>) -> String {
     image.as_ref().map_or_else(|| "error".into(), |m| format!("{:x?}", m.iter().take(40).collect::<Vec<_>>()))
+}
+
+/// Todos los nombres de `<xc.inc>` del DFP (#93): cada simbolo vale lo mismo y cada macro de bit da la misma instruccion que en PIC-AS.
+#[test]
+fn every_xc_inc_name_of_the_dfp_assembles_like_pic_as() {
+    let (Ok(pic_as), Ok(dfp)) = (std::env::var("PYXPIC_TEST_PIC_AS"), std::env::var("PYXPIC_TEST_XC8_DFP")) else {
+        eprintln!("omitida: indica PYXPIC_TEST_PIC_AS y PYXPIC_TEST_XC8_DFP");
+        return;
+    };
+    for device in ["16F887", "16F876A", "16F628A"] {
+        let pack = DevicePack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../devices/pic{}", device.to_lowercase()))).unwrap();
+        let names = pack.xc_inc.as_ref().expect("el pack trae xc_inc.json");
+        let mut src = format!("PROCESSOR {device}\n#include <xc.inc>\nPSECT v,class=CODE,delta=2,abs\n");
+        for (name, value) in &names.symbols {
+            if (0..=0x3FFF).contains(value) {
+                src.push_str(&format!("    DW {name}\n"));
+            }
+        }
+        for (name, body) in &names.macros {
+            src.push_str(&if body.contains(',') { format!("    btfss {name}\n") } else { format!("    DW {name}\n") });
+        }
+        src.push_str("    END\n");
+        let env = AsmEnv::from_pack(&pack);
+        let ours = assemble_with(&src, &env).unwrap_or_else(|e| panic!("{device}: {} errores, p. ej. {:?}", e.len(), &e[..e.len().min(5)]));
+        let temp = std::env::temp_dir().join(format!("pyxpic-xcinc-{}-{device}", std::process::id()));
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("a.s"), &src).unwrap();
+        let out = Command::new(&pic_as).current_dir(&temp).arg(format!("-mcpu={device}")).arg(format!("-mdfp={dfp}")).args(["-xassembler-with-cpp", "a.s", "-o", "a.hex"]).output().unwrap();
+        assert!(out.status.success(), "{device}: PIC-AS fallo:\n{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let theirs = image(&std::fs::read_to_string(temp.join("a.hex")).unwrap());
+        let mine = image(&ours.image.to_intel_hex(16));
+        let first = theirs.iter().find(|(a, v)| mine.get(a) != Some(v)).map(|(a, _)| a / 2);
+        assert!(theirs == mine, "{device}: la imagen difiere; primera palabra distinta: {first:?}");
+        eprintln!("{device}: {} simbolos y {} macros iguales", names.symbols.len(), names.macros.len());
+    }
 }

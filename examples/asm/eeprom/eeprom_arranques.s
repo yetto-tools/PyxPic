@@ -3,7 +3,7 @@
 ;
 ;   pyxpic asm eeprom_arranques.s -Wl,-presetVec=0h,-pintentry=4h -o eeprom_arranques.hex
 ;
-; Lectura (DS40001291H 10.1.2): EEADR, EEPGD = 0 y RD = 1. Escritura (10.1.3): EEADR, EEDAT, WREN = 1, 55h y AAh a EECON2 y WR = 1; este
+; Lectura (DS40001291H 10.1.2): EEADR, EEPGD = 0 y RD = 1. Escritura (10.1.3): EEADR, EEDATA, WREN = 1, 55h y AAh a EECON2 y WR = 1; este
 ; programa nunca habilita las interrupciones, asi que no hace falta bajar GIE antes de la secuencia.
 
 PROCESSOR 16F887
@@ -38,8 +38,8 @@ main:
     BANKSEL EECON1
     bcf BANKMASK(EECON1),EECON1_EEPGD_POSN            ; memoria de datos
     bsf BANKMASK(EECON1),EECON1_RD_POSN               ; leer
-    BANKSEL EEDAT
-    movf BANKMASK(EEDAT),w                            ; una EEPROM virgen vale 0xFF
+    BANKSEL EEDATA
+    movf BANKMASK(EEDATA),w                            ; una EEPROM virgen vale 0xFF
     BANKSEL N
     movwf N
     incf N,f                                ; 0xFF + 1 = 0: se arranca en 1
@@ -50,8 +50,8 @@ main:
     clrf BANKMASK(EEADR)
     BANKSEL N
     movf N,w
-    BANKSEL EEDAT
-    movwf BANKMASK(EEDAT)
+    BANKSEL EEDATA
+    movwf BANKMASK(EEDATA)
     BANKSEL EECON1
     bcf BANKMASK(EECON1),EECON1_EEPGD_POSN
     bsf BANKMASK(EECON1),EECON1_WREN_POSN

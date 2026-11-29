@@ -128,13 +128,14 @@ RADIX hex                        ; dec, hex u oct: base de los numeros sin sufij
 
 ### `PSECT` y el mini-enlazador
 
-pic-as no pone el código donde se escribe: cada `PSECT` lo coloca el enlazador. PyxPic lleva un enlazador mínimo con las mismas reglas:
+pic-as no pone el código donde se escribe: cada `PSECT` lo coloca el enlazador. PyxPic imita las reglas **medidas contra PIC-AS 4.00** (#94):
 
 1. **`abs`**: el psect empieza en la dirección 0 y `ORG` es una dirección absoluta (el uso clásico para vectores).
-2. **`-pNOMBRE=dir[,sig...]`** lo fija en `dir`. Sin esa opción el psect `reset_vec` va en 0, seguido de `intentry`, `init` y `end_init`
-   (el valor por defecto de pic-as: `-preset_vec=00h,intentry,init,end_init`).
-3. **El resto** va al primer hueco libre de su **clase**: `CODE` (páginas de 0x800 palabras, un psect no las cruza), `BANK0`…`BANK3`, `COMMON`, `RAM`.
-   Un psect sin clase y sin `-p` es un error, como en el enlazador.
+2. **`-pNOMBRE=dir[,sig...]`** lo fija en `dir`. **Ningún psect tiene posición por omisión**, tampoco `reset_vec`: sin `-p` queda al final de la memoria y el programa no arranca por él (aviso `ASMW002`). Para un `.s` normal: `-Wl,-presetVec=0h,-pintentry=4h`.
+3. **El resto**, según su clase y **el mayor primero** (a igual tamaño, el primero del fuente):
+   - `CODE`: en la primera página de 0x800 palabras con sitio, en el hueco libre más alto donde quepa; al final del hueco si es el único de la página o no llega al final de ella, y al principio si no. Con `-p` en 0 los demás van al final de la memoria; con `-p` en otra dirección suelen ir detrás.
+   - `BANK0`…`BANK3` y `COMMON`: desde la dirección más baja. La clase genérica `RAM`, después de ellas.
+   - Un psect sin clase y sin `-p` es un error, como en el enlazador.
 4. `ORG` dentro de un psect relocalizable es un **desplazamiento** desde su comienzo y no puede retroceder.
 5. Flags: `abs`, `ovrld`, `class=`, `delta=`, `space=`, `reloc=`, y se aceptan `size`, `limit`, `with`, `optim`, `merge`, `split`, `global`, `local`, `pure`, `noexec`, `note`. `bit` aún no.
 
@@ -147,6 +148,8 @@ Con `#include <xc.inc>` (o `INCLUDE <xc.inc>`) el Device Pack da: cada **registr
 cada campo con `REGISTRO_CAMPO_POSN`/`_POSITION` (número de bit), `_SIZE`/`_LENGTH` y `_MASK`, y los **campos como macros** que valen `REGISTRO,bit`
 (`RB5` → `PORTB,5`, así `btfss RB5`). Igual que en pic-as, un campo de una sola letra (`C`, `Z`) o repetido en varios registros no tiene macro:
 se usa `STATUS_Z_POSN`.
+
+Los demás nombres del `<xc.inc>` de Microchip (`CARRY`, `GO_nDONE`, `ADCON0_CHS_MASK`, `EEDATA`…) salen de `devices/<pic>/xc_inc.json`, generado desde el Device Family Pack con `devices/xc_inc_from_dfp.py` (Apache 2.0, [devices/NOTICE-xc_inc.md](../devices/NOTICE-xc_inc.md)). Como en PIC-AS, las macros de bit incluyen `BANKMASK`. Una prueba ensambla **todos** los nombres de los tres dispositivos y compara la imagen con PIC-AS. No están en `@asm_function`, que usa solo los de `registers.json`.
 
 ### `CONFIG`
 
@@ -176,9 +179,7 @@ Medido contra PIC-AS (XC8 4.00, DFP PIC16Fxxx 1.9.176). La imagen coincide en in
 `BANKSEL`/`PAGESEL`/`fcall`, tablas y psects colocados con `-p` o `abs`; la comparación se repite con
 `cargo test -p pyxpic-pic14 --test asm_picas` (necesita XC8). Lo que sigue es distinto.
 
-**Colocación de psects sin `-p` (la más importante).** PIC-AS los pone **al final de la memoria**, incluidos `reset_vec` y `resetVec`; `pyxpic
-asm` pone el arranque en 0 y el resto en el primer hueco. El mismo fuente puede dar un `.hex` que arranca aquí y no en XC8: indica `-p`
-para los vectores (`pyxpic asm` avisa con `ASMW002`).
+**Colocación con `-p` en direcciones poco habituales.** La regla de los psects sin `-p` se contrastó con PIC-AS en casos aleatorios: coincidió en todos los de código sin `-p` o con `-p` en 0 (600) y en los de RAM (597), y en 290 de 300 con `-p` en direcciones arbitrarias de la memoria de programa. Las clases `STRCODE`, `STRING`, `CONST` y `ENTRY` conservan el primer hueco desde abajo y **no** se han comparado sin `-p`.
 
 **`pyxpic asm` es más estricto (a propósito).** PIC-AS trunca en silencio y aquí es un error:
 
@@ -194,9 +195,6 @@ Con `-Wl,--fixupoverflow=ignore` los operandos se truncan también aquí.
 
 **`pyxpic asm` es más permisivo.** PIC-AS 4.00 rechaza: `ELSIF`, `10d`, código después de `END`, errores de sintaxis dentro de una rama `IF`
 falsa, y da `phase error` con `ALIGN` en los casos probados. Tampoco admite solapar con una palabra entera un ajuste de `CONFIG` dado como número, aunque los bits coincidan.
-
-**`xc.inc` incompleto.** Faltan nombres que el DFP sí define: campos de varios bits (`ADCON0_CHS_MASK`), `CARRY`, `GO_nDONE`, `EEDATA` y otros.
-Ninguno de los comparados tiene un valor distinto.
 
 **`fcall`/`ljmp` en un psect `abs`.** PIC-AS vuelve a seleccionar siempre la página 0; `pyxpic asm`, la página donde está la instrucción, que es
 lo que PIC-AS hace en un psect reubicable.
