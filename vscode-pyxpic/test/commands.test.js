@@ -150,6 +150,11 @@ test("identifica PyxPic y conserva ubicación y severidad de diagnósticos", () 
   assert.deepEqual(language.completions("EEPROM."), ["read", "write", "start_write", "busy", "failed"]);
   assert.ok(language.info.EEPROM);
   assert.ok(language.info.PWM1 && language.info.PWM2 && language.info.duty);
+  assert.deepEqual(language.completions("I2C."), ["start", "begin", "restart", "end", "write", "read"]);
+  assert.deepEqual(language.completions("CMP1."), ["start", "out", "stop"]);
+  assert.deepEqual(language.completions("CMP2.o"), ["start", "out", "stop"]);
+  assert.deepEqual(language.completions("CVREF."), ["start", "set", "stop"]);
+  for (const name of ["I2C", "begin", "restart", "end", "CMP1", "CMP2", "CVREF"]) assert.ok(language.info[name]);
   assert.deepEqual(language.completions("otro."), []);
   const root = path.resolve(__dirname, "../..");
   const tools = language.projectTools(path.join(root, "examples", "python", "uart", "adc_serial.py"), path.dirname(root), "pyxpic", "");

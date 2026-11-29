@@ -68,6 +68,13 @@ const info = {
   UART: "EUSART asíncrono: `UART.start(baud=9600)` configura transmisión y recepción.",
   ord: "`ord('A')` es 65: el código ASCII de un carácter, resuelto al compilar (sin costo en el PIC). Úsalo para comparar bytes: `if c == ord('A'):`.",
   SPI: "SPI maestro (SCK RC3, SDI RC4, SDO RC5): `SPI.start(freq=1000000, mode=0)` y `SPI.transfer(b)`, que envía y devuelve el byte recibido. El chip select es un pin tuyo.",
+  I2C: "I2C maestro por hardware (SCL RC3, SDA RC4, con resistencias de pull-up externas): `I2C.start(freq=100000)`, `begin`, `write`, `read`, `restart` y `end`.",
+  begin: "`I2C.begin()` genera la condición de START y espera a que termine.",
+  restart: "`I2C.restart()` genera un START repetido, sin soltar el bus.",
+  end: "`I2C.end()` genera la condición de STOP y espera a que termine.",
+  CMP1: "Comparador C1: `CMP1.start(negative=..., positive=...)`; `CMP1.out()` es True cuando V(+) > V(-); `CMP1.stop()`.",
+  CMP2: "Comparador C2: `CMP2.start(negative=..., positive=...)`; `CMP2.out()` es True cuando V(+) > V(-); `CMP2.stop()`.",
+  CVREF: "Referencia de tensión interna: `CVREF.start(step=8, low_range=False)`, `CVREF.set(n)` con n de 0 a 15 y `CVREF.stop()`.",
   transfer: "`SPI.transfer(b)` envía un byte por SDO y devuelve el que llega a la vez por SDI.",
   pause: "`pause(500ms)` espera una cantidad de milisegundos (también `pause(500)`); consulta el costo y los límites de `pyxpic.system.time`.",
   every: "`TMR2.every(20ms)` configura Timer2 para un periodo exacto (prescaler, PR2 y postscaler se resuelven al compilar).",
@@ -115,6 +122,9 @@ const members = {
   PWM2: ["start", "duty", "stop"],
   SPI: ["start", "transfer"],
   I2C: ["start", "begin", "restart", "end", "write", "read"],
+  CMP1: ["start", "out", "stop"],
+  CMP2: ["start", "out", "stop"],
+  CVREF: ["start", "set", "stop"],
   UART: ["start", "write", "read", "send", "recv", "tx_ready", "rx_ready", "sending", "overrun", "framing_error", "clear_overrun", "write_text", "write9", "send9", "read9", "recv9"],
 };
 
@@ -129,7 +139,7 @@ function basicCompletions(prefix) {
 }
 
 function completions(prefix) {
-  const match = /\b(ADC|UART|EEPROM|PWM[12]|SPI|I2C)\.\w*$/.exec(prefix);
+  const match = /\b(ADC|UART|EEPROM|PWM[12]|SPI|I2C|CMP[12]|CVREF)\.\w*$/.exec(prefix);
   if (match) return members[match[1]];
   if (/\.\w*$/.test(prefix)) return [];
   return ["uint8", "uint16", "uint32", "int8", "int16", "int32", "Fixed", "QFixed", "Const", "CLOCK", "FREQUENCY", "OSC_MODE", "PLL", "CLOCK_DIVIDER", "CLOCK_OUTPUT", "FAIL_SAFE_CLOCK", "CLOCK_SWITCHING", "Internal", "Crystal", "External", "Resonator", "RC", "Secondary", "SOURCE_FREQ", "FOSC", "FCY", "MHz", "kHz", "Hz", "CLOCK_HZ", "ord"];
