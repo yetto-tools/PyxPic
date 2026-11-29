@@ -4,6 +4,8 @@
 // de este programa, para que no haya que ajustar `k150.chip` a mano. Sin dependencia de VS Code para poder probarlo con `node --test`.
 
 const fs = require("node:fs");
+const path = require("node:path");
+const xc8 = require("./xc8");
 
 const EXTENSION_ID = "local.picbrncraft";
 const MIN_VERSION = [0, 4, 0];
@@ -75,6 +77,17 @@ function register(vscode, context, { program }) {
   const hexOf = (current) => (current.hex && fs.existsSync(current.hex) ? current.hex : undefined);
 
   async function flash(current, hex) {
+    // C y ensamblador: PicBrnCraft solo busca el .hex de programas PyxPic, así que se confirma aquí y se le pide grabarlo.
+    if (xc8.kindOf(current.uri.fsPath)) {
+      const chip = chipName(current.device);
+      if (!hex || !chip) {
+        void vscode.window.showErrorMessage("PyxPic: compila el archivo antes de grabarlo.");
+        return;
+      }
+      const answer = await vscode.window.showWarningMessage(`¿Grabar ${path.basename(hex)} en un PIC${chip}?`, { modal: true, detail: hex }, "Grabar");
+      if (answer === "Grabar") await run("k150.program", vscode.Uri.file(hex), { chip });
+      return;
+    }
     // Sin .hex recordado, PicBrnCraft busca el del programa (mismo nombre o la salida del proyecto).
     await run("k150.programPyxPic", current.uri, { hex, chip: chipName(current.device) });
   }
@@ -84,7 +97,8 @@ function register(vscode, context, { program }) {
       const current = await needProgram();
       if (!current) return;
       const hex = await current.build();
-      if (hex) await flash(current, hex);
+      // compilar puede haber preguntado el PIC (C sin declararlo): se vuelve a leer
+      if (hex) await flash({ ...current, device: current.device || (await program())?.device }, hex);
     },
     "pyxpic.flash": async () => {
       const current = await needProgram();

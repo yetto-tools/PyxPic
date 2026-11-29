@@ -192,7 +192,7 @@ test("PyxPic BASIC (.bas): lenguaje, gramatica, ayuda, completado y dispositivo 
   const syntax = JSON.parse(fs.readFileSync(path.join(__dirname, "..", grammar.path), "utf8"));
   assert.equal(syntax.scopeName, grammar.scopeName);
   assert.ok(manifest.activationEvents.includes("onLanguage:pyxpic-basic"));
-  assert.ok(manifest.contributes.menus["editor/title"].every((m) => m.when.includes("pyxpic-basic")), "check, build y clean tambien en .bas");
+  assert.ok(manifest.contributes.menus["editor/title"].filter((m) => !m.when.startsWith("resourceExtname")).every((m) => m.when.includes("pyxpic-basic")), "check, build y clean tambien en .bas");
   assert.ok(manifest.files.includes("language-configuration-basic.json"));
   const language = require("../language");
   assert.equal(language.declaredDevice("' parpadeo\nDEVICE PIC16F887   ' el PIC\nCLOCK INTERNAL 4 MHZ\n"), "PIC16F887");

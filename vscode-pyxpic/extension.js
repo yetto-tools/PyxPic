@@ -11,6 +11,7 @@ const sidebar = require("./sidebar");
 const k150 = require("./k150");
 const configure = require("./configure");
 const asmfile = require("./asmfile");
+const xc8 = require("./xc8");
 const welcome = require("./welcome");
 const pinout = require("./pinout");
 const resources = require("./resources");
@@ -353,8 +354,13 @@ function activate(context) {
     }
     const editor = vscode.window.activeTextEditor;
     const document = targetDocument || (editor && editor.document);
+    if (isXc8(document)) {
+      if (kind === "build") return buildXc8(document);
+      if (!quiet) void vscode.window.showInformationMessage("PyxPic: para C y ensamblador usa «Compilar»; los errores salen al compilar con XC8.");
+      return;
+    }
     if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) {
-      void vscode.window.showErrorMessage("Abre un archivo PyxPic local (Python o BASIC) antes de continuar.");
+      void vscode.window.showErrorMessage("Abre un programa (Python, BASIC, C o ensamblador PIC-AS) antes de continuar.");
       return;
     }
     if (document.isDirty && !(await document.save())) return;
@@ -413,6 +419,66 @@ function activate(context) {
     return { done: finished };
   }
 
+  /** Un archivo local de C o ensamblador, que compilan XC8 y PIC-AS y no PyxPic. */
+  function isXc8(document) {
+    return Boolean(document && document.uri.scheme === "file" && !SOURCE_LANGUAGES.includes(document.languageId) && xc8.kindOf(document.uri.fsPath));
+  }
+
+  const deviceKey = (file) => `pyxpic.device:${file}`;
+
+  /** El PIC de un archivo: el que declara o el que se eligió antes. */
+  function xc8Device(document) {
+    const file = document.uri.fsPath;
+    return xc8.declaredDevice(file, document.getText()) || context.workspaceState.get(deviceKey(file));
+  }
+
+  async function buildXc8(document) {
+    const done = (hex) => ({ done: Promise.resolve(hex) });
+    if (document.isDirty && !(await document.save())) return done();
+    const file = document.uri.fsPath;
+    const config = vscode.workspace.getConfiguration("pyxpic", document.uri);
+    const tools = xc8.findToolchain(config.get("picAsPath", "") || undefined);
+    if (!tools) {
+      void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. Instálalo desde Microchip, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
+      return done();
+    }
+    let device = xc8Device(document);
+    if (!device) {
+      const answer = await vscode.window.showInputBox({
+        title: `PIC de ${path.basename(file)}`,
+        prompt: "El archivo no lo declara (en C puedes escribir // PIC: 16F887)",
+        value: "16F887",
+        validateInput: (value) => (xc8.chipName(value) ? undefined : "Escribe el nombre del PIC, por ejemplo 16F887"),
+      });
+      device = xc8.chipName(answer);
+      if (!device) return done();
+      await context.workspaceState.update(deviceKey(file), device);
+    }
+    const dfp = xc8.findDfp(device, config.get("dfpPath", "") || undefined);
+    if (!dfp) {
+      void vscode.window.showErrorMessage(`PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Instálalo con MPLAB X o indica pyxpic.dfpPath.`);
+      return done();
+    }
+    output.clear();
+    output.appendLine(`XC8 build: ${file} (PIC${device})`);
+    output.show(true);
+    const result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
+    output.append(result.output);
+    diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
+    if (!result.ok) {
+      void vscode.window.showErrorMessage("PyxPic: XC8 no pudo compilar. Consulta Problemas y la salida PyxPic.");
+      return done();
+    }
+    result.warnings.forEach((warning) => output.appendLine(`Aviso: ${warning}`));
+    output.appendLine(`  Archivo:       ${result.hex}`);
+    if (result.asm) output.appendLine(`  Ensamblador:   ${result.asm}`);
+    await rememberBuilt(result.hex);
+    await context.workspaceState.update(hexKey(file, {}), result.hex);
+    const message = `PyxPic: compilación terminada: ${result.hex}${result.warnings.length ? ` (${result.warnings[0]})` : ""}`;
+    void (result.warnings.length ? vscode.window.showWarningMessage(message) : vscode.window.showInformationMessage(message));
+    return done(result.hex);
+  }
+
   /** El último .hex compilado de un programa se recuerda por archivo y perfil. */
   function hexKey(file, ctx) {
     return `pyxpic.hex:${ctx.target || ""}:${file}`;
@@ -421,6 +487,14 @@ function activate(context) {
   /** El programa activo para el grabador: su PIC (declarado o el del perfil), su último .hex y cómo compilarlo. */
   async function activeProgram() {
     const document = vscode.window.activeTextEditor?.document;
+    if (isXc8(document)) {
+      return {
+        uri: document.uri,
+        device: xc8Device(document),
+        hex: context.workspaceState.get(hexKey(document.uri.fsPath, {})),
+        build: async () => (await buildXc8(document)).done,
+      };
+    }
     if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) return undefined;
     const ctx = contextFor(document);
     let device = language.declaredDevice(document.getText());
@@ -465,7 +539,7 @@ function activate(context) {
       rows: [
         { name: "Compilador PyxPic", value: tools.executable, detail: exists(tools.executable) ? "Ejecutable encontrado y listo para comprobar o compilar." : "Selecciona el ejecutable compilado o instala PyxPic en PATH.", state: exists(tools.executable) ? "Listo" : "Falta configurar", kind: exists(tools.executable) ? "ready" : "warning", action: "Elegir compilador", command: "selectCompiler" },
         { name: "Device Packs", value: tools.devices || "Búsqueda predeterminada", detail: packsReady ? `Disponibles: ${packs.map((p) => p.toUpperCase()).join(", ")}.` : "Selecciona la carpeta devices que contiene los Device Packs.", state: packsReady ? "Listo" : "Falta configurar", kind: packsReady ? "ready" : "warning", action: "Elegir carpeta", command: "selectDevices" },
-        { name: "PIC-AS de XC8", value: picAs || "Sin configurar", detail: picAs ? "La ruta está registrada. La ejecución de PIC-AS desde la extensión sigue pendiente." : "Opcional: PyxPic Native no necesita XC8 ni PIC-AS.", state: picAs ? "Registrado" : "Opcional", kind: picAs ? "ready" : "warning", action: "Elegir PIC-AS", command: "selectPicAs" },
+        { name: "PIC-AS de XC8", value: picAs || "Sin configurar", detail: picAs ? "Se usa para compilar C y ensamblador." : "Opcional: solo para C y ensamblador. Se busca XC8 en el PATH.", state: picAs ? "Registrado" : "Opcional", kind: picAs ? "ready" : "warning", action: "Elegir PIC-AS", command: "selectPicAs" },
         { name: "Espacio de trabajo", value: vscode.workspace.isTrusted ? "Confiable" : "Modo restringido", detail: vscode.workspace.isTrusted ? "La extensión puede compilar y crear proyectos." : "Confía en la carpeta para habilitar compilación y creación de proyectos.", state: vscode.workspace.isTrusted ? "Listo" : "Requiere confianza", kind: vscode.workspace.isTrusted ? "ready" : "warning", action: "", command: "" },
       ],
       projectText: folder ? `Carpeta actual: ${folder.name}.` : "Elige una carpeta de proyecto o crea una nueva para empezar.",
@@ -827,6 +901,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("pyxpic.check", () => run("check")),
     vscode.commands.registerCommand("pyxpic.build", () => run("build")),
+    vscode.commands.registerCommand("pyxpic.xc8Build", () => run("build")),
     vscode.commands.registerCommand("pyxpic.clean", clean),
     vscode.commands.registerCommand("pyxpic.refreshResources", () => resourcesView.measure()),
     vscode.commands.registerCommand("pyxpic.examples", examples),

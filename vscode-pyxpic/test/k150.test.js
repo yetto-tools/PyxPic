@@ -8,7 +8,7 @@ const path = require("node:path");
 const k150 = require("../k150");
 const manifest = require("../package.json");
 
-function setup({ version = "0.4.0", current }) {
+function setup({ version = "0.4.0", current, answer }) {
   const commands = new Map();
   const calls = [];
   const errors = [];
@@ -16,7 +16,7 @@ function setup({ version = "0.4.0", current }) {
     Uri: { file: (fsPath) => ({ fsPath }), parse: (url) => url },
     env: { openExternal: async () => {} },
     extensions: { getExtension: () => version && { packageJSON: { version } } },
-    window: { showErrorMessage: async (message) => { errors.push(message); } },
+    window: { showErrorMessage: async (message) => { errors.push(message); }, showWarningMessage: async () => answer },
     commands: {
       registerCommand: (name, fn) => { commands.set(name, fn); return { dispose() {} }; },
       executeCommand: async (...args) => { calls.push(args); },
@@ -72,6 +72,28 @@ test("verificar necesita un .hex compilado", async () => {
   await built.commands.get("pyxpic.k150Verify")();
   fs.rmSync(hex);
   assert.deepEqual(built.calls, [["k150.verify", { fsPath: hex }, { chip: "16F628A" }]]);
+});
+
+test("el .hex de C o ensamblador se confirma aquí y se graba con su PIC", async () => {
+  fs.writeFileSync(hex, "");
+  const current = program({ uri: { fsPath: "main.c" }, device: "16F887", hex });
+  const { commands, calls } = setup({ current, answer: "Grabar" });
+  await commands.get("pyxpic.flash")();
+  const refused = setup({ current });
+  await refused.commands.get("pyxpic.flash")();
+  fs.rmSync(hex);
+  assert.deepEqual(calls, [["k150.program", { fsPath: hex }, { chip: "16F887" }]]);
+  assert.deepEqual(refused.calls, []);
+});
+
+test("compilar y grabar usa el PIC elegido durante la compilación", async () => {
+  fs.writeFileSync(hex, "");
+  const current = program({ uri: { fsPath: "main.c" }, device: undefined });
+  current.build = async () => { current.device = "16F887"; return hex; };
+  const { commands, calls } = setup({ current: { ...current, get device() { return current.device; }, build: () => current.build() }, answer: "Grabar" });
+  await commands.get("pyxpic.buildAndFlash")();
+  fs.rmSync(hex);
+  assert.deepEqual(calls, [["k150.program", { fsPath: hex }, { chip: "16F887" }]]);
 });
 
 test("sin PicBrnCraft, o con una versión antigua, solo avisa", async () => {

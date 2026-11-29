@@ -1,17 +1,17 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.36 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.36",
+  "description": "v0.1.37 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.37",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/yetto-tools/PyxPic.git" },
-  "files": ["extension.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "asmfile.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
+  "files": ["extension.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "asmfile.js", "xc8.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
-  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js test/configure.test.js test/asmfile.test.js" },
+  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js test/configure.test.js test/asmfile.test.js test/xc8.test.js" },
   "activationEvents": ["onView:pyxpic.actions", "onView:pyxpic.resources", "onView:pyxpic.pinout", "onView:pyxpic.variables", "onView:pyxpic.serial", "onLanguage:python", "onLanguage:pyxpic", "onLanguage:pyxpic-basic", "workspaceContains:pyxpic.toml"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
@@ -64,9 +64,10 @@
       { "command": "pyxpic.k150Port", "title": "PyxPic: K150: elegir puerto o simulador" },
       { "command": "pyxpic.k150Voltage", "title": "PyxPic: K150: prueba de voltajes (sin chip)" },
       { "command": "pyxpic.k150Open", "title": "PyxPic: K150: abrir PicBrnCraft" },
+      { "command": "pyxpic.xc8Build", "title": "PyxPic: Compilar C o ensamblador con XC8", "icon": "$(tools)" },
       { "command": "pyxpic.selectCompiler", "title": "PyxPic: Seleccionar compilador" },
       { "command": "pyxpic.selectDevices", "title": "PyxPic: Seleccionar Device Packs" },
-      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (opcional)" }
+      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" }
     ],
     "menus": { "commandPalette": [
       { "command": "pyxpic.revealLine", "when": "false" }
@@ -75,7 +76,9 @@
       { "command": "pyxpic.check", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
       { "command": "pyxpic.build", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
       { "command": "pyxpic.clean", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
-      { "command": "pyxpic.buildAndFlash", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" }
+      { "command": "pyxpic.buildAndFlash", "when": "resourceLangId == python || resourceLangId == pyxpic || resourceLangId == pyxpic-basic", "group": "navigation" },
+      { "command": "pyxpic.xc8Build", "when": "resourceExtname =~ /^\\.(c|C|s|S|asm|ASM)$/", "group": "navigation" },
+      { "command": "pyxpic.buildAndFlash", "when": "resourceExtname =~ /^\\.(c|C|s|S|asm|ASM)$/", "group": "navigation" }
     ],
     "view/title": [
       { "command": "pyxpic.check", "when": "view == pyxpic.actions", "group": "navigation@1" },
@@ -90,7 +93,9 @@
       "properties": {
         "pyxpic.executable": { "type": "string", "default": "pyxpic", "description": "Ruta al ejecutable de PyxPic." },
         "pyxpic.devicesDir": { "type": "string", "default": "", "description": "Directorio de Device Packs; vacío usa la búsqueda de PyxPic." },
-        "pyxpic.picAsPath": { "type": "string", "default": "", "description": "Ruta opcional a PIC-AS. Informativa: la extensión todavía no ejecuta PIC-AS." },
+        "pyxpic.picAsPath": { "type": "string", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
+        "pyxpic.dfpPath": { "type": "string", "default": "", "description": "Carpeta xc8 del Device Family Pack. Vacío: se busca el más nuevo que conozca el PIC." },
+        "pyxpic.xc8Options": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para xc8-cc o pic-as, por ejemplo -O2 o -Wl,-pcode=100h." },
         "pyxpic.checkOnSave": { "type": "boolean", "default": true, "description": "Comprueba archivos PyxPic guardados y actualiza Problemas." },
         "pyxpic.liveCheck": { "type": "boolean", "default": true, "description": "Analiza el texto mientras se escribe (sintaxis y semántica, con la causa y la solución de cada error) sin guardar el archivo." }
       }

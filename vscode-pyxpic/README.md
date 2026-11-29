@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.36.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.37.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -10,7 +10,7 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 4. Selecciona el icono PyxPic de la barra de actividad y abre **Inicio de PyxPic**. Desde allí puedes crear un proyecto, abrir un ejemplo y ver si el compilador y los Device Packs están listos.
    La sección **Pinout** permanece visible en la misma barra lateral y sigue el PIC declarado en el archivo o el perfil de proyecto activo.
 5. **Crear proyecto** es un asistente: nombre, carpeta, PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Configurar PIC…** es un asistente de tres pasos (PIC, reloj y ajustes como watchdog, MCLR, LVP o protección) que evita editar `pyxpic.toml` a mano: pide confirmación, actualiza el programa y el perfil (deja copias `.bak`) y, si algo no es válido, no cambia nada. En un programa sin proyecto crea su `pyxpic.toml`. Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
-6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Compilar deja el `.hex` y, a su lado, un `.S` en sintaxis PIC-AS: es el desensamblado de ese `.hex` (direcciones y registros numéricos, sin los nombres del programa) y al ensamblarlo sale el mismo `.hex`. Un `.S` escrito a mano no se sobrescribe y **Limpiar** solo borra los generados. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
+6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Compilar deja el `.hex` y, a su lado, un `.S` en sintaxis PIC-AS: es el desensamblado de ese `.hex` (direcciones y registros numéricos, sin los nombres del programa) y al ensamblarlo (con PIC-AS o con `pyxpic asm`) sale el mismo `.hex`. Un `.S` escrito a mano no se sobrescribe y **Limpiar** solo borra los generados. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
 
 ## Grabar con un K150
@@ -26,6 +26,15 @@ La sección **Grabador K150** de la barra lateral y el botón ⚡ **Compilar y g
 | **Prueba de voltajes** | Enciende VCC y VPP **sin chip** en el zócalo. |
 
 Grabar y borrar piden confirmación. Sin PIC declarado no se hace ninguna operación sobre el chip.
+
+## C y ensamblador con XC8 / PIC-AS
+
+Con **XC8** instalado (y el Device Family Pack del chip), la extensión compila `.c` con `xc8-cc` y `.S`, `.s` o `.asm` con `pic-as`: botón **Compilar** (o **Compilar y grabar**) con el archivo abierto.
+
+- Salida en `build/` junto al fuente: `nombre.hex` y, en C, `nombre.S` con el ensamblador de XC8. Intermedios en `build/xc8/`.
+- El PIC sale de `PROCESSOR 16F887` (ensamblador) o de un comentario `// PIC: 16F887` (C); si no está, se pregunta una vez.
+- Si el fuente usa `PSECT resetVec` o `intEntry`, se añaden sus opciones `-Wl` (0h y 4h). Otras opciones: `pyxpic.xc8Options`.
+- Se compila **un archivo**: los proyectos de varios fuentes o de MPLAB X no se contemplan. La sintaxis de MPASM antiguo no la admite PIC-AS.
 
 ## Archivo suelto o proyecto
 

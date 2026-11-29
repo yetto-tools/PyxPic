@@ -1,0 +1,165 @@
+"use strict";
+
+// Compilar C y ensamblador con las herramientas de Microchip (XC8 y su PIC-AS) instaladas en el equipo.
+// PyxPic no las incluye. Sin dependencia de VS Code para poder probarlo con `node --test`.
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+const asmfile = require("./asmfile");
+
+const EXE = process.platform === "win32" ? ".exe" : "";
+
+/** C (`.c`) o ensamblador PIC-AS (`.s`, `.S`, `.asm`). */
+function kindOf(file) {
+  if (/\.c$/i.test(file)) return "c";
+  return /\.(s|asm)$/i.test(file) ? "asm" : undefined;
+}
+
+const versions = (dir) => {
+  try {
+    return fs.readdirSync(dir).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  } catch {
+    return [];
+  }
+};
+
+const programFiles = () => [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean);
+
+/** `xc8-cc` y `pic-as`: la ruta configurada de pic-as, el PATH o la instalación habitual (la versión más nueva). */
+function findToolchain(picAsPath, env = process.env) {
+  const roots = [];
+  if (picAsPath) roots.push(path.resolve(picAsPath, "../../.."));
+  for (const dir of String(env.PATH || env.Path || "").split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, `xc8-cc${EXE}`))) roots.push(path.dirname(path.resolve(dir)));
+  }
+  const bases = [...programFiles().map((p) => path.join(p, "Microchip", "xc8")), "/opt/microchip/xc8", "/Applications/microchip/xc8"];
+  for (const base of bases) roots.push(...versions(base).map((v) => path.join(base, v)));
+  for (const root of roots) {
+    const xc8cc = path.join(root, "bin", `xc8-cc${EXE}`);
+    const picAs = picAsPath || path.join(root, "pic-as", "bin", `pic-as${EXE}`);
+    if (fs.existsSync(xc8cc) && fs.existsSync(picAs)) return { xc8cc, picAs };
+  }
+  return undefined;
+}
+
+/** La carpeta `xc8` del Device Family Pack más nuevo que conoce el chip. */
+function findDfp(device, configured, home = os.homedir()) {
+  if (configured) return configured;
+  const header = path.join("pic", "include", "proc", `pic${device.toLowerCase()}.h`);
+  const packs = [path.join(home, ".mchp_packs", "Microchip")];
+  for (const root of [...programFiles().map((p) => path.join(p, "Microchip", "MPLABX")), path.resolve("/Microchip/MPLABX")]) {
+    packs.push(...versions(root).map((v) => path.join(root, v, "packs", "Microchip")));
+  }
+  for (const base of packs) {
+    for (const family of versions(base).filter((name) => name.endsWith("_DFP"))) {
+      for (const version of versions(path.join(base, family))) {
+        const dfp = path.join(base, family, version, "xc8");
+        if (fs.existsSync(path.join(dfp, header))) return dfp;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** `16f887`, `PIC16F887` -> `16F887`. */
+function chipName(text) {
+  const match = /^\s*(?:PIC)?(1[0268](?:L?F|C|HV)\w+)\s*$/i.exec(String(text || ""));
+  return match ? match[1].toUpperCase() : undefined;
+}
+
+/** El PIC que declara el fuente: `PROCESSOR 16F887` en ensamblador, `// PIC: 16F887` en C. */
+function declaredDevice(file, text) {
+  const match = kindOf(file) === "asm" ? /^\s*PROCESSOR\s+(\w+)/im.exec(text) : /^\s*\/[/*]\s*PIC:\s*(\w+)/im.exec(text);
+  return match ? chipName(match[1]) : undefined;
+}
+
+/** Las opciones del enlazador que piden los psect habituales: sin ellas el código no queda en el vector de reset. */
+function linkerOptions(text) {
+  const options = [];
+  const psect = (names) => new RegExp(`^\\s*PSECT\\s+(${names})\\b`, "im").exec(text)?.[1];
+  const reset = psect("resetVec|resetvec|reset_vec");
+  const interrupt = psect("intEntry|intentry|isrVec|interrupt_vec");
+  if (reset) options.push(`-Wl,-p${reset}=0h`);
+  if (interrupt) options.push(`-Wl,-p${interrupt}=4h`);
+  return options;
+}
+
+/** Dónde queda cada cosa: `build/nombre.hex` junto al fuente y los intermedios en `build/xc8/`. */
+function layout(file) {
+  const out = path.join(path.dirname(file), "build");
+  const stem = path.parse(file).name;
+  return { work: path.join(out, "xc8", path.basename(file).replace(/\W/g, "_")), hex: path.join(out, `${stem}.hex`), asm: path.join(out, `${stem}.S`), stem };
+}
+
+function command({ file, text, device, tools, dfp, extra = [] }) {
+  const { stem } = layout(file);
+  const common = [`-mcpu=${device}`, `-mdfp=${dfp}`];
+  if (kindOf(file) === "c") return { executable: tools.xc8cc, args: [...common, ...extra, "-o", `${stem}.elf`, file] };
+  // solo `.S` en mayúscula pasa por el preprocesador sin pedirlo (hace falta para `#include <xc.inc>`)
+  const preprocess = file.endsWith(".S") ? [] : ["-xassembler-with-cpp"];
+  return { executable: tools.picAs, args: [...common, ...preprocess, ...linkerOptions(text), ...extra, "-o", `${stem}.elf`, file] };
+}
+
+/** `archivo:línea:columna: error: texto` (C) y `archivo:línea:: warning: (n) texto` (PIC-AS), del archivo compilado. */
+function diagnostics(output, file) {
+  const name = path.basename(file).toLowerCase();
+  const items = [];
+  for (const line of String(output).split(/\r?\n/)) {
+    const match = /^(.+?):(\d+):(\d*):? (error|warning): (.*)$/.exec(line);
+    if (!match || path.basename(match[1]).toLowerCase() !== name) continue;
+    items.push({ line: Math.max(0, Number(match[2]) - 1), column: Math.max(0, Number(match[3] || 1) - 1), severity: match[4], message: match[5] });
+  }
+  return items;
+}
+
+/** El .hex tiene datos en la dirección 0 (el vector de reset). */
+function hasResetVector(hex) {
+  let upper = 0;
+  for (const line of String(hex).split(/\r?\n/)) {
+    if (!line.startsWith(":")) continue;
+    const count = parseInt(line.slice(1, 3), 16);
+    const address = parseInt(line.slice(3, 7), 16);
+    const type = line.slice(7, 9);
+    if (type === "04") upper = parseInt(line.slice(9, 13), 16);
+    if (type === "00" && upper === 0 && address === 0 && count > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Compila `file`. Devuelve `{ ok, output, hex, asm, warnings }`; `asm` solo en C (el que genera XC8).
+ * `run(executable, args, cwd)` se puede sustituir en las pruebas.
+ */
+async function build(options, run = runTool) {
+  const { file } = options;
+  const out = layout(file);
+  fs.mkdirSync(out.work, { recursive: true });
+  const produced = path.join(out.work, `${out.stem}.hex`);
+  fs.rmSync(produced, { force: true });
+  const { executable, args } = command(options);
+  const result = await run(executable, args, out.work);
+  const output = `${result.stdout}${result.stderr}`;
+  if (result.error || !fs.existsSync(produced)) return { ok: false, output: output || result.error?.message || "no se generó el .hex", warnings: [] };
+  fs.copyFileSync(produced, out.hex);
+  const warnings = [];
+  if (!hasResetVector(fs.readFileSync(out.hex, "utf8"))) warnings.push("el .hex no tiene código en el vector de reset (0x0000): revisa los PSECT y las opciones -Wl.");
+  let asm;
+  const generated = path.join(out.work, `${out.stem}.s`);
+  if (kindOf(file) === "c" && fs.existsSync(generated)) {
+    if (asmfile.generated(out.asm)) {
+      fs.writeFileSync(out.asm, `${asmfile.MARK} desde ${path.basename(file)} (ensamblador de XC8).\n${fs.readFileSync(generated, "utf8")}`);
+      asm = out.asm;
+    } else warnings.push(`${out.asm} no lo generó PyxPic: no se sobrescribe.`);
+  }
+  return { ok: true, output, hex: out.hex, asm, warnings };
+}
+
+function runTool(executable, args, cwd) {
+  return new Promise((resolve) => {
+    execFile(executable, args, { cwd, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
+  });
+}
+
+module.exports = { kindOf, findToolchain, findDfp, chipName, declaredDevice, linkerOptions, layout, command, diagnostics, hasResetVector, build };

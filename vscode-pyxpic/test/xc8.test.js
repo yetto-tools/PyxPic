@@ -1,0 +1,93 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile, execFileSync } = require("node:child_process");
+const xc8 = require("../xc8");
+const asmfile = require("../asmfile");
+
+const root = path.resolve(__dirname, "../..");
+const binary = path.join(root, "target", "debug", process.platform === "win32" ? "pyxpic.exe" : "pyxpic");
+const devices = path.join(root, "devices");
+
+// Las pruebas con las herramientas de Microchip se omiten donde no estén instaladas (como en el CI).
+const tools = xc8.findToolchain();
+const dfp = xc8.findDfp("16F887");
+const skip = !tools || !dfp ? "XC8 o su Device Family Pack no están instalados" : false;
+
+const ASM = `PROCESSOR 16F887
+#include <xc.inc>
+CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF
+PSECT resetVec,class=CODE,delta=2
+resetVec:
+    goto main
+PSECT code
+main:
+    BANKSEL TRISD
+    clrf BANKMASK(TRISD)
+    goto $
+    END resetVec
+`;
+
+const temp = (name, text) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic xc8 ")), name);
+  fs.writeFileSync(file, text);
+  return file;
+};
+
+test("reconoce los archivos, el PIC declarado y las opciones del enlazador", () => {
+  assert.deepEqual(["a.c", "a.S", "a.s", "a.asm", "a.py"].map(xc8.kindOf), ["c", "asm", "asm", "asm", undefined]);
+  assert.equal(xc8.declaredDevice("a.S", "  PROCESSOR 16f628a\n"), "16F628A");
+  assert.equal(xc8.declaredDevice("a.c", "// PIC: PIC16F887\n"), "16F887");
+  assert.equal(xc8.declaredDevice("a.c", "#include <xc.h>\n"), undefined);
+  assert.deepEqual(xc8.linkerOptions(ASM), ["-Wl,-presetVec=0h"]);
+  assert.deepEqual(xc8.diagnostics("../x/bad.S:3:: error: (876) syntax error\n../bad.c:2:18: error: no x\n", "C:/p/bad.S"), [{ line: 2, column: 0, severity: "error", message: "(876) syntax error" }]);
+  assert.ok(xc8.hasResetVector(":020000000528D1\n:00000001FF\n"));
+  assert.ok(!xc8.hasResetVector(":080FF800031383168801FF2F8B\n:00000001FF\n"));
+});
+
+for (const name of ["luz.S", "luz.asm", "luz.s"]) {
+  test(`PIC-AS ensambla ${name} y deja el código en el vector de reset`, { skip }, async () => {
+    const file = temp(name, ASM);
+    const result = await xc8.build({ file, text: ASM, device: "16F887", tools, dfp });
+    assert.ok(result.ok, result.output);
+    assert.equal(result.hex, path.join(path.dirname(file), "build", "luz.hex"));
+    assert.deepEqual(result.warnings, []);
+  });
+}
+
+test("XC8 compila C y deja su ensamblador en build/", { skip }, async () => {
+  const text = "#include <xc.h>\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\nvoid main(void) { TRISD = 0; for (;;) RD0 = 1; }\n";
+  const file = temp("main.c", text);
+  const result = await xc8.build({ file, text, device: "16F887", tools, dfp });
+  assert.ok(result.ok, result.output);
+  assert.ok(fs.readFileSync(result.asm, "utf8").startsWith(asmfile.MARK));
+});
+
+test("un error de C llega con su línea", { skip }, async () => {
+  const text = "#include <xc.h>\nvoid main(void) { x = 1; }\n";
+  const file = temp("mal.c", text);
+  const result = await xc8.build({ file, text, device: "16F887", tools, dfp });
+  assert.ok(!result.ok);
+  assert.equal(xc8.diagnostics(result.output, file)[0].line, 1);
+});
+
+for (const device of ["16F887", "16F876A", "16F628A"]) {
+  test(`el .S generado para el ${device} lo ensambla PIC-AS con el mismo .hex`, { skip: !tools || !xc8.findDfp(device) ? "sin XC8 o DFP" : false }, async () => {
+    const source = temp("blink.py", `from pyxpic.device import PIC${device}\nfrom pyxpic.periph.gpio import RB0\nfrom pyxpic.system.time import pause\n\n\ndef main() -> None:\n    RB0.output()\n    while True:\n        RB0.toggle()\n        pause(500)\n`);
+    const hex = source.replace(/\.py$/, ".hex");
+    execFileSync(binary, ["build", source, "-o", hex, "--devices-dir", devices], { cwd: root });
+    const run = (args) => new Promise((resolve) => execFile(binary, args, { cwd: root }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    const { file } = await asmfile.write(hex, device, run, devices);
+    const text = fs.readFileSync(file, "utf8");
+    assert.match(text, /#include <xc\.inc>/);
+    assert.match(text, /CONFIG WDTE = /);
+    const result = await xc8.build({ file, text, device, tools, dfp: xc8.findDfp(device) });
+    assert.ok(result.ok, result.output);
+    assert.doesNotMatch(result.output, /warning/, result.output);
+    assert.equal(fs.readFileSync(result.hex, "utf8").replace(/\r/g, ""), fs.readFileSync(hex, "utf8").replace(/\r/g, ""));
+  });
+}
