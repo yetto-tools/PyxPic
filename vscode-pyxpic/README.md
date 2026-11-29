@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.35.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.36.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -9,8 +9,8 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 3. Al abrir un ejemplo dentro del repositorio, la extensión busca la CLI compilada y sus Device Packs automáticamente. También puedes usar **Seleccionar compilador** y **Seleccionar Device Packs** en la barra lateral. Se guardan por carpeta del proyecto cuando el archivo activo pertenece a una carpeta abierta; si no, en los ajustes del usuario. Cancelar no modifica la configuración.
 4. Selecciona el icono PyxPic de la barra de actividad y abre **Inicio de PyxPic**. Desde allí puedes crear un proyecto, abrir un ejemplo y ver si el compilador y los Device Packs están listos.
    La sección **Pinout** permanece visible en la misma barra lateral y sigue el PIC declarado en el archivo o el perfil de proyecto activo.
-5. **Crear proyecto** es un asistente: nombre, carpeta, PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Cambiar de PIC…** pasa el proyecto a otro chip: compila primero sin escribir, pide confirmación y actualiza el programa y `pyxpic.toml` (deja copias `.bak`). Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
-6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
+5. **Crear proyecto** es un asistente: nombre, carpeta, PIC y reloj (los PIC y sus relojes salen de `pyxpic devices`, así que un Device Pack nuevo aparece solo). **Configurar PIC…** es un asistente de tres pasos (PIC, reloj y ajustes como watchdog, MCLR, LVP o protección) que evita editar `pyxpic.toml` a mano: pide confirmación, actualiza el programa y el perfil (deja copias `.bak`) y, si algo no es válido, no cambia nada. En un programa sin proyecto crea su `pyxpic.toml`. Ejecuta `pyxpic init`: crea `pyxpic.toml` (dispositivo, reloj y salida) y un `main.py` válido, sin sobrescribir carpetas existentes; al finalizar puedes abrir la nueva carpeta como proyecto de VS Code.
+6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Compilar deja el `.hex` y, a su lado, un `.S` en sintaxis PIC-AS: es el desensamblado de ese `.hex` (direcciones y registros numéricos, sin los nombres del programa) y al ensamblarlo sale el mismo `.hex`. Un `.S` escrito a mano no se sobrescribe y **Limpiar** solo borra los generados. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
 
 ## Grabar con un K150

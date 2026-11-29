@@ -9,6 +9,8 @@ const project = require("./project");
 const modes = require("./projectmode");
 const sidebar = require("./sidebar");
 const k150 = require("./k150");
+const configure = require("./configure");
+const asmfile = require("./asmfile");
 const welcome = require("./welcome");
 const pinout = require("./pinout");
 const resources = require("./resources");
@@ -129,9 +131,9 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => liveTimers.forEach((timer) => clearTimeout(timer)) });
 
   /** Ejecuta la CLI y devuelve su salida; no lanza: el código de salida distinto de 0 es parte del resultado. */
-  function cli(tools, args, cwd) {
+  function cli(tools, args, cwd, env) {
     return new Promise((resolve) => {
-      execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
+      execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
     });
   }
 
@@ -330,6 +332,8 @@ function activate(context) {
     for (const file of existing) {
       try {
         fs.unlinkSync(file);
+        const asm = asmfile.asmPath(file);
+        if (fs.existsSync(asm) && asmfile.generated(asm)) fs.unlinkSync(asm);
       } catch (error) {
         failed.push(`${file}: ${error.message}`);
       }
@@ -380,11 +384,10 @@ function activate(context) {
     if (!quiet) output.show(true);
     let finish;
     const finished = new Promise((resolve) => { finish = resolve; });
-    execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024 }, async (error, stdout, stderr) => {
       const built = !error && kind === "build" ? modes.outputFile(stdout) : undefined;
       const hex = built && path.resolve(cwd, built);
       if (hex) void context.workspaceState.update(hexKey(file, ctx), hex);
-      finish(hex);
       if (stdout) output.append(stdout);
       if (stderr) output.append(stderr);
       if (!error) void resourcesView.measure();
@@ -392,12 +395,18 @@ function activate(context) {
       if (checks.get(key) === request && document.version === version && !document.isClosed) {
         diagnostics.set(document.uri, language.diagnostics(`${stdout}\n${stderr}`, file).map(toDiagnostic));
       }
+      let asm;
+      if (hex) {
+        asm = await asmfile.write(hex, asmfile.builtDevice(stdout), (a) => cli(tools, a, cwd), tools.devices);
+        output.appendLine(asm.file ? `  Ensamblador:   ${asm.file}` : `No se generó el .S: ${asm.reason}`);
+      }
+      finish(hex);
       if (error) {
         output.appendLine(`\nNo se completó: ${error.message}`);
         if (!quiet) void vscode.window.showErrorMessage("PyxPic no pudo completar la operación. Consulta la salida PyxPic y la ruta del ejecutable.");
       } else if (!quiet) {
         if (built) void rememberBuilt(built);
-        void vscode.window.showInformationMessage(kind === "build" ? `PyxPic: compilación terminada${hex ? `: ${hex}` : ""}.` : "PyxPic: comprobación terminada.");
+        void vscode.window.showInformationMessage(kind === "build" ? `PyxPic: compilación terminada${hex ? `: ${hex}${asm?.file ? ` y ${path.basename(asm.file)}` : ""}` : ""}.` : "PyxPic: comprobación terminada.");
       }
     });
     // Envuelto en un objeto: quien compila para grabar espera `done`; los botones de compilar no esperan a la CLI.
@@ -529,53 +538,120 @@ function activate(context) {
   }
 
   /** Asistente «Cambiar de PIC»: la CLI compila en memoria primero (--dry-run) y solo despues de confirmar escribe el programa y el perfil. */
+  /** El asistente "Configurar PIC": chip, reloj y ajustes, sin editar pyxpic.toml a mano. */
   async function retarget() {
     if (!vscode.workspace.isTrusted) {
       void vscode.window.showErrorMessage("PyxPic necesita un espacio de trabajo de confianza para cambiar el proyecto.");
       return;
     }
-    const projectFile = activeProject();
+    const document = vscode.window.activeTextEditor?.document;
+    const isSource = document && document.uri.scheme === "file" && SOURCE_LANGUAGES.includes(document.languageId);
+    // un programa sin proyecto se configura creando su pyxpic.toml; nunca se cambia el proyecto de otro programa
+    const ownProject = isSource ? modes.findProject(document.uri.fsPath) : undefined;
+    const source = isSource && !ownProject ? document.uri.fsPath : undefined;
+    const projectFile = source ? path.join(path.dirname(source), modes.PROJECT_FILE) : ownProject || activeProject();
     if (!projectFile) {
-      void vscode.window.showErrorMessage("Cambiar de PIC necesita un proyecto (pyxpic.toml). Créalo con «PyxPic: Crear proyecto».");
+      void vscode.window.showErrorMessage("Abre el programa (Python o BASIC) o el proyecto que quieres configurar.");
       return;
     }
     const folder = path.dirname(projectFile);
     if (vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.scheme === "file" && d.uri.fsPath.startsWith(folder + path.sep))) {
-      void vscode.window.showErrorMessage("Guarda los cambios del proyecto antes de cambiar de PIC.");
+      void vscode.window.showErrorMessage("Guarda los cambios del proyecto antes de configurar el PIC.");
       return;
     }
     const { tools } = toolsFor(projectFile);
-    let chosen;
+    const devicesArgs = tools.devices ? ["--devices-dir", tools.devices] : [];
+    let report;
+    let targetName;
+    let current;
+    let devices;
     try {
-      const report = await projectReport(projectFile);
-      const current = report.targets.find((t) => t.name === report.default_target) || report.targets[0];
-      chosen = await project.chooseTarget(vscode, await deviceList(tools, folder), current?.device);
+      if (!source) {
+        report = await projectReport(projectFile);
+        const selected = context.workspaceState.get(targetKey(projectFile));
+        current = report.targets.find((t) => t.name === selected) || report.targets.find((t) => t.name === report.defaultTarget) || report.targets[0];
+        if (!current) throw new Error("el proyecto no define perfiles de destino");
+        targetName = current.name;
+      }
+      devices = await deviceList(tools, folder);
     } catch (error) {
-      void vscode.window.showErrorMessage(`PyxPic no pudo preparar el cambio: ${error.message}`);
+      void vscode.window.showErrorMessage(`PyxPic no pudo preparar la configuración: ${error.message}`);
       return;
     }
+    const main = source || report.main;
+    const text = main && fs.existsSync(main) ? fs.readFileSync(main, "utf8") : "";
+    const declared = language.declaredDevice(text);
+    const oldDevice = current?.device || declared;
+    const fixedClock = configure.declaresClock(text);
+
+    const chosen = await project.chooseTarget(vscode, devices, oldDevice, { fixedClock });
     if (!chosen) return;
-    const args = ["project", "retarget", chosen.device, "--clock", chosen.clock, "--project", projectFile, ...(tools.devices ? ["--devices-dir", tools.devices] : [])];
-    const show = (result) => {
-      output.clear();
+    const before = current?.config || {};
+    const devicesDir = tools.devices || report?.devicesDir;
+    const fields = configure.readFields(devicesDir, chosen.device);
+    // los ajustes que el chip nuevo no tiene se quitan del perfil
+    const kept = fields ? Object.fromEntries(Object.entries(before).filter(([name]) => name === "FOSC" || fields.some((f) => f.name === name))) : before;
+    let after = kept;
+    if (fields) {
+      const values = await configure.chooseConfig(vscode, fields, chosen.device, kept);
+      if (!values) return;
+      after = kept.FOSC !== undefined ? { ...values, FOSC: String(kept.FOSC) } : values;
+    }
+    const changes = configure.configChanges(before, after);
+    const deviceChanged = !source && chosen.device !== oldDevice;
+    const clockChanged = chosen.clock && !source && !(current.clock || "").startsWith(chosen.clock);
+    const summary = [
+      `PIC: ${oldDevice && oldDevice !== chosen.device ? `${oldDevice} → ` : ""}${chosen.device}`,
+      `Reloj: ${fixedClock ? "el que declara el programa" : chosen.clock}`,
+      `Ajustes: ${Object.entries(after).map(([name, value]) => `${name}=${value}`).join(", ") || "los de fábrica de PyxPic"}`,
+      ...(Object.keys(before).some((name) => after[name] === undefined && kept[name] === undefined) ? [`Se quitan los ajustes que ${chosen.device} no tiene.`] : []),
+      source ? `Se creará ${projectFile}` : "Se actualizan el programa y pyxpic.toml (queda una copia .bak).",
+    ].join("\n");
+    const answer = await vscode.window.showInformationMessage(`¿Aplicar la configuración para ${chosen.device}?`, { modal: true, detail: summary }, "Cambiar");
+    if (answer !== "Cambiar") return;
+
+    // la CLI escribe en varios pasos: si uno falla, los archivos vuelven a como estaban
+    const files = snapshot(projectFile, main);
+    output.clear();
+    const step = async (args, env) => {
+      const result = await cli(tools, args, folder, env);
       output.append(`${result.stdout}${result.stderr}`);
-      output.show(true);
+      if (result.error) throw new Error(result.stderr || result.error.message);
     };
-    const preview = await cli(tools, [...args, "--dry-run"], folder);
-    if (preview.error) {
-      show(preview);
-      void vscode.window.showErrorMessage(`El proyecto no se puede pasar a ${chosen.device}; no se cambió nada. Consulta la salida PyxPic.`);
+    try {
+      if (source) {
+        fs.writeFileSync(projectFile, configure.projectText({ source, device: declared || chosen.device, clock: fixedClock ? undefined : chosen.clock, devicesDir: tools.devices }), { flag: "wx" });
+        targetName = (declared || chosen.device).toLowerCase();
+      }
+      // `project set` no admite --devices-dir
+      const set = (values) => step(["project", "set", "--project", projectFile, "--target", targetName, ...values], tools.devices && { PYXPIC_DEVICES: tools.devices });
+      // antes de cambiar de chip se quitan los ajustes que sobran: el nuevo podria no tenerlos
+      if (changes.unset.length) await set(changes.unset.flatMap((key) => ["--unset", key]));
+      if (deviceChanged || clockChanged || (source && declared && declared !== chosen.device)) {
+        await step(["project", "retarget", chosen.device, ...(chosen.clock ? ["--clock", chosen.clock] : []), "--project", projectFile, "--target", targetName, ...devicesArgs]);
+        const names = (await projectReport(projectFile)).targets.map((t) => t.name);
+        if (!names.includes(targetName)) targetName = chosen.device.toLowerCase();
+      }
+      if (changes.set.length) await set(changes.set);
+      const check = (await projectReport(projectFile)).targets.find((t) => t.name === targetName);
+      if (!check || !check.ok) throw new Error(check ? check.errors.join("\n") : "el perfil no quedó en el proyecto");
+    } catch (error) {
+      files.restore();
+      output.appendLine(`\n${error.message}`);
+      output.show(true);
+      void vscode.window.showErrorMessage(`No se pudo configurar ${chosen.device}; no se cambió nada. Consulta la salida PyxPic.`);
       return;
     }
-    const answer = await vscode.window.showInformationMessage(`¿Cambiar el proyecto a ${chosen.device} con ${chosen.clock}? Se actualizan el programa y pyxpic.toml (queda una copia .bak).`, { modal: true }, "Cambiar");
-    if (answer !== "Cambiar") return;
-    const result = await cli(tools, args, folder);
-    show(result);
-    if (result.error) void vscode.window.showErrorMessage("PyxPic no pudo cambiar el proyecto. Consulta la salida PyxPic.");
-    else {
-      refreshStatus();
-      void vscode.window.showInformationMessage(`Proyecto listo para ${chosen.device}.`);
-    }
+    if (!source && files.saved.get(projectFile)) fs.writeFileSync(`${projectFile}.bak`, files.saved.get(projectFile));
+    await context.workspaceState.update(targetKey(projectFile), targetName);
+    output.show(true);
+    refreshStatus();
+    pinoutView.refresh();
+    void vscode.window.showInformationMessage(`Proyecto listo para ${chosen.device}.`);
+  }
+
+  function snapshot(projectFile, main) {
+    return configure.snapshot([projectFile, ...(main ? [main] : [])]);
   }
 
   /** Los datos y el ejecutable para hablar con la CLI desde un archivo o desde la carpeta abierta. */

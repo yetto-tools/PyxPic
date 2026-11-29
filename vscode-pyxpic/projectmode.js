@@ -72,10 +72,12 @@ function parseReport(text) {
     name: report.name || undefined,
     main: report.main || undefined,
     defaultTarget: report.default_target || undefined,
+    devicesDir: report.devices_dir || undefined,
     targets: report.targets.map((t) => ({
       name: t.name,
       ok: t.status === "ok",
       device: t.device || undefined,
+      config: t.config || {},
       clock: (t.clock && (t.clock.description || t.clock.declaration)) || undefined,
       errors: t.errors || [],
       warnings: t.warnings || [],

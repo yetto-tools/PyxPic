@@ -6,7 +6,7 @@ const path = require("node:path");
  * Los dos pasos del asistente: PIC y reloj. Los datos salen de `pyxpic devices --format json`, asi que un Device Pack nuevo aparece solo.
  * Devuelve `{ device, clock }` o `undefined` si se cancela.
  */
-async function chooseTarget(vscode, devices, current) {
+async function chooseTarget(vscode, devices, current, { fixedClock = false } = {}) {
   const items = devices.filter((d) => d.buildable).map((d) => ({
     label: d.name,
     description: `${d.name === current ? "actual · " : ""}${d.program_words} palabras · ${d.ram_bytes} B de RAM · ${d.io_pins} pines de E/S`,
@@ -19,6 +19,7 @@ async function chooseTarget(vscode, devices, current) {
   }
   const device = await vscode.window.showQuickPick(items, { title: "PyxPic · Paso 1 de 2: PIC", placeHolder: "¿Para qué PIC vas a compilar?" });
   if (!device) return undefined;
+  if (fixedClock) return { device: device.label };
   const clocks = device.data.clocks.map((c) => ({ label: c.label, detail: c.detail, value: c.value }));
   const clock = await vscode.window.showQuickPick(clocks, { title: "PyxPic · Paso 2 de 2: reloj", placeHolder: `Reloj del ${device.label}` });
   if (!clock) return undefined;

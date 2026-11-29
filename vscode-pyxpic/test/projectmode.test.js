@@ -292,7 +292,7 @@ test("Cambiar de PIC pide confirmación y actualiza el programa y el perfil", as
   execFileSync(binary, ["init", dir, "--name", "cambiar", "--devices-dir", devices], { cwd: root });
   const h = harness(path.join(dir, "main.py"));
   const read = () => fs.readFileSync(path.join(dir, "main.py"), "utf8");
-  const choose = () => h.pickQueue.push((item) => item.label === "PIC16F628A", (item) => item.value === "Internal 4MHz");
+  const choose = () => h.pickQueue.push((item) => item.label === "PIC16F628A", (item) => item.value === "Internal 4MHz", (item) => item.done);
   choose();
   await h.commands.get("pyxpic.retarget")();
   assert.match(read(), /import PIC16F887/, "sin confirmar no cambia nada");
@@ -313,4 +313,45 @@ test("el menú de la barra de estado cambia entre proyecto y archivo suelto", as
   h.pickQueue.push((item) => /Usar el proyecto/.test(item.label));
   await h.commands.get("pyxpic.mode")();
   assert.match(h.status.text, /proyecto menu/);
+});
+
+test("Configurar PIC guarda los ajustes en el perfil y quita los que el chip nuevo no tiene", async () => {
+  const dir = temp("ajustes");
+  execFileSync(binary, ["init", dir, "--name", "ajustes", "--devices-dir", devices], { cwd: root });
+  const toml = () => fs.readFileSync(path.join(dir, "pyxpic.toml"), "utf8");
+  const h = harness(path.join(dir, "main.py"));
+  h.infoAction = "Cambiar";
+  const setting = (name, value) => [(item) => item.label === name, (item) => item.value === value];
+  h.pickQueue.push((item) => item.label === "PIC16F887", (item) => item.value === "Internal 4MHz", ...setting("WDTE", "ON"), ...setting("IESO", "ON"), (item) => item.done);
+  await h.commands.get("pyxpic.retarget")();
+  assert.deepEqual(h.errors, []);
+  assert.match(toml(), /WDTE = "ON"/);
+  assert.match(toml(), /IESO = "ON"/);
+  // el 16F628A no tiene IESO; MCLRE=OFF se agrega y WDTE vuelve al valor por defecto
+  h.pickQueue.push((item) => item.label === "PIC16F628A", (item) => item.value === "Internal 4MHz", ...setting("WDTE", null), ...setting("MCLRE", "OFF"), (item) => item.done);
+  await h.commands.get("pyxpic.retarget")();
+  assert.deepEqual(h.errors, []);
+  assert.match(toml(), /device = "PIC16F628A"/);
+  assert.match(toml(), /MCLRE = "OFF"/);
+  assert.doesNotMatch(toml(), /IESO|WDTE/);
+  const check = execFileSync(binary, ["project", "check", "--project", path.join(dir, "pyxpic.toml"), "--devices-dir", devices], { cwd: dir, encoding: "utf8" });
+  assert.match(check, /ok/);
+});
+
+test("Configurar PIC en un programa suelto crea su pyxpic.toml y compila", async () => {
+  const dir = temp("suelto");
+  const source = path.join(dir, "blink.py");
+  fs.copyFileSync(path.join(root, "examples", "python", "gpio", "blink.py"), source);
+  const h = harness(source);
+  const declared = /import (PIC\w+)/.exec(fs.readFileSync(source, "utf8"))[1];
+  const clock = /^CLOCK/m.test(fs.readFileSync(source, "utf8"));
+  h.pickQueue.push((item) => item.label === declared, ...(clock ? [] : [(item) => item.value === "Internal 4MHz"]), (item) => item.done);
+  await h.commands.get("pyxpic.retarget")();
+  assert.ok(!fs.existsSync(path.join(dir, "pyxpic.toml")), "sin confirmar no crea nada");
+  h.infoAction = "Cambiar";
+  h.pickQueue.push((item) => item.label === declared, ...(clock ? [] : [(item) => item.value === "Internal 4MHz"]), (item) => item.done);
+  await h.commands.get("pyxpic.retarget")();
+  assert.deepEqual(h.errors, []);
+  const built = execFileSync(binary, ["build", "--project", path.join(dir, "pyxpic.toml"), "--devices-dir", devices], { cwd: dir, encoding: "utf8" });
+  assert.match(built, /blink\.hex/);
 });
