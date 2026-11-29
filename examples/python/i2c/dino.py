@@ -6,7 +6,8 @@ Cactus: hay que saltar. Ave: saltar o agacharse. El record se guarda en las posi
 Timer2 interrumpe cada 10 ms; el bucle principal recupera los avisos pendientes y despues redibuja lo que cambio.
 
 Se escribio para caber en los 80 bytes del banco 0: por eso no hay copia de la pantalla en RAM, el puntaje va en BCD (sin divisiones) y todos
-los textos salen de una sola tabla. El compilador ya usa los cuatro bancos, pero cada temporal sigue ocupando el suyo (sin solapamiento, #26).
+los textos salen de una sola tabla. Hoy el compilador usa los cuatro bancos y solapa locales y temporales, asi que el juego ocupa mucho menos.
+Conexiones y esquema: docs/conexiones-dino.md.
 Entrada: los cuatro pulsadores.
 """
 from pyxpic.device import PIC16F887

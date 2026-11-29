@@ -1,5 +1,6 @@
 // PIC: 16F887
 // Juego del dinosaurio de Chrome en una LCD 16x2 por I2C (mochila PCF8574 en 0x27), escrito en C.
+// Conexiones y esquema: docs/conexiones-dino.md.
 // RC3/SCL y RC4/SDA a la mochila; pulsadores a tierra: RB0 saltar, RB1 agacharse, RB2 iniciar/pausa, RB3 menu.
 // Compila con PyxPic (pyxpic build examples/c/dino.c) y tambien con XC8. La version en Python es examples/python/i2c/dino.py.
 #include <xc.h>
