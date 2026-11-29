@@ -5,13 +5,13 @@ ya traen las suyas); VDD y tierra comunes. La direccion de la mochila es 0x27 (P
 bus transmite con el bit R/W en 0. Cableado de la mochila mas comun: P0 = RS, P1 = RW, P2 = E, P3 = luz de fondo, P4 a P7 = D4 a D7; si la tuya es otra, cambia
 las cuatro constantes de abajo.
 
-El I2C usa el MSSP del PIC16F887 en modo maestro (docs/sdk-i2c.md) por medio de pyxpic.regs: todavia no hay un modulo pyxpic.periph.i2c. Cada byte hacia la mochila
+El I2C usa el MSSP del PIC16F887 en modo maestro por medio de pyxpic.periph.i2c (docs/sdk-i2c.md). Cada byte hacia la mochila
 es una transaccion completa (START, direccion, dato, STOP); el pulso de E se manda como dos bytes. Los tiempos son los del HD44780: E activo mas de 450 ns
 (aqui, una transaccion de bus entera), 37 us por orden (se espera 100 us) y 1,52 ms tras borrar la pantalla (se espera 2 ms).
 Entrada: ninguna.
 """
 from pyxpic.device import PIC16F887
-from pyxpic.regs import SSPADD, SSPBUF, SSPCON, SSPCON2, SSPSTAT, TRISC
+from pyxpic.periph.i2c import I2C
 from pyxpic.system.time import delay_us, pause
 
 CLOCK: Internal
@@ -26,31 +26,11 @@ LINEA1: Rom[uint8] = [72, 111, 108, 97, 32, 80, 121, 120, 80, 105, 99]          
 LINEA2: Rom[uint8] = [73, 50, 67, 32, 49, 48, 48, 32, 107, 72, 122]           # "I2C 100 kHz"
 
 
-def reposo() -> None:
-    # el MSSP acepta una orden nueva solo sin SEN, RSEN, PEN, RCEN ni ACKEN en curso (SSPCON2 <4:0> en 0)
-    while (SSPCON2.read() & 0x1F) != 0:
-        pass
-
-
-def i2c_iniciar() -> None:
-    TRISC.write(TRISC.read() | 0x18)      # RC3 y RC4 como entradas: el MSSP las controla
-    SSPADD.write(9)                       # Fosc/(4*(SSPADD+1)) = 4 MHz / 40 = 100 kHz
-    SSPCON.write(0x28)                    # SSPEN = 1 y SSPM = 1000: I2C maestro
-
-
-def enviar_byte(dato: uint8) -> None:
-    SSPBUF.write(dato)
-    while SSPSTAT.R_W.value() != 0:       # R/W = 1 mientras el byte (y su ACK) salen
-        pass
-
-
 def expansor(dato: uint8) -> None:
-    SSPCON2.SEN.set()                     # START
-    reposo()
-    enviar_byte(DIRECCION)                # direccion + escritura
-    enviar_byte(dato)
-    SSPCON2.PEN.set()                     # STOP
-    reposo()
+    I2C.begin()                           # START
+    I2C.write(DIRECCION)                  # direccion + escritura
+    I2C.write(dato)
+    I2C.end()                             # STOP
 
 
 def nibble(n: uint8, rs: uint8) -> None:
@@ -82,7 +62,7 @@ def pantalla_iniciar() -> None:
 
 
 def main() -> None:
-    i2c_iniciar()
+    I2C.start(freq=100000)
     pantalla_iniciar()
     enviar(0x80, 0)                       # primera linea
     for i in range(11):
