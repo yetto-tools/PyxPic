@@ -4,7 +4,7 @@
 //!   * sentencias `etiqueta: mnemonico operandos ; comentario`; mnemonicos y directivas sin distinguir
 //!     mayusculas, simbolos si; comentarios `;`, `//` y `/* */`.
 //!   * numeros decimales por defecto, `0x1F`, `1Fh`, `101B`, `17o`, `'A'`; expresiones evaluadas de
-//!     izquierda a derecha (sin precedencia, como pic-as) con operadores simbolicos y en palabra.
+//!     izquierda a derecha (salvo `* / mod` a la derecha de `+ -`, como PIC-AS) con operadores simbolicos y en palabra.
 //!   * destino `,w`/`,f` o `,0`/`,1`; si se omite es `f`.
 //!   * directivas `PROCESSOR PSECT ORG DB DW DS EQU SET GLOBAL PUBLIC EXTRN END CONFIG ALIGN BANKSEL BANKISEL
 //!     PAGESEL IF/ELSIF/ELSE/ENDIF`, mas `fcall` y `ljmp`; `#include <xc.inc>`, `#define`, `#ifdef`...
@@ -112,7 +112,7 @@ impl Default for AsmEnv {
 
 impl AsmEnv {
     pub fn from_pack(pack: &pyxpic_device::DevicePack) -> AsmEnv {
-        let regs = pack.registers.registers.iter().filter(|r| r.physical).map(|r| EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
+        let regs = pack.registers.registers.iter().map(|r| EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
         let config = pack
             .config
             .words
@@ -281,6 +281,8 @@ pub fn parse_number(text: &str) -> Result<i64, String> {
         i64::from_str_radix(h, 16)
     } else if let Some(h) = lower.strip_suffix('h') {
         i64::from_str_radix(h, 16)
+    } else if let Some(b) = lower.strip_prefix("0b").filter(|b| !b.is_empty()) {
+        i64::from_str_radix(b, 2)
     } else if let Some(b) = text.strip_suffix('B') {
         i64::from_str_radix(b, 2)
     } else if let Some(o) = lower.strip_suffix('o').or_else(|| lower.strip_suffix('q')) {
@@ -293,7 +295,6 @@ pub fn parse_number(text: &str) -> Result<i64, String> {
     match r {
         Ok(v) if v <= u32::MAX as i64 => Ok(v),
         Ok(_) => Err(format!("el numero '{text}' no cabe en 32 bits")),
-        Err(_) if text.len() > 2 && text[..2].eq_ignore_ascii_case("0b") => Err(format!("{} (el binario se escribe con sufijo B: {}B)", bad(), &text[2..])),
         Err(_) => Err(bad()),
     }
 }
@@ -353,6 +354,19 @@ fn lex_radix(src: &str, line: usize, radix: u32) -> Result<Vec<T>, AsmError> {
             '>' if next == Some('>') => simple(Tok::Shr, 2, &mut i, &mut out),
             '>' if next == Some('=') => simple(Tok::Ge, 2, &mut i, &mut out),
             '>' => simple(Tok::Gt, 1, &mut i, &mut out),
+            // `$1F` es hexadecimal; `$` solo (o `$+1`) es la direccion actual
+            '$' if next.is_some_and(|n| n.is_ascii_digit()) => {
+                let start = i + 1;
+                i = start;
+                while i < chars.len() && chars[i].1.is_ascii_alphanumeric() {
+                    i += 1;
+                }
+                let text: String = chars[start..i].iter().map(|(_, c)| *c).collect();
+                match i64::from_str_radix(&text, 16) {
+                    Ok(v) if v <= u32::MAX as i64 => out.push((Tok::Num(v), col)),
+                    _ => return err(line, col, "ASM001", format!("numero hexadecimal invalido '${text}'")),
+                }
+            }
             '$' => simple(Tok::Dollar, 1, &mut i, &mut out),
             '\'' | '"' => {
                 let q = c;
@@ -423,65 +437,83 @@ impl ExprParser<'_, '_> {
         err(self.ctx.line, self.col(), code, msg)
     }
 
-    /// pic-as evalua de izquierda a derecha: `5 + 1 * 2` vale 12; los parentesis cambian el orden.
+    /// La precedencia de PIC-AS (medida contra XC8 4.00): de izquierda a derecha, salvo que el operando derecho de `+` y `-`
+    /// resuelve antes sus `*`, `/` y `mod`. `5 + 1 * 2` vale 7; `2 + 3 << 1` vale 10.
     fn expr(&mut self) -> Result<i64, AsmError> {
         let mut v = self.unary()?;
-        loop {
-            let Some((t, _)) = self.toks.get(self.i) else { return Ok(v) };
-            let op = match t {
-                Tok::Plus => "+",
-                Tok::Minus => "-",
-                Tok::Star => "*",
-                Tok::Slash => "/",
-                Tok::Amp => "&",
-                Tok::Pipe => "|",
-                Tok::Caret => "^",
-                Tok::Shl => "<<",
-                Tok::Shr => ">>",
-                Tok::Lt => "<",
-                Tok::Gt => ">",
-                Tok::Le => "<=",
-                Tok::Ge => ">=",
-                Tok::Ne => "<>",
-                Tok::Eq => "=",
-                Tok::Ident(n) => match n.to_ascii_lowercase().as_str() {
-                    "mod" => "mod",
-                    "and" => "&",
-                    "shl" => "<<",
-                    "shr" => ">>",
-                    "eq" => "=",
-                    "ne" => "<>",
-                    "gt" => ">",
-                    "ge" => ">=",
-                    "lt" => "<",
-                    "le" => "<=",
-                    _ => return Ok(v),
-                },
-                _ => return Ok(v),
-            };
+        while let Some(op) = self.operator() {
             let opcol = self.col();
             self.i += 1;
-            let r = self.unary()?;
-            v = match op {
-                "+" => v.wrapping_add(r),
-                "-" => v.wrapping_sub(r),
-                "*" => v.wrapping_mul(r),
-                "/" | "mod" if r == 0 => return err(self.ctx.line, opcol, "ASM004", "division por cero"),
-                "/" => v / r,
-                "mod" => v % r,
-                "&" => v & r,
-                "|" => v | r,
-                "^" => v ^ r,
-                "<<" => v.checked_shl(r as u32).unwrap_or(0),
-                ">>" => v.checked_shr(r as u32).unwrap_or(0),
-                "<" => (v < r) as i64,
-                ">" => (v > r) as i64,
-                "<=" => (v <= r) as i64,
-                ">=" => (v >= r) as i64,
-                "<>" => (v != r) as i64,
-                _ => (v == r) as i64,
-            };
+            let mut r = self.unary()?;
+            if matches!(op, "+" | "-") {
+                while let Some(term @ ("*" | "/" | "mod")) = self.operator() {
+                    let col = self.col();
+                    self.i += 1;
+                    let next = self.unary()?;
+                    r = self.apply(term, r, next, col)?;
+                }
+            }
+            v = self.apply(op, v, r, opcol)?;
         }
+        Ok(v)
+    }
+
+    /// El operador binario que sigue, si lo hay.
+    fn operator(&self) -> Option<&'static str> {
+        let (t, _) = self.toks.get(self.i)?;
+        Some(match t {
+            Tok::Plus => "+",
+            Tok::Minus => "-",
+            Tok::Star => "*",
+            Tok::Slash => "/",
+            Tok::Amp => "&",
+            Tok::Pipe => "|",
+            Tok::Caret => "^",
+            Tok::Shl => "<<",
+            Tok::Shr => ">>",
+            Tok::Lt => "<",
+            Tok::Gt => ">",
+            Tok::Le => "<=",
+            Tok::Ge => ">=",
+            Tok::Ne => "<>",
+            Tok::Eq => "=",
+            Tok::Ident(n) => match n.to_ascii_lowercase().as_str() {
+                "mod" => "mod",
+                "and" => "&",
+                "shl" => "<<",
+                "shr" => ">>",
+                "eq" => "=",
+                "ne" => "<>",
+                "gt" => ">",
+                "ge" => ">=",
+                "lt" => "<",
+                "le" => "<=",
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    fn apply(&self, op: &str, v: i64, r: i64, col: usize) -> Result<i64, AsmError> {
+        Ok(match op {
+            "+" => v.wrapping_add(r),
+            "-" => v.wrapping_sub(r),
+            "*" => v.wrapping_mul(r),
+            "/" | "mod" if r == 0 => return err(self.ctx.line, col, "ASM004", "division por cero"),
+            "/" => v / r,
+            "mod" => v % r,
+            "&" => v & r,
+            "|" => v | r,
+            "^" => v ^ r,
+            "<<" => v.checked_shl(r as u32).unwrap_or(0),
+            ">>" => v.checked_shr(r as u32).unwrap_or(0),
+            "<" => (v < r) as i64,
+            ">" => (v > r) as i64,
+            "<=" => (v <= r) as i64,
+            ">=" => (v >= r) as i64,
+            "<>" => (v != r) as i64,
+            _ => (v == r) as i64,
+        })
     }
 
     fn unary(&mut self) -> Result<i64, AsmError> {
@@ -979,12 +1011,19 @@ struct ConfigSet {
     value: Vec<T>,
 }
 
+/// Los bits que CLRW no usa pueden valer cualquier cosa; PIC-AS emite 0x0103.
+fn encode_like_pic_as(inst: Inst) -> Result<u16, crate::isa::EncodeError> {
+    match inst {
+        Inst::Clrw => Ok(0x0103),
+        other => other.encode(),
+    }
+}
+
 fn special_words(name: &str) -> u32 {
     match name {
         "BANKSEL" | "PAGESEL" => 2,
         "BANKISEL" => 1,
-        "FCALL" => 5,
-        _ => 3, // LJMP
+        _ => 5, // FCALL y LJMP
     }
 }
 
@@ -1016,6 +1055,10 @@ impl Asm1<'_> {
     fn define_const(&mut self, name: &str, toks: &[T], line: usize, col: usize, is_set: bool) {
         if is_reserved(name) {
             self.e(line, col, "ASM005", format!("'{name}' es una palabra reservada y no puede ser un simbolo"));
+            return;
+        }
+        // PIC-AS admite repetir un EQU con el mismo valor (p. ej. uno que xc.inc ya define)
+        if !is_set && self.consts.get(name).is_some_and(|v| eval(toks, &Ctx { syms: &self.consts, pc: None, line }, col).is_ok_and(|new| new == *v)) {
             return;
         }
         if !is_set && (self.consts.contains_key(name) || self.labels.contains_key(name) || self.deferred.iter().any(|d| d.0 == name)) {
@@ -1205,9 +1248,9 @@ impl Asm1<'_> {
 
     fn statement(&mut self, line: usize, toks: Vec<T>) {
         let mut i = 0;
-        // etiqueta
-        if let (Some((Tok::Ident(name), col)), Some((Tok::Colon, _))) = (toks.first(), toks.get(1)) {
-            i = 2;
+        // etiquetas (PIC-AS admite varias seguidas: `a: b: nop`)
+        while let (Some((Tok::Ident(name), col)), Some((Tok::Colon, _))) = (toks.get(i), toks.get(i + 1)) {
+            i += 2;
             if self.cond.last().is_none_or(|c| c.0) {
                 if is_reserved(name) {
                     self.e(line, *col, "ASM005", format!("'{name}' es una palabra reservada y no puede ser una etiqueta"));
@@ -1642,6 +1685,9 @@ fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> 
                 err_at(errors, format!("el psect '{n}' ya esta colocado (es abs o se coloco dos veces)"));
                 continue;
             }
+            if at % psects[i].reloc.max(1) != 0 {
+                err_at(errors, format!("el psect '{n}' pide reloc={} y {at:#x} no es multiplo", psects[i].reloc));
+            }
             base[i] = Some(at);
             claim(&mut used, errors, &psects[i], at);
             at += size_of(&psects[i]);
@@ -1845,7 +1891,7 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
             Kind::Set(..) => {}
             Kind::Inst(m, ops) => {
                 let ctx = Ctx { syms: &syms, pc: Some(addr0), line: it.line };
-                match build(m, ops, &ctx, it.col, env.fixup_ignore).and_then(|i| i.encode().map_err(|e| AsmError { line: it.line, col: it.col, code: "ASM004", message: e.to_string() })) {
+                match build(m, ops, &ctx, it.col, env.fixup_ignore).and_then(|i| encode_like_pic_as(i).map_err(|e| AsmError { line: it.line, col: it.col, code: "ASM004", message: e.to_string() })) {
                     Ok(w) => words.push(w),
                     Err(e) => errors.push(e),
                 }
@@ -1871,7 +1917,9 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
                 }
             }
             Kind::Special(name, ops) => {
-                let ctx = Ctx { syms: &syms, pc: Some(addr0), line: it.line };
+                // en fcall y ljmp, `$` es la direccion del CALL o GOTO (la tercera palabra), como en PIC-AS
+                let pc = addr0 + if matches!(name.as_str(), "FCALL" | "LJMP") { 2 } else { 0 };
+                let ctx = Ctx { syms: &syms, pc: Some(pc), line: it.line };
                 let v = match eval(&ops[0], &ctx, it.col) {
                     Ok(v) => v,
                     Err(e) => {
@@ -1881,19 +1929,15 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
                 };
                 let bit = |on: bool, f: u8, b: u8| if on { Inst::Bsf(f, b) } else { Inst::Bcf(f, b) };
                 let insts: Vec<Inst> = match name.as_str() {
-                    "BANKSEL" => vec![bit(v >> 7 & 1 != 0, 0x03, 5), bit(v >> 8 & 1 != 0, 0x03, 6)],
+                    "BANKSEL" => vec![bit(v >> 8 & 1 != 0, 0x03, 6), bit(v >> 7 & 1 != 0, 0x03, 5)],
                     "BANKISEL" => vec![bit(v >> 8 & 1 != 0, 0x03, 7)],
-                    "PAGESEL" => vec![bit(v >> 11 & 1 != 0, 0x0A, 3), bit(v >> 12 & 1 != 0, 0x0A, 4)],
+                    "PAGESEL" => vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3)],
                     _ => {
                         let target = (v as u32) & 0x7FF;
                         let cur = addr0 >> 11;
-                        let mut w = vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3)];
-                        w.push(if name == "FCALL" { Inst::Call(target as u16) } else { Inst::Goto(target as u16) });
-                        if name == "FCALL" {
-                            w.push(bit(cur >> 1 & 1 != 0, 0x0A, 4));
-                            w.push(bit(cur & 1 != 0, 0x0A, 3));
-                        }
-                        w
+                        let jump = if name == "FCALL" { Inst::Call(target as u16) } else { Inst::Goto(target as u16) };
+                        // despues se vuelve a seleccionar la pagina actual (tambien tras `ljmp`, como PIC-AS)
+                        vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3), jump, bit(cur >> 1 & 1 != 0, 0x0A, 4), bit(cur & 1 != 0, 0x0A, 3)]
                     }
                 };
                 for i in insts {
@@ -1911,6 +1955,12 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
 
     // ---- CONFIG ----------------------------------------------------------------------------------
     let mut warnings = Vec::new();
+    for p in a.psects.iter().filter(|p| !p.abs && matches!(p.name.to_ascii_lowercase().as_str(), "reset_vec" | "resetvec")) {
+        if !env.placements.iter().any(|q| q.0 == p.name) {
+            let name = &p.name;
+            warnings.push(AsmError { line: 1, col: 1, code: "ASMW002", message: format!("PIC-AS sin -p pone '{name}' al final de la memoria, no en 0: indica -p{name}=0h (en XC8, -Wl,-p{name}=0h)") });
+        }
+    }
     apply_config(&a.configs, env, &syms, &mut image, &mut errors, &mut warnings);
 
     if !errors.is_empty() {
@@ -1940,8 +1990,34 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     Ok(Assembled { image, warnings, symbols: user, listing, psects })
 }
 
+/// Una palabra de configuracion a medio programar: su valor y los bits que alguna declaracion ya fijo.
+struct Programmed {
+    value: u16,
+    set: u16,
+}
+
+impl Programmed {
+    fn new(default: u16) -> Programmed {
+        Programmed { value: default, set: 0 }
+    }
+
+    /// Fija `bits` en `mask`. Como PIC-AS: repetir el mismo valor vale; dar otro a un bit ya fijado es un error.
+    fn program(&mut self, mask: u16, bits: u16) -> bool {
+        if self.set & mask & (self.value ^ bits) != 0 {
+            return false;
+        }
+        self.value = (self.value & !mask) | (bits & mask);
+        self.set |= mask;
+        true
+    }
+}
+
+fn reprogram(c: &ConfigSet, name: &str) -> AsmError {
+    AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{name} se configura dos veces con valores distintos") }
+}
+
 fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, image: &mut Image, errors: &mut Vec<AsmError>, warnings: &mut Vec<AsmError>) {
-    let mut words: BTreeMap<u32, (u16, BTreeSet<String>)> = BTreeMap::new();
+    let mut words: BTreeMap<u32, Programmed> = BTreeMap::new();
     for c in sets {
         if env.config.is_empty() && env.id_locations.is_empty() {
             errors.push(AsmError {
@@ -1960,11 +2036,9 @@ fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, 
                     if truncated != v as u64 {
                         warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} excede la mascara {:#x}: se usa {truncated}", id.name, id.mask.0) });
                     }
-                    match words.entry(id.address.0) {
-                        std::collections::btree_map::Entry::Occupied(_) => errors.push(AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{} se configura dos veces", id.name) }),
-                        std::collections::btree_map::Entry::Vacant(slot) => {
-                            slot.insert((truncated as u16, BTreeSet::new()));
-                        }
+                    let mask = id.mask.0 as u16;
+                    if !words.entry(id.address.0).or_insert_with(|| Programmed::new(0)).program(mask, truncated as u16) {
+                        errors.push(reprogram(c, &id.name));
                     }
                 }
                 Ok(v) => errors.push(AsmError { line: c.line, col: c.col, code: "ASM004", message: format!("{} = {v}: valor fuera de la mascara {:#x}", id.name, id.mask.0) }),
@@ -1980,16 +2054,14 @@ fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, 
                     if v as u64 != truncated {
                         warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} excede 14 bits: se usa {truncated}", w.name) });
                     }
-                    let e = words.entry(w.address).or_insert((w.default, BTreeSet::new()));
-                    if !e.1.insert(w.name.clone()) {
-                        errors.push(AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{} se configura dos veces", w.name) });
-                    }
                     let mask = w.implemented();
                     let word = (w.default & !mask) | (truncated as u16 & mask);
                     if word != truncated as u16 {
                         warnings.push(AsmError { line: c.line, col: c.col, code: "ASMW001", message: format!("{} = {v} toca bits no implementados: se usa {word:#06x}", w.name) });
                     }
-                    e.0 = word;
+                    if !words.entry(w.address).or_insert_with(|| Programmed::new(w.default)).program(mask, word) {
+                        errors.push(reprogram(c, &w.name));
+                    }
                 }
                 Ok(v) => errors.push(AsmError { line: c.line, col: c.col, code: "ASM004", message: format!("{} = {v}: la palabra de configuracion tiene 14 bits (0..=0x3FFF)", w.name) }),
                 Err(e) => errors.push(e),
@@ -2037,22 +2109,19 @@ fn apply_config(sets: &[ConfigSet], env: &AsmEnv, syms: &BTreeMap<String, i64>, 
             },
         };
         let Some(bits) = bits else { continue };
-        let e = words.entry(w.address).or_insert((w.default, BTreeSet::new()));
-        if !e.1.insert(f.name.clone()) {
-            errors.push(AsmError { line: c.line, col: c.col, code: "ASM013", message: format!("{} se configura dos veces", f.name) });
-            continue;
+        if !words.entry(w.address).or_insert_with(|| Programmed::new(w.default)).program(mask, bits) {
+            errors.push(reprogram(c, &f.name));
         }
-        e.0 = (e.0 & !mask) | bits;
     }
     // como PIC-AS: si se declara alguna palabra de configuracion se emiten todas, las demas con su valor por defecto.
     // Las posiciones de ID no arrastran a las palabras de configuracion.
     if env.config.iter().any(|w| words.contains_key(&w.address)) {
         for w in &env.config {
-            words.entry(w.address).or_insert((w.default, BTreeSet::new()));
+            words.entry(w.address).or_insert_with(|| Programmed::new(w.default));
         }
     }
-    for (addr, (w, _)) in words {
-        if let Err(e) = image.set(addr, w) {
+    for (addr, Programmed { value, .. }) in words {
+        if let Err(e) = image.set(addr, value) {
             errors.push(AsmError { line: 1, col: 1, code: "ASM006", message: format!("la palabra de configuracion {addr:#06x}: {e}") });
         }
     }
@@ -2190,8 +2259,9 @@ fn build(m: &str, ops: &[Vec<T>], ctx: &Ctx, col: usize, ignore: bool) -> Result
         Shape::K => {
             want(1, &format!("{m} k"))?;
             let k = val(0)?;
-            if !(0..=255).contains(&k) {
-                return err(line, opcol(0), "ASM004", format!("literal {k} fuera de 0..=255"));
+            // -128..-1 es el complemento a dos (`addlw -1`), como PIC-AS; lo que no cabe en 8 bits se rechaza
+            if !(-128..=255).contains(&k) {
+                return err(line, opcol(0), "ASM004", format!("literal {k} fuera de -128..=255"));
             }
             let k = k as u8;
             match m {

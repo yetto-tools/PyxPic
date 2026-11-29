@@ -350,6 +350,9 @@ pub fn disassemble(words: &[u16], origin: u32) -> String {
 /// Las codificaciones alternativas y palabras desconocidas se conservan con DW.
 pub fn pic_as_word(word: u16) -> String {
     match Inst::decode(word) {
+        // PIC-AS ensambla CLRW como 0x0103: las demas codificaciones se conservan como dato
+        Some(Inst::Clrw) if word == 0x0103 => "CLRW".into(),
+        Some(Inst::Clrw) => format!("DW {word:#06x}"),
         Some(inst) if inst.encode().ok() == Some(word) => inst.to_string(),
         _ => format!("DW {word:#06x}"),
     }

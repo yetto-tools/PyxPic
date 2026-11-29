@@ -72,9 +72,15 @@ fn every_valid_instruction_survives_disassemble_then_assemble() {
     let mut n = 0;
     for word in 0u16..0x4000 {
         let Some(inst) = Inst::decode(word) else { continue };
+        // como PIC-AS, `clrw` siempre ensambla como 0x0103; las demas codificaciones las conserva disasm como DW
+        if inst == Inst::Clrw && word != 0x0103 {
+            n += 1;
+            continue;
+        }
         let text = abs(&inst.to_string());
         let a = assemble(&text).unwrap_or_else(|e| panic!("{text:?}: {}", render_errors(&e, "t")));
-        assert_eq!(a.image.get(0), Some(inst.encode().unwrap()), "{text}");
+        let expected = if inst == Inst::Clrw { 0x0103 } else { inst.encode().unwrap() };
+        assert_eq!(a.image.get(0), Some(expected), "{text}");
         n += 1;
     }
     assert_eq!(n, 16008);
@@ -91,17 +97,10 @@ fn numbers_use_the_pic_as_radix_suffixes() {
 }
 
 #[test]
-fn a_gpasm_binary_literal_gets_a_migration_hint() {
-    let e = assemble_with(&abs("movlw 0b101"), &env()).unwrap_err();
-    assert_eq!(e[0].code, "ASM001");
-    assert!(e[0].message.contains("101B"), "{}", e[0].message);
-}
-
-#[test]
-fn expressions_are_evaluated_left_to_right_like_pic_as() {
-    // la guia: 5 + 1 * 2 vale 12; con parentesis, 5 + (1 * 2) vale 7
+fn expression_operators_work_like_pic_as() {
+    // PIC-AS: el producto a la derecha de una suma se resuelve antes (5 + 1 * 2 vale 7)
     let a = assemble(&abs("movlw 5 + 1 * 2\nmovlw 5 + (1 * 2)\nmovlw 77 mod 4\nmovlw low(0x1234)\nmovlw high(0x1234)\nmovlw not 0F0h and 0FFh\nmovlw 1 shl 4\nmovlw 0F0h shr 4")).unwrap();
-    let want = [12u8, 7, 1, 0x34, 0x12, 0x0F, 16, 0x0F];
+    let want = [7u8, 7, 1, 0x34, 0x12, 0x0F, 16, 0x0F];
     for (i, k) in want.iter().enumerate() {
         assert_eq!(w(&a, i as u32), enc(Inst::Movlw(*k)), "movlw #{i}");
     }
@@ -291,9 +290,10 @@ fn define_ifdef_and_if_work() {
 fn banksel_selects_the_bank_of_a_symbol_in_two_words() {
     let a = ok("#include <xc.inc>\nPSECT code,abs\n BANKSEL TRISB\n BANKSEL(ANSEL)\n BANKSEL PORTB\n");
     // TRISB = 0x86 (banco 1), ANSEL = 0x188 (banco 3), PORTB = 0x06 (banco 0)
-    assert_eq!((w(&a, 0), w(&a, 1)), (enc(Inst::Bsf(3, 5)), enc(Inst::Bcf(3, 6))));
-    assert_eq!((w(&a, 2), w(&a, 3)), (enc(Inst::Bsf(3, 5)), enc(Inst::Bsf(3, 6))));
-    assert_eq!((w(&a, 4), w(&a, 5)), (enc(Inst::Bcf(3, 5)), enc(Inst::Bcf(3, 6))));
+    // en el orden de PIC-AS: RP1 y despues RP0
+    assert_eq!((w(&a, 0), w(&a, 1)), (enc(Inst::Bcf(3, 6)), enc(Inst::Bsf(3, 5))));
+    assert_eq!((w(&a, 2), w(&a, 3)), (enc(Inst::Bsf(3, 6)), enc(Inst::Bsf(3, 5))));
+    assert_eq!((w(&a, 4), w(&a, 5)), (enc(Inst::Bcf(3, 6)), enc(Inst::Bcf(3, 5))));
 }
 
 #[test]
@@ -306,9 +306,10 @@ fn fcall_and_ljmp_set_pclath_and_restore_the_page() {
     for (i, inst) in want.iter().enumerate() {
         assert_eq!(w(&a, i as u32), enc(*inst), "fcall #{i}");
     }
-    assert_eq!((w(&a, 5), w(&a, 6), w(&a, 7)), (enc(Inst::Bcf(0x0A, 4)), enc(Inst::Bsf(0x0A, 3)), enc(Inst::Goto(0))));
-    assert_eq!((w(&a, 8), w(&a, 9)), (enc(Inst::Bsf(0x0A, 3)), enc(Inst::Bcf(0x0A, 4)))); // PAGESEL fn: pagina 1
-    assert_eq!((w(&a, 10), w(&a, 11)), (enc(Inst::Bcf(0x0A, 3)), enc(Inst::Bcf(0x0A, 4))));
+    // ljmp: las dos de seleccion, el salto y la vuelta a la pagina actual
+    assert_eq!((w(&a, 5), w(&a, 6), w(&a, 7), w(&a, 8), w(&a, 9)), (enc(Inst::Bcf(0x0A, 4)), enc(Inst::Bsf(0x0A, 3)), enc(Inst::Goto(0)), enc(Inst::Bcf(0x0A, 4)), enc(Inst::Bcf(0x0A, 3))));
+    assert_eq!((w(&a, 10), w(&a, 11)), (enc(Inst::Bcf(0x0A, 4)), enc(Inst::Bsf(0x0A, 3)))); // PAGESEL fn: pagina 1
+    assert_eq!((w(&a, 12), w(&a, 13)), (enc(Inst::Bcf(0x0A, 4)), enc(Inst::Bcf(0x0A, 3))));
     // PAGESEL $: pagina 0
 }
 
@@ -341,10 +342,19 @@ fn config_settings_use_the_names_of_the_dfp_and_start_from_the_default_word() {
 
 #[test]
 fn config_accepts_quotes_numbers_and_whole_registers() {
-    let a = ok("CONFIG \"WDTE = ON\"\nCONFIG \"FOSC\" = \"XT\"\nCONFIG WRT = 2\nCONFIG CONFIG2 = 0x1234\n");
-    // CONFIG2 se fija entera al final de las instrucciones; WRT se aplica sobre el valor por defecto antes de eso
+    let a = ok("CONFIG \"WDTE = ON\"
+CONFIG \"FOSC\" = \"XT\"
+CONFIG CONFIG2 = 0x1234
+");
     assert_eq!(a.image.get(0x2007), Some(0x3FFF & !(7) | 1));
-    assert!(a.image.get(0x2008).is_some());
+    assert_eq!(a.image.get(0x2008), Some(0x3AFF)); // los bits no implementados quedan en 1
+    assert_eq!(
+        ok("CONFIG WRT = 2
+")
+        .image
+        .get(0x2008),
+        Some(0x3DFF)
+    );
 }
 
 #[test]
@@ -420,7 +430,7 @@ fn mpasm_directives_say_how_pic_as_writes_them() {
 fn operand_ranges_are_checked() {
     assert_eq!(code(&abs("    BSF 0x03,8")), "ASM004");
     assert_eq!(code(&abs("    MOVLW 256")), "ASM004");
-    assert_eq!(code(&abs("    MOVLW -1")), "ASM004");
+    assert_eq!(code(&abs("    MOVLW -129")), "ASM004");
 }
 
 #[test]
@@ -517,4 +527,114 @@ fn config_accepts_the_pic_as_names_of_the_628a() {
     }
     assert_eq!(config_628a("CONFIG CPD = DATA_CP_ON\n"), config_628a("CONFIG CPD = ON\n"));
     assert_eq!(config_628a("CONFIG CPD = DATA_CP_OFF\n"), 0x3FFF);
+}
+
+// ---- #66: medido contra PIC-AS (XC8 4.00) ---------------------------------------------------------------------------
+
+/// El valor de una expresion, como palabra de 14 bits.
+fn value(expression: &str) -> u16 {
+    w(&ok(&abs(&format!("    DW ({expression}) & 0x3FFF"))), 0)
+}
+
+#[test]
+fn precedence_only_groups_products_to_the_right_of_sums() {
+    for (e, v) in [
+        ("5 + 1 * 2", 7),
+        ("2 * 3 + 4", 10),
+        ("10 - 2 - 3", 5),
+        ("2 + 12 mod 5", 4),
+        ("1 | 2 + 4", 7),
+        ("2 + 3 << 1", 10),
+        ("1 << 2 + 1", 5),
+        ("8 >> 1 * 2", 8),
+        ("1 << 2 * 3", 12),
+        ("6 | 3 & 1", 1),
+        ("12 & 5 + 1", 5),
+        ("1 + 1 = 2", 1),
+        ("low 0x1234 + 1", 0x35),
+    ] {
+        assert_eq!(value(e), v, "{e}");
+    }
+}
+
+#[test]
+fn numbers_and_negative_literals_like_pic_as() {
+    assert_eq!((value("0b101"), value("0B11"), value("$1F"), value("101B"), value("0Bh")), (5, 3, 0x1F, 5, 0x0B));
+    let a = ok(&abs("    movlw -1\n    addlw -128\n    goto $"));
+    assert_eq!((w(&a, 0), w(&a, 1), w(&a, 2)), (0x30FF, 0x3E80, 0x2802));
+    assert_eq!(code(&abs("    movlw -129")), "ASM004");
+    assert_eq!(code(&abs("    movlw 256")), "ASM004");
+}
+
+#[test]
+fn selection_pseudo_instructions_match_pic_as_word_for_word() {
+    let words = |src: &str, n: u32| {
+        let a = ok(src);
+        (0..n).map(|i| w(&a, i)).collect::<Vec<_>>()
+    };
+    // BANKSEL: primero RP1 y despues RP0; PAGESEL: primero PCLATH,4
+    assert_eq!(words(&abs("    BANKSEL 0xA0"), 2), [0x1303, 0x1683]);
+    assert_eq!(words(&abs("    PAGESEL 0x810"), 2), [0x120A, 0x158A]);
+    // ljmp tambien vuelve a la pagina actual, y `$` es la direccion del salto
+    assert_eq!(words(&abs("    ljmp 0x810"), 5), [0x120A, 0x158A, 0x2810, 0x120A, 0x118A]);
+    assert_eq!(words(&abs("    ljmp $"), 3)[2], 0x2802);
+    assert_eq!(words(&abs("    fcall $"), 3)[2], 0x2002);
+}
+
+#[test]
+fn clrw_two_labels_special_registers_and_reloc() {
+    assert_eq!(w(&ok(&abs("    clrw")), 0), 0x0103);
+    assert_eq!(w(&ok(&abs("uno: dos: nop\n    goto dos")), 1), 0x2800);
+    assert_eq!(w(&ok(&format!("#include <xc.inc>\n{}", abs("    DW EECON2\n    DW INDF"))), 0), 0x018D);
+    let e = assemble_with("PSECT a,class=CODE,delta=2,reloc=16\n    nop\n", &env_with(&["-pa=11h"])).unwrap_err();
+    assert!(e[0].message.contains("reloc=16"), "{}", e[0].message);
+    // disasm: solo 0x0103 vuelve como CLRW
+    assert_eq!((pyxpic_pic14::isa::pic_as_word(0x0103), pyxpic_pic14::isa::pic_as_word(0x0100)), ("CLRW".to_string(), "DW 0x0100".to_string()));
+}
+
+#[test]
+fn an_unplaced_reset_vec_warns_that_pic_as_would_move_it() {
+    let source = "PSECT reset_vec,class=CODE,delta=2\n    goto $\n";
+    assert_eq!(ok(source).warnings[0].code, "ASMW002");
+    assert!(ok_with(source, &env_with(&["-preset_vec=0h"])).warnings.is_empty());
+    let source = "PSECT resetVec,class=CODE,delta=2\n    goto $\n";
+    assert_eq!(ok(source).warnings[0].code, "ASMW002");
+    assert!(ok_with(source, &env_with(&["-presetVec=0h"])).warnings.is_empty());
+}
+
+#[test]
+fn an_equ_may_be_repeated_only_with_the_same_value() {
+    assert_eq!(
+        w(
+            &ok(&abs("A EQU 5
+A EQU 5
+    movlw A")),
+            0
+        ),
+        0x3005
+    );
+    ok(&format!(
+        "#include <xc.inc>
+EECON2 EQU 0x18D
+{}",
+        abs("    nop")
+    ));
+    assert_eq!(
+        code(
+            "A EQU 5
+A EQU 6
+"
+        ),
+        "ASM005"
+    );
+}
+
+#[test]
+fn config_may_repeat_a_value_but_not_change_it() {
+    for same in ["CONFIG WDTE = OFF\nCONFIG WDTE = OFF\n", "CONFIG CONFIG1 = 0x20D4\nCONFIG WDTE = OFF\n", "CONFIG WDTE = OFF\nCONFIG CONFIG1 = 0x20D4\n", "CONFIG IDLOC0 = 1\nCONFIG IDLOC0 = 1\n"] {
+        ok(same);
+    }
+    for conflict in ["CONFIG CONFIG1 = 0x20D4\nCONFIG WDTE = ON\n", "CONFIG WDTE = ON\nCONFIG CONFIG1 = 0x20D4\n", "CONFIG CONFIG1 = 0x20D4\nCONFIG CONFIG1 = 0x20DC\n"] {
+        assert_eq!(code(conflict), "ASM013", "{conflict}");
+    }
 }

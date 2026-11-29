@@ -64,8 +64,8 @@ main:                                   ; las etiquetas SIEMPRE llevan ':'
 - Formato `etiqueta: mnemónico operandos ; comentario`; mnemónicos y directivas **sin distinguir mayúsculas**, símbolos **sí**. Sin restricciones de columna.
 - Comentarios `;`, `//` y `/* */`.
 - **Números**: decimal por defecto; `0x1F` o `1Fh` (hexadecimal, con dígito inicial: `0FFh`); `101B` (binario, la `B` en mayúscula); `17o`/`17q` (octal); `10d`; `'A'`.
-  `0b101` no existe en PIC-AS y el error indica la forma correcta.
-- **Expresiones**: se evalúan **de izquierda a derecha, sin precedencia** (`5 + 1 * 2` vale 12; los paréntesis cambian el orden). Operadores
+  `0b101` (binario) y `$1F` (hexadecimal) también valen. `10d` se acepta aquí, pero PIC-AS lo rechaza.
+- **Expresiones**: la precedencia de PIC-AS, medida contra XC8: se evalúan **de izquierda a derecha**, salvo que el operando derecho de `+` y `-` resuelve antes sus `*`, `/` y `mod` (`5 + 1 * 2` vale 7; `2 + 3 << 1` vale 10). Operadores
   `+ - * / mod & | ^ << >> = <> < > <= >=` y en palabra (`and shl shr eq ne gt ge lt le not`), más `low high highword`. `$` es la dirección actual.
 - **Destino** de las instrucciones de byte: `,w` o `,f`, o `,0` o `,1`; si se omite es `f`.
 - **Operandos que no caben**: `f` son 7 bits y `CALL`/`GOTO` 11. Un registro de otro banco da `ASM004` salvo que se enmascare con `BANKMASK(símbolo)` tras
@@ -77,8 +77,8 @@ main:                                   ; las etiquetas SIEMPRE llevan ':'
 |---|---|
 | `PROCESSOR`, `PSECT`, `ORG`, `ALIGN`, `DB`, `DW`, `DS`, `EQU`, `SET`, `GLOBAL`/`PUBLIC`, `END` | ✅ |
 | `CONFIG ajuste = valor[, ...]` y `CONFIG CONFIGn = valor` | ✅ (nombres del Device Pack, ver abajo) |
-| `BANKSEL`, `BANKISEL`, `PAGESEL`, `fcall`, `ljmp` | ✅ (expanden a `BCF`/`BSF` de `STATUS` y `PCLATH`; `fcall` son 5 palabras y `ljmp` 3, como en la guía) |
-| `IF`, `ELSIF`, `ELSE`, `ENDIF`; `#include <xc.inc>`, `#define NOMBRE valor`, `#undef`, `#ifdef`, `#ifndef`, `#if defined(X)`, `#else`, `#endif` | ✅ |
+| `BANKSEL`, `BANKISEL`, `PAGESEL`, `fcall`, `ljmp` | ✅ (`BCF`/`BSF` de `STATUS` y `PCLATH` en el orden de PIC-AS; `fcall` y `ljmp` son 5 palabras y vuelven a seleccionar la página actual; en ellos `$` es la dirección del `CALL`/`GOTO`) |
+| `IF`, `ELSIF`, `ELSE`, `ENDIF`; `#include <xc.inc>`, `#define NOMBRE valor`, `#undef`, `#ifdef`, `#ifndef`, `#if defined(X)`, `#else`, `#endif` | ✅ (**`ELSIF` no lo admite PIC-AS 4.00**) |
 | `LIST`, `TITLE`, `NOLIST`, `FNCALL`, `ASMOPT`..., directivas de listado y de grafo de llamadas | ✅ se aceptan sin efecto |
 | `MACRO`/`ENDM`, `LOCAL`, `REPT`, `IRP`, `IRPC`, `RADIX` | ✅ ver «Macros» |
 | `DABS`, `DLABS`, `DDW`, `DQW`, `EXTRN`, `EXITM`, el flag `bit` de `PSECT` | ⏳ error `ASM008` explícito (#60) |
@@ -150,7 +150,7 @@ se usa `STATUS_Z_POSN`.
 
 ### `CONFIG`
 
-`CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF` o entre comillas `CONFIG "WDTE = OFF"`. Se repite un ajuste: error. Reglas, comparadas con PIC-AS
+`CONFIG FOSC = INTRC_NOCLKOUT, WDTE = OFF` o entre comillas `CONFIG "WDTE = OFF"`. Reglas, comparadas con PIC-AS
 (XC8 4.00, DFP PIC16Fxxx 1.9.176) en los tres dispositivos (`crates/pyxpic-pic14/tests/asm_config_picas.rs`):
 
 | Caso | Resultado |
@@ -158,6 +158,7 @@ se usa `STATUS_Z_POSN`.
 | Un **nombre** (`ON`, `XT`, `INTOSCIO`) | El valor lógico del campo, repartido en sus bits aunque no sean contiguos |
 | Un **número** | Son los bits crudos desde el primer bit del campo: en el `FOSC` del PIC16F628A (bits 4 y 1:0), `FOSC = 0x10` enciende el bit 4. Lo que sobra se descarta con `ASMW001` |
 | Una palabra entera (`CONFIG CONFIG1 = 0x20D4`) | Solo cambian los bits implementados (los de sus campos); los demás conservan el valor por defecto, con `ASMW001` si el número pedía otra cosa |
+| Repetir | El mismo valor vale; dar **otro** valor a un bit ya fijado (también entre una palabra entera y un campo) es un error |
 | Palabras no mencionadas | Si se declara alguna, salen con su valor por defecto (`0x3FFF`); `IDLOC` por sí solo no las emite |
 
 Los nombres están en `devices/<pic>/config.json`: `names` y, cuando PIC-AS usa otro, `aliases` (en el PIC16F628A: `ECIO`, `INTOSCIO`, `INTOSCCLK`,
@@ -168,6 +169,40 @@ Los nombres están en `devices/<pic>/config.json`: `names` y, cuando PIC-AS usa 
 los nombres de la lista anterior.
 
 > Los nombres de valor de los tres dispositivos se contrastaron con PIC-AS (arriba). Los de un solo bit `ON`/`OFF` siguen el significado ("`CP = ON` = protección de código activa").
+
+## Diferencias con PIC-AS
+
+Medido contra PIC-AS (XC8 4.00, DFP PIC16Fxxx 1.9.176). La imagen coincide en instrucciones, números, expresiones, directivas, macros,
+`BANKSEL`/`PAGESEL`/`fcall`, tablas y psects colocados con `-p` o `abs`; la comparación se repite con
+`cargo test -p pyxpic-pic14 --test asm_picas` (necesita XC8). Lo que sigue es distinto.
+
+**Colocación de psects sin `-p` (la más importante).** PIC-AS los pone **al final de la memoria**, incluidos `reset_vec` y `resetVec`; `pyxpic
+asm` pone el arranque en 0 y el resto en el primer hueco. El mismo fuente puede dar un `.hex` que arranca aquí y no en XC8: indica `-p`
+para los vectores (`pyxpic asm` avisa con `ASMW002`).
+
+**`pyxpic asm` es más estricto (a propósito).** PIC-AS trunca en silencio y aquí es un error:
+
+| Fuente | PIC-AS |
+|---|---|
+| `movlw 256`, `movlw -129` | se queda con los 8 bits bajos |
+| `goto 0x800`, `call -1` | se queda con 11 bits y salta a otra parte |
+| `movwf 0x80` (registro de otro banco sin `BANKMASK`) | escribe en `0x00` |
+| `DW 0x4000`, `DB 256` | lo guarda tal cual |
+| argumentos de más en una macro | los ignora |
+
+Con `-Wl,--fixupoverflow=ignore` los operandos se truncan también aquí.
+
+**`pyxpic asm` es más permisivo.** PIC-AS 4.00 rechaza: `ELSIF`, `10d`, código después de `END`, errores de sintaxis dentro de una rama `IF`
+falsa, y da `phase error` con `ALIGN` en los casos probados. Tampoco admite solapar con una palabra entera un ajuste de `CONFIG` dado como número, aunque los bits coincidan.
+
+**`xc.inc` incompleto.** Faltan nombres que el DFP sí define: campos de varios bits (`ADCON0_CHS_MASK`), `CARRY`, `GO_nDONE`, `EEDATA` y otros.
+Ninguno de los comparados tiene un valor distinto.
+
+**`fcall`/`ljmp` en un psect `abs`.** PIC-AS vuelve a seleccionar siempre la página 0; `pyxpic asm`, la página donde está la instrucción, que es
+lo que PIC-AS hace en un psect reubicable.
+
+**`disasm --pic-as`.** Ensamblada con PIC-AS, su salida reproduce las 16 384 palabras de programa, huecos, `IDLOC` y EEPROM. Se pierde en dos
+casos: si el `.hex` solo traía una palabra de configuración del 16F887 se emiten las dos, y los bits no implementados que estuvieran a 0 salen en 1.
 
 ## Las 35 instrucciones
 
@@ -185,7 +220,7 @@ los nombres de la lista anterior.
 ## Errores
 
 Formato `archivo:línea:col: error[ASMnnn]: mensaje`; se informan **todos**, en orden. Los de MPASM llevan la forma de PIC-AS equivalente
-(`__CONFIG` → `CONFIG`, `CBLOCK` → `PSECT` + `DS`, `loop` sin `:` → `loop:`, `0b101` → `101B`).
+(`__CONFIG` → `CONFIG`, `CBLOCK` → `PSECT` + `DS`, `loop` sin `:` → `loop:`).
 
 | Código | Regla |
 |---|---|
