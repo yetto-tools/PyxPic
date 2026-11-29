@@ -46,6 +46,7 @@ Varios ejemplos existen en los tres lenguajes y hacen lo mismo (cada uno nombra 
 | Busqueda de direcciones I2C (informa por la UART) | `python/i2c/lcd_buscar.py` | — | — |
 | Escaner I2C con `pyxpic.periph.i2c` (informa por la UART) | `python/i2c/escaner.py` | — | — |
 | Lectura I2C: entradas de un PCF8574 en PORTD | `python/i2c/leer_pcf8574.py` | — | — |
+| Juego del dinosaurio en la LCD I2C, con botones y récord en la EEPROM | `python/i2c/dino.py` | — | — |
 | SPI en lazo con `pyxpic.periph.spi` | `python/spi/lazo.py` | — | — |
 | Saludo con un contador por la UART | `python/uart/saludo_texto.py` | `basic/uart/saludo.bas` | — |
 | Media móvil del ADC | `python/adc/media_movil.py` | `basic/adc/media_movil.bas` | — |
