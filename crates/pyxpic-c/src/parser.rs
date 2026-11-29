@@ -296,6 +296,28 @@ impl Parser<'_> {
     }
 
     /// Lo que no se admite en un declarador.
+    /// El `*` de un puntero: solo a bytes `const` (viven en la memoria de programa).
+    fn pointer(&mut self, ty: CType, is_const: bool) -> Result<CType> {
+        while matches!(self.text(), "const" | "volatile") {
+            self.i += 1;
+        }
+        if self.text() != "*" {
+            return Ok(ty);
+        }
+        let signed = match ty {
+            CType::Int { bits: 8, signed } if is_const => signed,
+            _ => return self.unsupported("punteros que no sean 'const char *' o 'const uint8_t *'"),
+        };
+        self.i += 1;
+        while matches!(self.text(), "const" | "volatile") {
+            self.i += 1;
+        }
+        if self.text() == "*" {
+            return self.unsupported("punteros a punteros");
+        }
+        Ok(CType::Text { signed })
+    }
+
     fn declarator_name(&mut self) -> Result<String> {
         while matches!(self.text(), "const" | "volatile") {
             self.i += 1;
@@ -367,11 +389,22 @@ impl Parser<'_> {
                     self.skip_group();
                 }
             }
+            let declared = self.pointer(ty, s.is_const)?;
             let name = self.declarator_name()?;
             if self.text() == "(" {
+                if declared != ty {
+                    return self.unsupported("funciones que devuelven un puntero");
+                }
                 return self.function(name, ty, s, line);
             }
-            let decl = self.variable(name, ty, s, line)?;
+            let mut decl = self.variable(name, declared, s, line)?;
+            // en `const char *p` lo constante es el texto, no la variable `p`
+            if matches!(declared, CType::Text { .. }) {
+                if decl.array.is_some() {
+                    return self.unsupported("arreglos de punteros");
+                }
+                decl.is_const = false;
+            }
             if s.is_typedef {
                 if decl.array.is_some() {
                     return self.unsupported("typedef de arreglos");
@@ -431,10 +464,8 @@ impl Parser<'_> {
             if self.text() == "..." {
                 return self.unsupported("funciones con argumentos variables");
             }
-            let (_, ty) = self.specifiers()?;
-            if self.text() == "*" {
-                return self.unsupported("punteros");
-            }
+            let (s, ty) = self.specifiers()?;
+            let ty = self.pointer(ty, s.is_const)?;
             let pname = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
             if self.text() == "[" {
                 return self.unsupported("arreglos como parametro (son punteros)");
@@ -578,11 +609,18 @@ impl Parser<'_> {
             return Ok(out);
         }
         loop {
+            let declared = self.pointer(ty, s.is_const)?;
             let name = self.declarator_name()?;
             if self.text() == "(" {
                 return self.unsupported("prototipos dentro de una funcion");
             }
-            let decl = self.variable(name, ty, s, line)?;
+            let mut decl = self.variable(name, declared, s, line)?;
+            if matches!(declared, CType::Text { .. }) {
+                if decl.array.is_some() {
+                    return self.unsupported("arreglos de punteros");
+                }
+                decl.is_const = false;
+            }
             if s.is_typedef {
                 return self.unsupported("typedef dentro de una funcion");
             }
@@ -716,7 +754,12 @@ impl Parser<'_> {
                 make(ExprKind::Unary(op, e))
             }
             "&" => self.unsupported("tomar la direccion de una variable (&x): son punteros"),
-            "*" => self.unsupported("punteros (*p)"),
+            "*" => {
+                self.i += 1;
+                let pointer = Box::new(self.unary()?);
+                let zero = Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line });
+                make(ExprKind::Index(pointer, zero))
+            }
             "sizeof" => {
                 self.i += 1;
                 match self.type_in_parentheses()? {

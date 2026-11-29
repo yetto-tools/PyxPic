@@ -19,6 +19,7 @@ examples/
     asm-en-linea/              @asm_function
     hardware/                  programas de prueba en hardware real (K150, docs/programador-k150.md)
     proyecto/                  un proyecto con pyxpic.toml y dos perfiles
+  c/                         C (un subconjunto: docs/plan-c.md); dino.c es el juego en C
   basic/                     PyxPic BASIC (.bas, estilo PICAXE; docs/basic-picaxe.md)
     gpio/
     adc/

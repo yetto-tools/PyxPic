@@ -22,6 +22,7 @@ fn ir_type(t: CType) -> Type {
         CType::Void => Type::Void,
         CType::Bool => Type::Bool,
         CType::Int { bits, signed } => Type::Int { bits, signed },
+        CType::Text { .. } => Type::Int { bits: 8, signed: false },
     }
 }
 
@@ -36,6 +37,13 @@ fn promote(t: CType) -> CType {
 
 /// Conversiones aritmeticas usuales (C99 6.3.1.8) entre dos tipos ya promovidos.
 fn common(a: CType, b: CType) -> CType {
+    // `c ? "si" : "no"` es un puntero: no se promueve como un entero
+    if let CType::Text { .. } = a {
+        return a;
+    }
+    if let CType::Text { .. } = b {
+        return b;
+    }
     let (a, b) = (promote(a), promote(b));
     if a == b {
         return a;
@@ -130,6 +138,8 @@ struct Lower<'a> {
     pending_intrinsics: Vec<Function>,
     body: Body,
     line: u32,
+    /// La tabla de textos a la que apuntan los `const char *`: su indice en `module.roms`.
+    texts: Option<usize>,
 }
 
 impl Body {
@@ -160,6 +170,7 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols) -> Result<Module>
         pending_intrinsics: Vec::new(),
         body: Body::empty(),
         line: 0,
+        texts: None,
     };
     l.module.adc_acq_ns = 11_500;
     for (name, e) in &unit.enumerators {
@@ -387,6 +398,87 @@ impl Lower<'_> {
         }
     }
 
+    // ---- textos en la memoria de programa -----------------------------------------------------------
+
+    fn text_table(&mut self) -> usize {
+        match self.texts {
+            Some(t) => t,
+            None => {
+                self.module.roms.push(("__textos".to_string(), Vec::new()));
+                let t = self.module.roms.len() - 1;
+                self.texts = Some(t);
+                t
+            }
+        }
+    }
+
+    /// La posicion de `bytes` en la tabla de textos (un texto repetido se guarda una vez).
+    fn intern(&mut self, bytes: &[u8]) -> Result<i128> {
+        let table = self.text_table();
+        let pool = &mut self.module.roms[table].1;
+        if let Some(at) = pool.windows(bytes.len().max(1)).position(|w| w == bytes) {
+            return Ok(at as i128);
+        }
+        let at = pool.len();
+        if at + bytes.len() > 256 {
+            return self.unsupported("mas de 256 bytes de textos y tablas usados por puntero");
+        }
+        pool.extend_from_slice(bytes);
+        Ok(at as i128)
+    }
+
+    /// El valor de un puntero: una cadena, una tabla `const` por su nombre, otro puntero o puntero +- entero.
+    fn pointer_value(&mut self, e: &Expr, target: CType) -> Result<Value> {
+        self.line = e.line;
+        match &e.kind {
+            ExprKind::Str(s) => {
+                let mut bytes = s.clone();
+                bytes.push(0);
+                Ok(Value::Const(self.intern(&bytes)?, target))
+            }
+            // `tabla + n`: el nombre de la tabla vale como puntero a su primer elemento
+            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b) => {
+                let (base, offset) = if self.is_pointer(a) {
+                    (a, b)
+                } else if *op == BinaryOp::Add && self.is_pointer(b) {
+                    (b, a)
+                } else {
+                    return self.error("PYC2024", "aqui va un puntero a texto: una cadena, una tabla const u otro 'const char *'");
+                };
+                let base = self.pointer_value(base, target)?;
+                let offset = self.expression(offset)?;
+                self.arithmetic(*op, base, offset)
+            }
+            ExprKind::Ident(name) => match self.lookup(name).cloned() {
+                Some(Symbol::Rom { index, .. }) => {
+                    let bytes = self.module.roms[index].1.clone();
+                    Ok(Value::Const(self.intern(&bytes)?, target))
+                }
+                Some(Symbol::Array { .. }) => self.unsupported("punteros a arreglos de RAM"),
+                _ => self.pointer_result(e, target),
+            },
+            _ => self.pointer_result(e, target),
+        }
+    }
+
+    /// La expresion vale como puntero: una cadena, el nombre de una tabla `const`, un puntero o puntero +- entero.
+    fn is_pointer(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Str(_) => true,
+            ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Rom { .. })) => true,
+            ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, a, b) => self.is_pointer(a) || self.is_pointer(b),
+            _ => matches!(self.static_type(e), CType::Text { .. }),
+        }
+    }
+
+    fn pointer_result(&mut self, e: &Expr, target: CType) -> Result<Value> {
+        match self.expression(e)? {
+            Value::Op(o, CType::Text { .. }) => Ok(Value::Op(o, target)),
+            Value::Const(v, CType::Text { .. }) => Ok(Value::Const(v, target)),
+            _ => self.error("PYC2024", "aqui va un puntero a texto: una cadena, una tabla const u otro 'const char *'"),
+        }
+    }
+
     // ---- declaraciones ------------------------------------------------------------------------------
 
     fn new_global(&mut self, name: String, ty: CType, init: i128) -> Place {
@@ -401,6 +493,17 @@ impl Lower<'_> {
         }
         if let Some(size) = &v.array {
             return self.array(v, name, size.as_deref());
+        }
+        if matches!(v.ty, CType::Text { .. }) {
+            let init = match &v.init {
+                None => 0,
+                Some(Initializer::Expr(e)) => match self.pointer_value(e, v.ty)? {
+                    Value::Const(at, _) => at,
+                    _ => return self.error("PYC2007", format!("el valor inicial de '{}' tiene que ser constante", v.name)),
+                },
+                Some(Initializer::List(_)) => return self.error("PYC2002", format!("'{}' no es un arreglo", v.name)),
+            };
+            return Ok(Symbol::Var(self.new_global(name, v.ty, init), v.ty));
         }
         let init = match &v.init {
             None => 0,
@@ -564,6 +667,8 @@ impl Lower<'_> {
     fn convert(&mut self, v: Value, to: CType) -> Result<Value> {
         Ok(match v {
             _ if to == CType::Void => Value::Void,
+            Value::Const(_, CType::Text { .. }) | Value::Op(_, CType::Text { .. }) if !matches!(to, CType::Text { .. }) => return self.error("PYC2024", "un puntero no se convierte a numero"),
+            Value::Op(o, CType::Text { .. }) => Value::Op(o, to),
             Value::Const(..) | Value::Float(_) => Value::Const(self.constant_as(v, to), to),
             Value::Void => return self.error("PYC2010", "se usa el valor de una funcion void"),
             Value::Op(_, from) if from == to => v,
@@ -839,6 +944,9 @@ impl Lower<'_> {
     /// El valor de `e` convertido a `target`, calculando en el ancho de `target` cuando el resultado es el mismo.
     fn expression_as(&mut self, e: &Expr, target: CType) -> Result<Value> {
         self.line = e.line;
+        if matches!(target, CType::Text { .. }) {
+            return self.pointer_value(e, target);
+        }
         if let Some(v) = self.evaluate(e)? {
             return self.convert(v, target);
         }
@@ -918,6 +1026,15 @@ impl Lower<'_> {
         let one = Expr { kind: ExprKind::Int { value: 1, ty: INT }, line: self.line };
         let value = value.unwrap_or(&one);
         // se calcula en el ancho del destino cuando el resultado truncado es el mismo
+        if matches!(ty, CType::Text { .. }) {
+            if !matches!(op, Add | Sub) {
+                return self.error("PYC2024", "con un puntero solo vale sumar o restar un entero");
+            }
+            let old = self.load(lv)?;
+            let rhs = self.expression(value)?;
+            let result = self.arithmetic(op, old, rhs)?;
+            return self.store(lv, result);
+        }
         let narrow = matches!(op, Add | Sub | Mul | And | Or | Xor) && ty != CType::Bool && !has_float(value);
         if has_float(value) {
             return self.unsupported("calculos de punto flotante en ejecucion");
@@ -939,6 +1056,20 @@ impl Lower<'_> {
     fn arithmetic(&mut self, op: BinaryOp, a: Value, b: Value) -> Result<Value> {
         use BinaryOp::*;
         let (ta, tb) = (self.type_of_value(a)?, self.type_of_value(b)?);
+        if matches!(ta, CType::Text { .. }) || matches!(tb, CType::Text { .. }) {
+            let (pointer, offset, t) = match (ta, tb, op) {
+                (t @ CType::Text { .. }, CType::Int { .. } | CType::Bool, Add | Sub) => (a, b, t),
+                (CType::Int { .. } | CType::Bool, t @ CType::Text { .. }, Add) => (b, a, t),
+                _ => return self.error("PYC2024", "con un puntero solo vale sumar o restar un entero"),
+            };
+            let offset = self.operand(offset, UCHAR)?;
+            let pointer = match pointer {
+                Value::Const(v, _) => Operand::Const { value: v, ty: ir_type(UCHAR) },
+                Value::Op(o, _) => o,
+                _ => return self.error("PYC2024", "puntero no valido"),
+            };
+            return Ok(Value::Op(self.binary_into(ir_binary(op), pointer, offset, UCHAR), t));
+        }
         if matches!(op, Shl | Shr) {
             let t = promote(ta);
             let lhs = self.operand(a, t)?;
@@ -1029,6 +1160,7 @@ impl Lower<'_> {
     fn static_type(&self, e: &Expr) -> CType {
         match &e.kind {
             ExprKind::Int { ty, .. } => *ty,
+            ExprKind::Str(_) => CType::Text { signed: false },
             ExprKind::Cast(t, _) => *t,
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => *t,
@@ -1039,14 +1171,25 @@ impl Lower<'_> {
                 },
             },
             ExprKind::Index(base, _) => match &base.kind {
-                ExprKind::Ident(name) => match self.lookup(name) {
+                ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. } | Symbol::Rom { .. })) => match self.lookup(name) {
                     Some(Symbol::Array { elem, .. }) | Some(Symbol::Rom { elem, .. }) => *elem,
                     _ => INT,
                 },
-                _ => INT,
+                _ => match self.static_type(base) {
+                    CType::Text { signed } => CType::Int { bits: 8, signed },
+                    _ => INT,
+                },
             },
             ExprKind::Call(name, _) => self.functions.get(name).map_or(INT, |s| s.ret),
             ExprKind::Member(..) => UCHAR,
+            ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, a, b) if matches!(self.static_type(a), CType::Text { .. }) || matches!(self.static_type(b), CType::Text { .. }) => {
+                let a = self.static_type(a);
+                if matches!(a, CType::Text { .. }) {
+                    a
+                } else {
+                    self.static_type(b)
+                }
+            }
             ExprKind::Binary(op, a, b) => match op {
                 BinaryOp::Shl | BinaryOp::Shr => promote(self.static_type(a)),
                 BinaryOp::LogicalAnd | BinaryOp::LogicalOr => INT,
@@ -1071,6 +1214,27 @@ impl Lower<'_> {
         Ok(match &e.kind {
             ExprKind::Str(_) => return self.unsupported("cadenas fuera del inicializador de un arreglo (son punteros)"),
             ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. } | Symbol::Rom { .. })) => return self.unsupported("usar un arreglo sin indice (es un puntero)"),
+            ExprKind::Index(base, index) if matches!(self.static_type(base), CType::Text { .. }) => {
+                let CType::Text { signed } = self.static_type(base) else { return self.error("PYC2024", "puntero no valido") };
+                let pointer = self.pointer_value(base, CType::Text { signed })?;
+                let pointer = match pointer {
+                    Value::Const(v, _) => Operand::Const { value: v, ty: ir_type(UCHAR) },
+                    Value::Op(o, _) => o,
+                    _ => return self.error("PYC2024", "puntero no valido"),
+                };
+                let at = match self.evaluate(index)? {
+                    Some(Value::Const(0, _)) => pointer,
+                    _ => {
+                        let i = self.expression_as(index, UCHAR)?;
+                        let i = self.operand(i, UCHAR)?;
+                        self.binary_into(BinOp::Add, pointer, i, UCHAR)
+                    }
+                };
+                let rom = self.text_table();
+                let dst = self.temp(UCHAR);
+                self.emit(Inst::RomGet { dst, rom, index: at });
+                self.convert(Value::Op(Operand::Place(dst), UCHAR), CType::Int { bits: 8, signed })?
+            }
             ExprKind::Index(base, index) => {
                 let rom = match &base.kind {
                     ExprKind::Ident(name) => match self.lookup(name) {
@@ -1174,6 +1338,10 @@ impl Lower<'_> {
                     if ty == CType::Bool {
                         return self.unsupported("++ y -- sobre un bool");
                     }
+                    let one = match ty {
+                        CType::Text { .. } => Operand::Const { value: 1, ty: ir_type(UCHAR) },
+                        _ => one,
+                    };
                     let new = self.binary_into(ir_binary(op), Operand::Place(copy), one, ty);
                     self.store(&lv, Value::Op(new, ty))?;
                     Value::Op(Operand::Place(copy), ty)
@@ -1345,8 +1513,36 @@ impl Lower<'_> {
     }
 
     fn local_variable(&mut self, v: &VarDecl) -> Result<()> {
-        if v.array.is_some() {
-            return self.unsupported("arreglos locales (declaralo global o static)");
+        if let Some(size) = &v.array {
+            // sin recursion, un arreglo local puede vivir en una posicion fija; sus valores se ponen en cada entrada
+            let plain = VarDecl { init: None, ..v.clone() };
+            let sized = match (size, &v.init) {
+                (None, Some(Initializer::List(l))) => Some(Box::new(Expr { kind: ExprKind::Int { value: l.len() as i128, ty: INT }, line: v.line })),
+                (None, Some(Initializer::Expr(Expr { kind: ExprKind::Str(s), .. }))) => Some(Box::new(Expr { kind: ExprKind::Int { value: s.len() as i128 + 1, ty: INT }, line: v.line })),
+                (size, _) => size.clone(),
+            };
+            let name = format!("{}.{}.{}", self.body.name, v.name, self.module.arrays.len());
+            let symbol = self.array(&plain, name, sized.as_deref())?;
+            let Symbol::Array { index: array, len, .. } = symbol else { return self.error("PYC2002", "arreglo local no valido") };
+            self.declare(&v.name, symbol)?;
+            let values: Vec<Expr> = match &v.init {
+                None => return Ok(()),
+                Some(Initializer::List(l)) => l.clone(),
+                Some(Initializer::Expr(Expr { kind: ExprKind::Str(s), line })) => s.iter().map(|&b| Expr { kind: ExprKind::Int { value: i128::from(b), ty: INT }, line: *line }).collect(),
+                Some(Initializer::Expr(_)) => return self.error("PYC2002", format!("'{}' necesita una lista {{...}} o una cadena", v.name)),
+            };
+            if values.len() > len {
+                return self.error("PYC2008", format!("'{}' tiene mas valores que elementos", v.name));
+            }
+            for k in 0..len {
+                let value = match values.get(k) {
+                    Some(e) => self.expression_as(e, UCHAR)?,
+                    None => Value::Const(0, UCHAR),
+                };
+                let value = self.operand(value, UCHAR)?;
+                self.emit(Inst::ArrSet { arr: array, index: Operand::Const { value: k as i128, ty: ir_type(UCHAR) }, value });
+            }
+            return Ok(());
         }
         if v.ty == CType::Void {
             return self.error("PYC2002", format!("'{}' no puede ser void", v.name));

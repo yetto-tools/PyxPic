@@ -207,6 +207,38 @@ static void espera(void) { __delay_us(50); __delay_ms(2); }
     ),
 ];
 
+/// Punteros a texto en la memoria de programa y arreglos locales.
+const POINTERS: (&str, &str, &[u8]) = (
+    "punteros a texto y arreglos locales",
+    r#"
+const char saludo[] = "HOLA";
+const uint8_t primos[] = {2, 3, 5, 7};
+const char *actual = "AB";
+volatile uint8_t k = 2;
+static uint8_t largo(const char *s) { uint8_t n = 0; while (*s++) n++; return n; }
+static uint8_t suma(const uint8_t *p, uint8_t n) { uint8_t t = 0; for (uint8_t i = 0; i < n; i++) t += p[i]; return t; }
+static void escribe(const char *s) { while (*s) { OUT(*s); ++s; } }
+static void locales(void) {
+    uint8_t v[5] = {9, 8, 7};
+    char t[] = "xy";
+    v[k] += 1;
+    for (uint8_t i = 0; i < 5; i++) OUT(v[i]);
+    OUT(t[0]); OUT(t[1]); OUT(t[2]); OUT(sizeof(t));
+}
+void main(void) {
+    INIT();
+    OUT(largo(saludo)); OUT(largo("")); OUT(largo("PyxPic"));
+    OUT(suma(primos, 4));
+    escribe(saludo + 2);
+    escribe(actual); actual = k ? "CD" : "EF"; escribe(actual); OUT(actual[1]); OUT(*(actual + 1));
+    const char *p = saludo; p += k; OUT(*p); p--; OUT(*p++); OUT(*p);
+    locales(); locales();
+    FIN();
+}
+"#,
+    &[4, 0, 6, 17, b'L', b'A', b'A', b'B', b'C', b'D', b'D', b'D', b'L', b'O', b'L', 9, 8, 8, 0, 0, b'x', b'y', 0, 3, 9, 8, 8, 0, 0, b'x', b'y', 0, 3],
+);
+
 /// Corre hasta `FIN()` y devuelve los bytes emitidos.
 fn run(image: &Image, name: &str) -> Vec<u8> {
     let mut s = Sim::new(image);
@@ -248,7 +280,7 @@ fn source_of(body: &str) -> String {
 #[test]
 fn programs_give_the_expected_bytes() {
     let mut wrong = Vec::new();
-    for (name, body, want) in PROGRAMS {
+    for (name, body, want) in PROGRAMS.iter().chain(std::iter::once(&POINTERS)) {
         let got = run(&ours(name, &source_of(body)), name);
         if &got != want {
             wrong.push(format!(
@@ -277,7 +309,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain(std::iter::once(&POINTERS)).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -362,7 +394,11 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         ("struct a { int x; }; void main(void) {}", "PYC2001"),
         ("float f; void main(void) {}", "PYC2001"),
         ("void main(void) { goto fin; fin: ; }", "PYC2001"),
-        ("void main(void) { uint8_t a[3]; }", "PYC2001"),
+        ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
+        ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),
+        ("void main(void) { const char *p = \"a\"; p = p * 2; }", "PYC2024"),
+        ("const char **p; void main(void) {}", "PYC2001"),
+        ("uint16_t *f(void); void main(void) {}", "PYC2001"),
         ("uint16_t t[4]; void main(void) {}", "PYC2001"),
         ("uint8_t x; void main(void) { uint8_t v = *&x; }", "PYC2001"),
         ("void main(void) { asm(\"nop\"); }", "PYC2001"),

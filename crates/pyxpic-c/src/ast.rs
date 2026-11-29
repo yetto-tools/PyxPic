@@ -5,7 +5,14 @@
 pub enum CType {
     Void,
     Bool,
-    Int { bits: u8, signed: bool },
+    Int {
+        bits: u8,
+        signed: bool,
+    },
+    /// `const char *` / `const uint8_t *`: un puntero a un texto o tabla en la memoria de programa (una posicion en la tabla de textos).
+    Text {
+        signed: bool,
+    },
 }
 
 pub const UCHAR: CType = CType::Int { bits: 8, signed: false };
@@ -21,6 +28,7 @@ impl CType {
             CType::Void => 0,
             CType::Bool => 1,
             CType::Int { bits, .. } => bits,
+            CType::Text { .. } => 8,
         }
     }
     pub fn signed(self) -> bool {
@@ -32,6 +40,7 @@ impl CType {
             CType::Void => 0,
             CType::Bool => 1,
             CType::Int { bits, .. } => u32::from(bits) / 8,
+            CType::Text { .. } => 2,
         }
     }
     /// El valor llevado al rango del tipo (aritmetica modular).
@@ -39,6 +48,7 @@ impl CType {
         match self {
             CType::Void => v,
             CType::Bool => i128::from(v != 0),
+            CType::Text { .. } => v.rem_euclid(256),
             CType::Int { bits, signed } => {
                 let m = 1i128 << bits;
                 let r = v.rem_euclid(m);

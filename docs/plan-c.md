@@ -51,15 +51,18 @@ pyxpic build programa.c -mcpu=16F887        # o un comentario // PIC: 16F887 en 
 pyxpic check programa.c
 ```
 
-**Admitido:** `char`, `short`, `int`, `long` (con y sin signo), `_Bool`, `<stdint.h>`, `enum`, `typedef`; variables globales, locales y `static`; arreglos globales de bytes y tablas y cadenas `const` en la memoria de programa; funciones con parámetros y retorno; todos los operadores salvo los de punteros, con las promociones y conversiones de C; `if`, `for`, `while`, `do`, `switch`, `break`, `continue`, `return`; registros y bits de `<xc.h>`; `#pragma config`, `__interrupt()`, `__delay_ms`/`__delay_us`/`_delay`, `NOP`, `CLRWDT`, `SLEEP`, `di`, `ei`.
+**Admitido:** `char`, `short`, `int`, `long` (con y sin signo), `_Bool`, `<stdint.h>`, `enum`, `typedef`; variables globales, locales y `static`; arreglos de bytes (globales y locales) y tablas y cadenas `const` en la memoria de programa; punteros `const char *` y `const uint8_t *` a esas cadenas y tablas (como parámetro o variable: `*p`, `p[i]`, `p++`, `p + n`); funciones con parámetros y retorno; todos los operadores salvo los de punteros, con las promociones y conversiones de C; `if`, `for`, `while`, `do`, `switch`, `break`, `continue`, `return`; registros y bits de `<xc.h>`; `#pragma config`, `__interrupt()`, `__delay_ms`/`__delay_us`/`_delay`, `NOP`, `CLRWDT`, `SLEEP`, `di`, `ei`.
 
 **Verificado contra XC8 4.00** (`crates/pyxpic-c/tests/compile.rs`): siete programas dan los mismos bytes compilados por los dos y ejecutados en el simulador, y las palabras de configuración coinciden. **No probado en hardware.**
 
 También se compararon 296 programas de expresiones aleatorias: 293 iguales. En los 3 restantes **XC8 4.00 no cumple C** (un `||` que devuelve `5` o `12` en lugar de 0 o 1, y una comparación `>=` mal evaluada); PyxPic da el resultado de C.
 
-**Todavía no** (error `PYC2001` con su línea): punteros (también los parámetros `const char *`), `struct`/`union` propias, arreglos locales o de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long`, `goto`, `asm`, varios archivos, la biblioteca de C y las funciones de EEPROM. Tampoco `pyxpic memory` con `.c`.
+**Todavía no** (error con su línea): punteros a RAM, a punteros, a funciones o devueltos por una función, `struct`/`union` propias, arreglos de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long`, `goto`, `asm`, varios archivos, la biblioteca de C y las funciones de EEPROM. Tampoco `pyxpic memory` con `.c`.
+
+**`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 4172 palabras y 343 de los 352 bytes de RAM; XC8, 1613 y 121.
 
 **Diferencias con XC8 que conviene saber**
+- Un puntero es una posición (un byte) en una sola tabla de textos de 256 bytes como mucho; las cadenas y tablas que se usan por puntero caben ahí.
 - El código es bastante más grande, sobre todo con `long`: una función no puede pasar de 2048 palabras.
 - Cada temporal ocupa su byte para siempre (etapa 3), así que la RAM se agota antes que con XC8.
 - Una función no puede llamarse desde `main` y desde la interrupción (XC8 la duplica).
