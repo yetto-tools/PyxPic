@@ -190,7 +190,7 @@ fn vars_cmd(args: &[String]) -> ExitCode {
         let report = serde_json::json!({ "version": 1, "language": "basic", "device": pyxpic_frontend::basic::declared_device(&source), "variables": items });
         println!("{}", serde_json::to_string_pretty(&report).expect("el informe es JSON valido"));
     } else {
-        println!("{:<12} {:<11} {:<8} {:>5}  {:<6} {}", "NOMBRE", "ORIGEN", "TIPO", "LINEA", "USADA", "DETALLE");
+        println!("{:<12} {:<11} {:<8} {:>5}  {:<6} DETALLE", "NOMBRE", "ORIGEN", "TIPO", "LINEA", "USADA");
         for v in &vars {
             let name = match v.len {
                 Some(n) => format!("{}({n})", v.name),

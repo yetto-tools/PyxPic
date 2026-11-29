@@ -286,7 +286,7 @@ pub fn resolve_with(profile: &OscillatorProfile, kind: ClockKind, hz: u32, mode:
                 format!("este dispositivo no tiene el divisor {d}; valen {}", valid.join(", "))
             });
         };
-        if sys % d as u64 != 0 {
+        if !sys.is_multiple_of(d as u64) {
             return Err(format!("{} no se divide en forma exacta entre {d}", fmt_hz(sys as u32)));
         }
         sys /= d as u64;
@@ -319,7 +319,7 @@ pub fn resolve_with(profile: &OscillatorProfile, kind: ClockKind, hz: u32, mode:
         let Some(on) = want else { continue };
         match prof {
             Some(p) => {
-                if on && !p.modes.iter().any(|m| *m == src.mode) {
+                if on && !p.modes.contains(&src.mode) {
                     return Err(format!("{what} no aplica al modo {} de este dispositivo (aplica a {})", src.mode, p.modes.join(", ")));
                 }
                 src.extra_config.push((p.setting.clone(), if on { "ON" } else { "OFF" }.to_string()));

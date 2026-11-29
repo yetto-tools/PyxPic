@@ -990,7 +990,7 @@ fn clock_settings_reach_the_configuration_words() {
     let base = build("", "base");
     assert_eq!(base, 0x20D2);
     // FCMEN es el bit 11 e IESO el bit 10 de CONFIG1 (DS40001291H, registro 14-1)
-    assert_eq!(build("FAIL_SAFE_CLOCK: On", "fscm"), (base | 0x0800) & !0x0000);
+    assert_eq!(build("FAIL_SAFE_CLOCK: On", "fscm"), (base | 0x0800));
     assert_eq!(build("CLOCK_SWITCHING: On", "ieso") & 0x0400, 0x0400);
     assert_eq!(build("FAIL_SAFE_CLOCK: Off", "off"), base & !0x0800);
     // pedir a mano un bit que el programa fija es una contradiccion

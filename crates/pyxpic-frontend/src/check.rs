@@ -1699,7 +1699,7 @@ impl<'a> Checker<'a> {
         }
         let pend = std::mem::take(&mut self.timer_every);
         let Some(first) = pend.first() else { return };
-        let pend_span = Some(first.span);
+        let pend_span = first.span;
         let Some(hz) = self.effective_clock(first.span, first.name) else { return };
         let Some(cpc) = self.target.clocks_per_cycle else {
             self.d.error("PYP2101", first.span, format!("{} necesita un dispositivo declarado: los ciclos de instruccion dependen del dispositivo", first.name));
@@ -1730,7 +1730,7 @@ impl<'a> Checker<'a> {
         if self.timer_ticks.is_some() {
             if let Some(first) = self.timer_calls.iter().find(|(_, c)| c.timer == TimerId::T2 && c.op == TimerOp::InterruptOn) {
                 let _ = first;
-                let at = pend_span.unwrap_or(Span::new(0, 0));
+                let at = pend_span;
                 self.d.error("PYP2127", at, "TMR2.interrupt_on no sirve con un periodo largo (contador de software): la interrupcion de Timer2 salta en cada tick del hardware; usa un periodo que quepa en Timer2 o consulta TMR2.expired");
             }
         }
@@ -5322,9 +5322,9 @@ impl<'a> Checker<'a> {
                 self.set(e, target, k)
             }
             t if t.is_fixed() => {
-                // la parte entera (hacia cero con Fixed, hacia abajo con QFixed): uint8(temperatura)
+                // la parte entera, hacia cero (docs/punto-fijo.md): uint8(temperatura)
                 if let Some(c) = self.konst(a) {
-                    let v = if matches!(t, Type::Fixed { binary: true, .. }) && !t.is_signed() { c / t.factor() } else { c / t.factor() };
+                    let v = c / t.factor();
                     return self.set(e, target, Some(target.wrap(v)));
                 }
                 let signed = t.is_signed() || target.is_signed();
