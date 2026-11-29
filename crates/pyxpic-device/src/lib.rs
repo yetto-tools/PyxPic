@@ -908,7 +908,9 @@ impl DevicePack {
                             e.push(format!("{ctx}: pin de alimentacion desconocido '{}'", p.name));
                         }
                     }
-                    _ => e.push(format!("{ctx}: pin {} debe ser de E/S (port+bit) o de alimentacion", p.number)),
+                    // pines dedicados, fuera de todo puerto (PIC16F876A: MCLR, OSC1 y OSC2)
+                    (None, None, false) if matches!(p.name.as_str(), "MCLR" | "OSC1" | "OSC2") => {}
+                    _ => e.push(format!("{ctx}: pin {} debe ser de E/S (port+bit), de alimentacion o dedicado (MCLR, OSC1, OSC2)", p.number)),
                 }
             }
             if io != self.device.io_pins {

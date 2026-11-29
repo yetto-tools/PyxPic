@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "name": "PIC16F876A",
+  "vendor": "Microchip",
+  "family": "PIC16 mid-range (PIC14)",
+  "cpu": {
+    "core": "pic14",
+    "data_bits": 8,
+    "instruction_bits": 14,
+    "instruction_count": 35,
+    "max_clock_hz": 20000000,
+    "clocks_per_instruction": 4,
+    "default_clock_hz": 4000000,
+    "vdd_min_uv": 4000000,
+    "vdd_max_uv": 5500000
+  },
+  "io_pins": 22,
+  "peripherals": {
+    "eeprom_bytes": 256,
+    "adc_channels": 5,
+    "adc_bits": 10,
+    "ccp": 2,
+    "usart": 1,
+    "mssp": 1,
+    "comparators": 2,
+    "timers_8bit": 2,
+    "timers_16bit": 1
+  },
+  "pyxpic": {
+    "support_level": "experimental",
+    "max_int_bits": 32
+  },
+  "sources": [
+    "DS39582C: https://ww1.microchip.com/downloads/en/devicedoc/39582c.pdf (p.1-9: caracteristicas y pines; p.174, figura 17-1: 4,0 V a 5,5 V en el PIC16F876A; el rango desde 2,0 V es del PIC16LF876A)"
+  ]
+}

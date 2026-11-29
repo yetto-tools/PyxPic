@@ -127,6 +127,31 @@ Esquemas ampliados para este chip: `config.json` versión 3 (`extra_bits`, campo
 Criterios de aceptación (`crates/pyxpic-pic14/tests/pic16f628a.rs`): el pack valida; el ejemplo conmuta RB0 cada 500 ms en el simulador;
 un pin inexistente o un periférico sin soporte son errores.
 
+## PIC16F876A (`devices/pic16f876a`)
+
+Fuente: **DS39582C** (2001-2013), <https://ww1.microchip.com/downloads/en/devicedoc/39582c.pdf> (SHA-256 de la copia usada: `94f1cb4c43edd96e…`).
+
+| Dato | Valor | Página |
+|---|---|---|
+| Programa | 8192 x 14 bits, reset `0000h`, interrupción `0004h`, pila de 8 niveles | 15 |
+| RAM | 20h-7Fh, A0h-EFh, 110h-16Fh, 190h-1EFh = **368 B** | 17 |
+| EEPROM | 256 B | 1 |
+| Configuración | una palabra en `2007h`; `FOSC<1:0>` en los bits 1 y 0 | 144 |
+| Pines | PDIP-28, 22 de E/S; MCLR, OSC1 y OSC2 son pines dedicados | 2, 8-9 |
+| Reloj | sin oscilador interno; LP 5-200 kHz, XT 0,1-4 MHz, HS 4-20 MHz, RC hasta 4 MHz | 145, 182 |
+| Alimentación | 4,0 V a 5,5 V | 174 |
+
+**Estado: experimental, sin probar en hardware.** El backend genera lo mismo que en el PIC16F628A: GPIO, esperas, registros, ensamblador
+en línea, el lenguaje y la UART. Los demás periféricos del SDK dan error. Las pruebas (`crates/pyxpic-pic14/tests/pic16f876a.rs`) usan el
+simulador, que modela el PIC16F887.
+
+- Hay que declarar el cristal: `CLOCK: Crystal` y `FREQUENCY: 4MHz`.
+- **UART:** RC6/TX (pin 17) y RC7/RX (pin 18). Sin BRG16; `UART.start` pone `TRISC6` y `TRISC7` en 1 (p.111).
+- Al configurar RA0-RA3 o RA5 se escribe `ADCON1 = 06h`, que deja **todos** los pines analógicos como digitales (p.128).
+- **RA4 es de drenador abierto** como salida (p.8).
+- Palabra por defecto de `pyxpic build`: `0x3F39` (XT; WDT, PWRT, BOR, LVP y protecciones apagados). El modo de `FOSC` sigue al reloj declarado.
+- Falta: límites eléctricos de los pines y los encapsulados SOIC, SSOP y QFN.
+
 ## Configuración por nombre (`config.json`)
 
 Cada palabra tiene `default` (el valor de la memoria sin programar, `0x3FFF`) y, opcionalmente, **`build_default`**: lo que `pyxpic build` programa si no se pide otra cosa

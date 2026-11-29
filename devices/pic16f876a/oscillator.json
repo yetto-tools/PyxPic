@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS39582C cap. 14.2 (p.145-146): modos LP, XT, HS y RC; sin oscilador interno",
+    "DS39582C tabla 17-3 (p.182): LP 5-200 kHz, XT 0,1-4 MHz, HS 4-20 MHz, RC hasta 4 MHz"
+  ],
+  "internal": null,
+  "modes": [
+    {
+      "mode": "LP",
+      "fosc": "LP",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 5000,
+      "max_hz": 200000,
+      "pins": []
+    },
+    {
+      "mode": "XT",
+      "fosc": "XT",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 100000,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "RC",
+      "fosc": "EXTRC",
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    }
+  ]
+}

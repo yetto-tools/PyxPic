@@ -172,10 +172,13 @@ impl Default for Options {
 }
 
 /// Dispositivos para los que el backend conoce el mapa de registros (PORTx, TRISx, ANSEL...).
-const SUPPORTED_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A"];
+const SUPPORTED_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A", "PIC16F876A"];
 
 /// `CMCON` con `CM<2:0> = 111`: comparadores apagados y RA0-RA3 digitales (PIC16F628A, DS40044G p.63-64).
 const CMCON_COMPARATORS_OFF: u8 = 0x07;
+
+/// `ADCON1` con `PCFG<3:0> = 0110`: todos los pines del ADC como E/S digital (PIC16F876A, DS39582C p.128).
+const ADCON1_ALL_DIGITAL: u8 = 0x06;
 
 /// `true` si el backend genera codigo para `device`.
 pub fn is_supported(device: &str) -> bool {
@@ -920,7 +923,10 @@ impl<'a> Gen<'a> {
     fn pin_cfg(&mut self, pin: usize, output: bool) -> Result<(), CodegenError> {
         let p = &self.m.pins[pin];
         let (reg, bit) = port_reg(p)?;
-        if p.analog.is_some() && self.registers.get("ANSEL").is_none() {
+        if p.analog.is_some() && self.registers.get("ANSEL").is_none() && self.registers.get("ADCON1").is_some() {
+            // sin ANSEL y con ADC (PIC16F876A): tras el reset los pines ANn son analogicos y los elige ADCON1
+            self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
+        } else if p.analog.is_some() && self.registers.get("ANSEL").is_none() {
             // sin ANSEL, los pines analogicos son entradas de los comparadores: se apagan los dos
             let cmcon = self.reg_bank0("CMCON")?;
             self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
@@ -1852,6 +1858,10 @@ impl<'a> Gen<'a> {
                 if self.registers.get("BAUDCTL").is_some() {
                     self.write_banked("BAUDCTL", (brg.brg16 as u8) << self.bit_pos("BRG16")?)?;
                     self.write_banked("SPBRGH", (brg.n >> 8) as u8)?;
+                } else if self.registers.get("TRISC").is_some() {
+                    // USART del PIC16F876A: RC6/TX y RC7/RX con su TRIS en 1 (DS39582C p.111)
+                    self.bit_op("TRISC6", true)?;
+                    self.bit_op("TRISC7", true)?;
                 } else {
                     // USART del PIC16F628A: RB1/RX y RB2/TX necesitan su TRIS en 1; el periferico maneja la salida (DS40044G p.73 y p.80)
                     self.bit_op("TRISB1", true)?;
