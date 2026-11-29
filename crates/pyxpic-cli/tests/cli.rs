@@ -1058,19 +1058,35 @@ fn the_ram_the_compiler_can_use_comes_from_each_device_pack() {
 }
 
 #[test]
-fn cpp_preprocesses_c_and_the_other_commands_say_c_is_not_compiled_yet() {
-    let dir = tmp("cpp");
+fn c_files_are_preprocessed_checked_and_built() {
+    let dir = tmp("c");
     let file = dir.join("blink.c");
-    std::fs::write(&file, "#include <xc.h>\n#define LED PORTDbits.RD0\nvoid main(void) { LED = 1; }\n").unwrap();
+    std::fs::write(
+        &file,
+        "// PIC: 16F887\n#include <xc.h>\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#define LED PORTDbits.RD0\nvoid main(void) { TRISD = 0; while (1) { LED ^= 1; } }\n",
+    )
+    .unwrap();
     let path = file.to_str().unwrap();
     let o = pyxpic(&root(), &["cpp", path, "-mcpu=16F887"]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("PORTDbits.RD0 = 1;"), "{}", &text(&o)[text(&o).len().saturating_sub(300)..]);
+    assert!(text(&o).contains("PORTDbits.RD0 ^= 1;"), "{}", &text(&o)[text(&o).len().saturating_sub(300)..]);
     let o = pyxpic(&root(), &["cpp", path]);
     assert_eq!(o.status.code(), Some(1), "sin dispositivo no hay <xc.h>: {}", text(&o));
-    for command in ["check", "build"] {
-        let o = pyxpic(&root(), &[command, path]);
-        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-        assert!(text(&o).contains("todavia no compila C"), "{}", text(&o));
-    }
+    // el PIC sale del comentario `// PIC:`
+    let o = pyxpic(&root(), &["check", path]);
+    assert!(o.status.success() && text(&o).contains(": ok"), "{}", text(&o));
+    let hex = dir.join("blink.hex");
+    let o = pyxpic(&root(), &["build", path, "-o", hex.to_str().unwrap()]);
+    assert!(o.status.success() && text(&o).contains("Compilacion completada"), "{}", text(&o));
+    let image = Image::from_intel_hex(&std::fs::read_to_string(&hex).unwrap()).unwrap();
+    // la configuracion como en XC8: lo que no se pide queda en 1
+    assert_eq!(image.get(0x2007), Some(0x2FF4));
+    // un error de C sale con su linea, en texto y en JSON, y no se escribe nada
+    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    char *p;\n}\n").unwrap();
+    let broken = dir.join("broken.hex");
+    let o = pyxpic(&root(), &["build", path, "-o", broken.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains(":4:1: error[PYC2001]") && !broken.exists(), "{}", text(&o));
+    let o = pyxpic(&root(), &["check", path, "--format", "json"]);
+    assert!(text(&o).contains("\"PYC2001\"") && text(&o).contains("\"ok\": false"), "{}", text(&o));
 }

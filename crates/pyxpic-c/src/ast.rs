@@ -1,0 +1,198 @@
+//! El arbol sintactico del subconjunto de C admitido (etapa 2 de docs/plan-c.md).
+
+/// Los tipos que se admiten. En PIC16 con XC8: `char` 8 bits sin signo, `short` e `int` 16, `long` 32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CType {
+    Void,
+    Bool,
+    Int { bits: u8, signed: bool },
+}
+
+pub const UCHAR: CType = CType::Int { bits: 8, signed: false };
+pub const SCHAR: CType = CType::Int { bits: 8, signed: true };
+pub const INT: CType = CType::Int { bits: 16, signed: true };
+pub const UINT: CType = CType::Int { bits: 16, signed: false };
+pub const LONG: CType = CType::Int { bits: 32, signed: true };
+pub const ULONG: CType = CType::Int { bits: 32, signed: false };
+
+impl CType {
+    pub fn bits(self) -> u8 {
+        match self {
+            CType::Void => 0,
+            CType::Bool => 1,
+            CType::Int { bits, .. } => bits,
+        }
+    }
+    pub fn signed(self) -> bool {
+        matches!(self, CType::Int { signed: true, .. })
+    }
+    /// Los bytes que ocupa (`sizeof`).
+    pub fn size(self) -> u32 {
+        match self {
+            CType::Void => 0,
+            CType::Bool => 1,
+            CType::Int { bits, .. } => u32::from(bits) / 8,
+        }
+    }
+    /// El valor llevado al rango del tipo (aritmetica modular).
+    pub fn wrap(self, v: i128) -> i128 {
+        match self {
+            CType::Void => v,
+            CType::Bool => i128::from(v != 0),
+            CType::Int { bits, signed } => {
+                let m = 1i128 << bits;
+                let r = v.rem_euclid(m);
+                if signed && r >= m / 2 {
+                    r - m
+                } else {
+                    r
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Shl,
+    Shr,
+    And,
+    Or,
+    Xor,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    LogicalAnd,
+    LogicalOr,
+}
+
+impl BinaryOp {
+    pub fn is_comparison(self) -> bool {
+        matches!(self, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryKind {
+    Plus,
+    Neg,
+    Invert,
+    Not,
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub line: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int {
+        value: i128,
+        ty: CType,
+    },
+    Float(f64),
+    Str(Vec<u8>),
+    Ident(String),
+    Unary(UnaryKind, Box<Expr>),
+    /// `++x`, `x--`...: `delta` es 1 o -1; `postfix` da el valor anterior.
+    Step {
+        target: Box<Expr>,
+        delta: i8,
+        postfix: bool,
+    },
+    Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// `a = b` (`op` vacio) o `a op= b`.
+    Assign {
+        op: Option<BinaryOp>,
+        target: Box<Expr>,
+        value: Box<Expr>,
+    },
+    Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
+    Comma(Box<Expr>, Box<Expr>),
+    Cast(CType, Box<Expr>),
+    SizeofType(CType),
+    Sizeof(Box<Expr>),
+    Call(String, Vec<Expr>),
+    /// `PORTBbits.RB0`
+    Member(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub enum Initializer {
+    Expr(Expr),
+    List(Vec<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct VarDecl {
+    pub name: String,
+    pub ty: CType,
+    pub line: u32,
+    pub is_static: bool,
+    pub is_const: bool,
+    pub is_extern: bool,
+    /// `Some(None)` es `x[]`: el tamaño sale del inicializador.
+    pub array: Option<Option<Box<Expr>>>,
+    pub init: Option<Initializer>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub line: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Empty,
+    Expr(Expr),
+    Decl(Vec<VarDecl>),
+    Block(Vec<Stmt>),
+    If(Expr, Box<Stmt>, Option<Box<Stmt>>),
+    While(Expr, Box<Stmt>),
+    DoWhile(Box<Stmt>, Expr),
+    For { init: Option<Box<Stmt>>, cond: Option<Expr>, step: Option<Expr>, body: Box<Stmt> },
+    Switch(Expr, Box<Stmt>),
+    Case(Expr, Box<Stmt>),
+    Default(Box<Stmt>),
+    Break,
+    Continue,
+    Return(Option<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionDef {
+    pub name: String,
+    pub ret: CType,
+    pub line: u32,
+    pub params: Vec<(String, CType)>,
+    pub is_interrupt: bool,
+    /// `None` en un prototipo.
+    pub body: Option<Vec<Stmt>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Item {
+    Var(VarDecl),
+    Function(FunctionDef),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Unit {
+    pub items: Vec<Item>,
+    /// `enum`: nombre -> valor.
+    pub enumerators: Vec<(String, Expr)>,
+    /// `#pragma config NOMBRE = VALOR`, con su linea.
+    pub config: Vec<(String, String, u32)>,
+}

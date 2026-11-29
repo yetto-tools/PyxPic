@@ -21,7 +21,8 @@ const USAGE: &str = "uso:
   pyxpic vars <archivo.bas | -> [--format text|json]     variables de un programa BASIC: predefinidas, DIM y SYMBOL, con tipo, linea y uso (- lee la entrada estandar)
   pyxpic monitor --list | --port COM3 [--baud 9600] | --sim programa     terminal serial (ver pyxpic monitor --help)
   pyxpic clean [archivo.py] [-o salida.hex] [--project pyxpic.toml] [--target perfil] [--dry-run]   borra el .hex que build escribe (solo ese archivo)
-  pyxpic cpp <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]] [-o salida.i]   preprocesador de C (PyxPic todavia no compila C)
+  pyxpic build|check <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]]   C (un subconjunto: docs/plan-c.md); el PIC tambien con // PIC: 16F887
+  pyxpic cpp <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]] [-o salida.i]   solo el preprocesador de C
   pyxpic asm <archivo.s> [-mcpu=16F887] [-Wl,-pNOMBRE=dir,...] [-o salida.hex] [--listing]
   pyxpic disasm <archivo.hex> [--pic-as] [-mcpu=16F887] [--devices-dir <dir>]
   pyxpic device validate <directorio-del-pack>
@@ -502,6 +503,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     let mut project_arg: Option<String> = None;
     let mut target_arg: Option<String> = None;
     let mut lang_arg: Option<String> = None;
+    let mut c_args = c::CArgs::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -540,6 +542,16 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
                 }
             }
             s if s.starts_with("--") => return usage(),
+            s if s.starts_with("-mcpu=") => c_args.mcpu = Some(s["-mcpu=".len()..].to_string()),
+            s if s.starts_with("-I") || s.starts_with("-D") => {
+                let value = if s.len() > 2 { Some(s[2..].to_string()) } else { it.next().cloned() };
+                let Some(value) = value else { return usage() };
+                if s.starts_with("-I") {
+                    c_args.include_dirs.push(PathBuf::from(value));
+                } else {
+                    c_args.defines.push(value);
+                }
+            }
             _ if file.is_none() => file = Some(a.clone()),
             _ => return usage(),
         }
@@ -583,10 +595,21 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             out_path = t.output.as_ref().map(|o| o.to_string_lossy().into_owned());
         }
     }
-    // un .c no es Python: que se diga claro en lugar de dar errores de sintaxis sin sentido
     if c::is_c_source(&file) {
-        eprintln!("{file}: error: PyxPic todavia no compila C (docs/plan-c.md); por ahora solo lo preprocesa: pyxpic cpp {file} -mcpu=16F887");
-        return ExitCode::from(1);
+        c_args.device_dir = device_dir;
+        c_args.devices_dir = devices_dir;
+        c_args.profile_device = profile.as_ref().and_then(|(_, t)| t.device.clone());
+        c_args.settings = settings;
+        c_args.out_path = out_path;
+        c_args.listing = listing;
+        c_args.timing = timing;
+        c_args.optimize = optimize;
+        c_args.json = json;
+        return c::compile(cmd, &file, c_args);
+    }
+    if c_args.mcpu.is_some() || !c_args.include_dirs.is_empty() || !c_args.defines.is_empty() {
+        eprintln!("-mcpu, -I y -D solo valen con un archivo .c");
+        return ExitCode::from(2);
     }
     // `-` lee el programa de la entrada estandar (la extension de VS Code revisa lo que se escribe, sin guardar)
     let src = if file == "-" {

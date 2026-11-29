@@ -1,8 +1,11 @@
-//! Frontend de C de PyxPic. **Etapa 1** (docs/plan-c.md): preprocesador, `<xc.h>` y las declaraciones del dispositivo. Todavia no compila.
+//! Frontend de C de PyxPic (docs/plan-c.md): preprocesador, `<xc.h>`, analizador del subconjunto admitido y bajada a la IR de PyxPic.
 
+pub mod ast;
 pub mod decls;
 mod expr;
 pub mod lexer;
+mod lower;
+mod parser;
 mod pp;
 
 use std::collections::BTreeMap;
@@ -102,6 +105,75 @@ pub fn preprocess(name: &str, source: &str, options: &Options) -> Output {
     }
     let tokens = p.run(name, source);
     Output { tokens, diagnostics: p.diagnostics }
+}
+
+/// Un programa C bajado a la IR, o sus errores.
+#[derive(Debug)]
+pub struct Compilation {
+    pub module: Option<pyxpic_ir::ir::Module>,
+    /// `#pragma config NOMBRE = VALOR`, en el orden del fuente.
+    pub config: Vec<(String, String)>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Compilation {
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(|d| !d.warning)
+    }
+}
+
+/// El reloj que se supone sin `_XTAL_FREQ` (solo para informar el tiempo de las esperas en ciclos).
+const DEFAULT_HZ: u32 = 4_000_000;
+
+/// Preprocesa, analiza y baja `source` a la IR.
+pub fn compile(name: &str, source: &str, options: &Options) -> Compilation {
+    let mut p = Preprocessor::new(includes(options));
+    for d in predefined(options).iter().chain(&options.defines) {
+        p.define(d);
+    }
+    let tokens = p.run(name, source);
+    // `_XTAL_FREQ` desaparece al preprocesar: se lee su valor antes
+    let clock = p.value_of("_XTAL_FREQ").and_then(|v| expr::evaluate(&v).ok()).and_then(|v| u32::try_from(v.bits).ok()).filter(|&hz| hz > 0);
+    let mut diagnostics = std::mem::take(&mut p.diagnostics);
+    let mut result = Compilation { module: None, config: Vec::new(), diagnostics: Vec::new() };
+    if diagnostics.iter().all(|d| d.warning) {
+        let lowered = device_symbols(options).map_err(|message| Diagnostic { file: name.to_string(), line: 0, code: "PYC2022", message, warning: false }).and_then(|symbols| {
+            let unit = parser::parse(&tokens)?;
+            let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+            for (setting, value, line) in &unit.config {
+                match seen.insert(setting, value) {
+                    Some(old) if old != value => {
+                        return Err(Diagnostic {
+                            file: name.to_string(),
+                            line: *line,
+                            code: "PYC2023",
+                            message: format!("#pragma config {setting} se da con dos valores: {old} y {value}"),
+                            warning: false,
+                        })
+                    }
+                    Some(_) => {}
+                    None => result.config.push((setting.clone(), value.clone())),
+                }
+            }
+            lower::lower(name, &unit, &symbols)
+        });
+        match lowered {
+            Ok(mut module) => {
+                module.device = options.device.clone();
+                module.clock_hz = Some(clock.unwrap_or(DEFAULT_HZ));
+                module.clock_defaulted = clock.is_none();
+                match pyxpic_ir::verify(&module) {
+                    Ok(()) => result.module = Some(module),
+                    Err(errors) => {
+                        diagnostics.push(Diagnostic { file: name.to_string(), line: 0, code: "PYC2099", message: format!("error interno: la IR no es valida: {}", errors.join("; ")), warning: false })
+                    }
+                }
+            }
+            Err(d) => diagnostics.push(d),
+        }
+    }
+    result.diagnostics = diagnostics;
+    result
 }
 
 /// Los registros y bits que declara `<xc.h>` para el dispositivo.

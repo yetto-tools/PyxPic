@@ -1,6 +1,6 @@
 # Plan: compilar C sin XC8
 
-**Estado: etapa 1 hecha; PyxPic todavía no compila C** (la extensión de VS Code sigue llamando a XC8).
+**Estado: etapa 1 hecha y la mayor parte de la 2: PyxPic compila un subconjunto de C** (la extensión de VS Code sigue llamando a XC8).
 
 **Objetivo** (decidido el 2026-11-29): que PyxPic haga lo que hace XC8 para los PIC16 admitidos, de modo que no haga falta instalarlo.
 
@@ -14,7 +14,7 @@ XC8 se usa **solo para desarrollar**: el mismo `.c` se compila con los dos y se 
 | # | Contenido | Se da por hecha cuando |
 |---|---|---|
 | 1 ✅ | Preprocesador de C (`#include`, macros con argumentos, `#if`) y `<xc.h>` con los registros y bits (`PORTBbits.RB0`) | los encabezados del dispositivo se procesan sin errores |
-| 2 | Núcleo del lenguaje: tipos enteros y `<stdint.h>`, globales, `static`, funciones, expresiones con las conversiones de C, `if`/`for`/`while`/`switch`, arreglos globales, `const` y cadenas en flash, `#pragma config`, `__interrupt()`, `__delay_ms` | un programa completo con LCD por I2C, interrupción y EEPROM se comporta igual que compilado con XC8 |
+| 2 (parcial) | Núcleo del lenguaje: tipos enteros y `<stdint.h>`, globales, `static`, funciones, expresiones con las conversiones de C, `if`/`for`/`while`/`switch`, arreglos globales, `const` y cadenas en flash, `#pragma config`, `__interrupt()`, `__delay_ms` | un programa completo con LCD por I2C, interrupción y EEPROM se comporta igual que compilado con XC8 |
 | 3 | Reparto de RAM por grafo de llamadas (#26) | los temporales dejan de consumir RAM para siempre |
 | 4 | Punteros (a RAM y a flash), arreglos locales, `struct`, `union`, `enum`, campos de bits, punteros a función | la IR admite acceso indirecto y hay pruebas diferenciales |
 | 5 | `long`, `float` y la biblioteca estándar propia (`<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>`) | `printf` por la UART da la misma salida |
@@ -43,3 +43,25 @@ pyxpic cpp programa.c -mcpu=16F887 [-I carpeta] [-D NOMBRE[=valor]] [-o salida.i
 **Verificado contra XC8 4.00** (`cargo test -p pyxpic-c`, con `PYXPIC_TEST_XC8_CC` y `PYXPIC_TEST_XC8_DFP`): programas de prueba de macros y condicionales, y el encabezado completo de los tres dispositivos, dan los mismos tokens.
 
 **Falta:** `#line` se ignora con un aviso; no hay trigrafos ni `_Pragma`. `<xc.h>` aún no ofrece `eeprom_read`/`eeprom_write`, `__EEPROM_DATA` ni `_BIT_ACCESS`, y no hay biblioteca estándar. Las declaraciones se leen, pero nada comprueba todavía la sintaxis de C de tu programa.
+
+## Etapa 2: compilar (en curso)
+
+```
+pyxpic build programa.c -mcpu=16F887        # o un comentario // PIC: 16F887 en el archivo
+pyxpic check programa.c
+```
+
+**Admitido:** `char`, `short`, `int`, `long` (con y sin signo), `_Bool`, `<stdint.h>`, `enum`, `typedef`; variables globales, locales y `static`; arreglos globales de bytes y tablas y cadenas `const` en la memoria de programa; funciones con parámetros y retorno; todos los operadores salvo los de punteros, con las promociones y conversiones de C; `if`, `for`, `while`, `do`, `switch`, `break`, `continue`, `return`; registros y bits de `<xc.h>`; `#pragma config`, `__interrupt()`, `__delay_ms`/`__delay_us`/`_delay`, `NOP`, `CLRWDT`, `SLEEP`, `di`, `ei`.
+
+**Verificado contra XC8 4.00** (`crates/pyxpic-c/tests/compile.rs`): siete programas dan los mismos bytes compilados por los dos y ejecutados en el simulador, y las palabras de configuración coinciden. **No probado en hardware.**
+
+También se compararon 296 programas de expresiones aleatorias: 293 iguales. En los 3 restantes **XC8 4.00 no cumple C** (un `||` que devuelve `5` o `12` en lugar de 0 o 1, y una comparación `>=` mal evaluada); PyxPic da el resultado de C.
+
+**Todavía no** (error `PYC2001` con su línea): punteros (también los parámetros `const char *`), `struct`/`union` propias, arreglos locales o de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long`, `goto`, `asm`, varios archivos, la biblioteca de C y las funciones de EEPROM. Tampoco `pyxpic memory` con `.c`.
+
+**Diferencias con XC8 que conviene saber**
+- El código es bastante más grande, sobre todo con `long`: una función no puede pasar de 2048 palabras.
+- Cada temporal ocupa su byte para siempre (etapa 3), así que la RAM se agota antes que con XC8.
+- Una función no puede llamarse desde `main` y desde la interrupción (XC8 la duplica).
+- `__delay_ms` y `NOP` no se admiten dentro de la interrupción.
+- Una variable de 16 bits compartida con la interrupción no se lee de forma atómica (tampoco en XC8).

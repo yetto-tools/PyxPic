@@ -1,0 +1,400 @@
+//! C compilado de punta a punta (etapa 2). La prueba principal compara con XC8: el mismo `.c`, compilado por los dos y ejecutado en el
+//! simulador, tiene que emitir los mismos bytes. Cada programa dice ademas los valores esperados, asi que sin XC8 tambien se comprueba.
+//! XC8: `PYXPIC_TEST_XC8_CC` (ruta de `xc8-cc`) y `PYXPIC_TEST_XC8_DFP` (carpeta `xc8` del DFP).
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use pyxpic_c::{compile, Options};
+use pyxpic_device::DevicePack;
+use pyxpic_pic14::sim::Sim;
+use pyxpic_pic14::Image;
+
+fn pack() -> DevicePack {
+    DevicePack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../devices/pic16f887")).unwrap()
+}
+
+fn options() -> Options {
+    let p = pack();
+    Options { device: Some(p.device.name.clone()), device_headers: p.c_headers.clone(), eeprom_bytes: p.memory.eeprom.bytes, program_words: p.memory.program.words, ..Options::default() }
+}
+
+/// `OUT(v)` emite un byte; `OUT16`/`OUT32` el byte bajo primero; `FIN()` marca el final.
+const PRELUDE: &str = r#"
+#include <xc.h>
+#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, PWRTE = OFF, MCLRE = ON, LVP = OFF, BOREN = OFF
+#define _XTAL_FREQ 4000000
+#define OUT(v) do { PORTD = (uint8_t)(v); PORTCbits.RC0 = !PORTCbits.RC0; } while (0)
+#define OUT16(v) do { uint16_t o16 = (uint16_t)(v); OUT(o16); OUT(o16 >> 8); } while (0)
+#define OUT32(v) do { uint32_t o32 = (uint32_t)(v); OUT16(o32); OUT16(o32 >> 16); } while (0)
+#define INIT() do { ANSEL = 0; ANSELH = 0; TRISB = 0; TRISC = 0; TRISD = 0; PORTB = 0; PORTC = 0; PORTD = 0; } while (0)
+#define FIN() do { PORTBbits.RB0 = 1; while (1) {} } while (0)
+"#;
+
+/// (nombre, programa, bytes esperados)
+const PROGRAMS: &[(&str, &str, &[u8])] = &[
+    (
+        "promociones y truncado",
+        r#"
+volatile uint8_t a = 200, b = 100;
+volatile int8_t s = -5;
+void main(void) {
+    INIT();
+    uint16_t w = a + b;          OUT16(w);                 // 300: la suma es int
+    uint8_t t = a + b;           OUT(t);                   // 44
+    OUT((a + b) > 255);                                     // 1
+    OUT((a + b) / 2);                                       // 150
+    OUT(a * b / 100);                                       // 20000 / 100 = 200
+    OUT(s < 0); OUT((uint8_t)s > 0); OUT(s);                // 1 1 251
+    OUT16(s * 3);                                           // -15
+    OUT16(-a);                                              // -200
+    OUT16(~b);                                              // ~100 como int
+    OUT((uint8_t)(b - a) == 156);                           // 1
+    OUT((b - a) < 0);                                       // 1: la resta es int
+    OUT16((uint16_t)b - 101);                               // 65535
+    OUT(sizeof(int)); OUT(sizeof(uint32_t)); OUT(sizeof(a));
+    FIN();
+}
+"#,
+        &[44, 1, 44, 1, 150, 200, 1, 1, 251, 0xF1, 0xFF, 0x38, 0xFF, 0x9B, 0xFF, 1, 1, 0xFF, 0xFF, 2, 4, 1],
+    ),
+    (
+        "16 y 32 bits, division con signo y desplazamientos",
+        r#"
+volatile uint16_t u = 50000;
+volatile int16_t n = -1234;
+volatile uint32_t big = 100000UL;
+volatile uint8_t k = 3;
+void main(void) {
+    INIT();
+    OUT16(u / 7); OUT16(u % 7);
+    OUT16(n / 10); OUT16(n % 10);
+    OUT16(n >> 2); OUT16(u >> k); OUT16(u << 1); OUT16(1u << k);
+    FIN();
+}
+"#,
+        &[0xE6, 0x1B, 6, 0, 0x85, 0xFF, 0xFC, 0xFF, 0xCB, 0xFE, 0x6A, 0x18, 0xA0, 0x86, 8, 0],
+    ),
+    (
+        "32 bits",
+        r#"
+volatile uint16_t u = 50000;
+volatile int16_t n = -1234;
+volatile uint32_t big = 100000UL;
+volatile uint8_t k = 3;
+uint32_t r;
+static void emite(void) { OUT(r); OUT(r >> 8); OUT(r >> 16); OUT(r >> 24); }
+static void uno(void) { r = big * 3; emite(); r = big - 100001UL; emite(); }
+static void dos(void) { r = big / k; emite(); OUT(big > 65535); OUT(n < u ? 1 : 0); }
+static void tres(void) { r = n; r *= 1000; emite(); }
+void main(void) {
+    INIT();
+    uno(); dos(); tres();
+    FIN();
+}
+"#,
+        &[0xE0, 0x93, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x35, 0x82, 0, 0, 1, 0, 0xB0, 0x2B, 0xED, 0xFF],
+    ),
+    (
+        "el resultado se calcula con el tipo de C aunque el destino sea mas ancho",
+        r#"
+volatile uint16_t a = 50000, b = 40000;
+volatile uint8_t c = 200;
+uint32_t r;
+static void emite(void) { OUT(r); OUT(r >> 8); OUT(r >> 16); OUT(r >> 24); }
+static void uno(void) { r = a + b; emite(); r = a << 2; emite(); }
+static void dos(void) { r = ~c; emite(); r = (uint32_t)a + b; emite(); }
+void main(void) {
+    INIT();
+    uno(); dos();
+    FIN();
+}
+"#,
+        &[0x90, 0x5F, 0, 0, 0x40, 0x0D, 0, 0, 0x37, 0xFF, 0xFF, 0xFF, 0x90, 0x5F, 1, 0],
+    ),
+    (
+        "control de flujo",
+        r#"
+enum { ROJO, VERDE = 5, AZUL };
+uint8_t marca(uint8_t v) { OUT(v); return v; }
+void main(void) {
+    INIT();
+    uint8_t total = 0;
+    for (uint8_t i = 0; i < 20; i++) {
+        if (i == 3) continue;
+        if (i == 8) break;
+        total += i;
+    }
+    OUT(total);
+    uint8_t j = 0;
+    do { j += 2; } while (j < 7);
+    OUT(j);
+    for (uint8_t c = 0; c < 8; ++c) {
+        switch (c) {
+            case 0: OUT(10); break;
+            case 1:
+            case 2: OUT(20);
+            case 3: OUT(30); break;
+            case VERDE: OUT(50); break;
+            case AZUL: continue;
+            default: OUT(99);
+        }
+        OUT(c);
+    }
+    if (marca(0) && marca(1)) OUT(111); else OUT(112);
+    if (marca(1) || marca(2)) OUT(113);
+    OUT(marca(7) > 3 ? marca(8) : marca(9));
+    uint8_t x = (marca(1), marca(2), 40);
+    OUT(x);
+    OUT(VERDE + AZUL);
+    FIN();
+}
+"#,
+        &[25, 8, 10, 0, 20, 30, 1, 20, 30, 2, 30, 3, 99, 4, 50, 5, 99, 7, 0, 112, 1, 113, 7, 8, 8, 1, 2, 40, 11],
+    ),
+    (
+        "arreglos, tablas, cadenas y asignaciones compuestas",
+        r#"
+const char texto[] = "PIC";
+const uint8_t tabla[5] = {2, 3, 5, 7, 11};
+uint8_t buf[6] = {1, 2};
+volatile uint8_t i = 3;
+uint16_t acumulado = 1000;
+void main(void) {
+    INIT();
+    OUT(sizeof(texto)); OUT(texto[0]); OUT(texto[i]);
+    for (uint8_t n = 0; n < sizeof(tabla); n++) buf[n] += tabla[n];
+    for (uint8_t n = 0; n < 6; n++) OUT(buf[n]);
+    buf[i]++; OUT(buf[3]);
+    OUT(buf[i]++); OUT(++buf[i]); OUT(buf[i]--); OUT(--buf[i]);
+    uint8_t v = 10;
+    v += 7; v -= 2; v *= 3; OUT(v); v /= 4; v %= 7; OUT(v);
+    v <<= 5; OUT(v); v >>= 3; OUT(v); v |= 0x81; v &= 0xF3; v ^= 0xFF; OUT(v);
+    uint8_t y = v++; OUT(y); OUT(v); y = ++v; OUT(y); OUT(v);
+    acumulado += tabla[i] * 100; OUT16(acumulado);
+    acumulado = acumulado + 60000u; OUT16(acumulado);
+    FIN();
+}
+"#,
+        &[4, 80, 0, 3, 5, 5, 7, 11, 0, 8, 8, 10, 10, 8, 45, 4, 128, 16, 0x6E, 0x6E, 0x6F, 0x70, 0x70, 0xA4, 0x06, 0x04, 0xF1],
+    ),
+    (
+        "funciones, static y recursos del chip",
+        r#"
+static uint8_t cuenta(void) { static uint8_t n = 5; return n++; }
+static uint16_t potencia(uint8_t base, uint8_t exp) { uint16_t r = 1; while (exp--) r *= base; return r; }
+static int16_t resta(int16_t a, int16_t b) { return a - b; }
+static void espera(void);
+uint8_t g;
+void main(void) {
+    INIT();
+    OUT(cuenta()); OUT(cuenta()); OUT(cuenta());
+    OUT16(potencia(3, 7));
+    OUT16(resta(resta(10, 20), resta(100, 1)));
+    OUT(g);
+    OSCCONbits.IRCF = 6; OUT(OSCCONbits.IRCF); OUT(OSCCON & 0x70);
+    OSCCONbits.IRCF = i_de(2); OUT(OSCCONbits.IRCF);
+    TRISBbits.TRISB3 = 1; OUT(TRISB); TRISB3 = 0; OUT(TRISB);
+    PORTBbits.RB1 = 1; RB2 = 1; PORTBbits.RB1 ^= 1; OUT(PORTB);
+    uint8_t bit = 2; RB4 = bit; OUT(PORTB); RB4 = bit + 1; OUT(PORTB);
+    CCPR1 = 0x1234; OUT(CCPR1L); OUT(CCPR1H); OUT16(CCPR1);
+    __nop(); CLRWDT(); espera(); OUT(1);
+    FIN();
+}
+static void espera(void) { __delay_us(50); __delay_ms(2); }
+"#,
+        &[5, 6, 7, 0x8B, 0x08, 0x93, 0xFF, 0, 6, 0x60, 2, 8, 0, 4, 4, 0x14, 0x34, 0x12, 0x34, 0x12, 1],
+    ),
+];
+
+/// Corre hasta `FIN()` y devuelve los bytes emitidos.
+fn run(image: &Image, name: &str) -> Vec<u8> {
+    let mut s = Sim::new(image);
+    let (mut out, mut strobe) = (Vec::new(), 0u8);
+    for _ in 0..3_000_000 {
+        s.step();
+        let c = s.read(0x07);
+        if (c ^ strobe) & 1 != 0 {
+            // solo cuenta con RC0 ya como salida (antes el puerto se esta inicializando)
+            if s.read(0x87) & 1 == 0 {
+                out.push(s.read(0x08));
+            }
+            strobe = c;
+        }
+        if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+            return out;
+        }
+    }
+    panic!("{name}: el programa no llego al final; emitio {out:?}");
+}
+
+fn ours(name: &str, source: &str) -> Image {
+    build(name, source).image
+}
+
+fn build(name: &str, source: &str) -> pyxpic_pic14::Compiled {
+    let r = compile("t.c", source, &options());
+    assert!(!r.has_errors(), "{name}: {:?}", r.diagnostics);
+    let mut module = r.module.expect("sin errores hay modulo");
+    pyxpic_ir::opt::optimize(&mut module);
+    pyxpic_pic14::compile(&module, &pyxpic_pic14::Options::default()).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn source_of(body: &str) -> String {
+    // `i_de` es una funcion auxiliar para tener un valor que no es constante
+    format!("{PRELUDE}\nstatic uint8_t i_de(uint8_t v) {{ return v; }}\n{body}")
+}
+
+#[test]
+fn programs_give_the_expected_bytes() {
+    let mut wrong = Vec::new();
+    for (name, body, want) in PROGRAMS {
+        let got = run(&ours(name, &source_of(body)), name);
+        if &got != want {
+            wrong.push(format!(
+                "{name}:
+  esperado {want:02X?}
+  PyxPic   {got:02X?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}",
+        wrong.join(
+            "
+"
+        )
+    );
+}
+
+#[test]
+fn programs_behave_like_the_xc8_build() {
+    let (Ok(xc8), Ok(dfp)) = (std::env::var("PYXPIC_TEST_XC8_CC"), std::env::var("PYXPIC_TEST_XC8_DFP")) else {
+        eprintln!("omitida: indica PYXPIC_TEST_XC8_CC y PYXPIC_TEST_XC8_DFP");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut differences = Vec::new();
+    for (k, (name, body, _)) in PROGRAMS.iter().enumerate() {
+        let source = source_of(body);
+        std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
+        let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
+        assert!(o.status.success(), "{name}: XC8 fallo:\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        let theirs = run(&Image::from_intel_hex(&std::fs::read_to_string(dir.join(format!("p{k}.hex"))).unwrap()).unwrap(), name);
+        let mine = run(&ours(name, &source), name);
+        if theirs != mine {
+            differences.push(format!("{name}:\n  XC8:    {theirs:02X?}\n  PyxPic: {mine:02X?}"));
+        } else {
+            eprintln!("{name}: {} bytes iguales que XC8", mine.len());
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn the_interrupt_runs_and_shares_volatile_variables_with_main() {
+    let source = source_of(
+        r#"
+volatile uint8_t ticks;
+void __interrupt() isr(void) {
+    if (PIR1bits.TMR2IF) { PIR1bits.TMR2IF = 0; ticks++; }
+}
+void main(void) {
+    INIT();
+    while (ticks < 3) {}
+    OUT(ticks);
+    FIN();
+}
+"#,
+    );
+    let image = ours("interrupcion", &source);
+    let mut s = Sim::new(&image);
+    let mut raised = 0;
+    for step in 0..200_000 {
+        s.step();
+        // el simulador no genera interrupciones: se activa la bandera y se fuerza cada 500 pasos
+        if step % 500 == 499 && raised < 3 && s.read(0x87) == 0 {
+            s.write(0x0C, 0x02);
+            s.write(0x0B, 0x80);
+            s.interrupt();
+            raised += 1;
+        }
+        if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+            assert_eq!(s.read(0x08), 3);
+            return;
+        }
+    }
+    panic!("el programa no vio las tres interrupciones");
+}
+
+#[test]
+fn delays_take_exactly_the_requested_cycles() {
+    // a 4 MHz un ciclo de instruccion es 1 us
+    let c = build("esperas", &source_of("void main(void) { INIT(); __delay_ms(5); __delay_us(200); NOP(); _delay(77); FIN(); }"));
+    assert_eq!(c.timing.iter().map(|t| t.cycles).collect::<Vec<_>>(), vec![5000, 200, 1, 77]);
+    // y en el simulador: lo que añade la espera entre dos salidas
+    let gap = |body: &str| {
+        let mut s = Sim::new(&ours("espera", &source_of(body)));
+        let (mut marks, mut strobe) = (Vec::new(), 0);
+        while marks.len() < 2 && s.cycles < 100_000 {
+            s.step();
+            let c = s.read(0x07) & 1;
+            if c != strobe && s.read(0x87) & 1 == 0 {
+                marks.push(s.cycles);
+                strobe = c;
+            }
+        }
+        marks[1] - marks[0]
+    };
+    let base = gap("void main(void) { INIT(); OUT(1); OUT(2); FIN(); }");
+    let timed = gap("void main(void) { INIT(); OUT(1); __delay_ms(5); OUT(2); FIN(); }");
+    assert_eq!(timed - base, 5000);
+}
+
+/// Lo que no se admite es un error con su linea, nunca un `.hex` distinto de lo que dice el fuente.
+#[test]
+fn unsupported_and_wrong_code_is_reported_with_its_line() {
+    let cases: &[(&str, &str)] = &[
+        ("uint8_t *p;", "PYC2001"),
+        ("void f(char *s) {} void main(void) {}", "PYC2001"),
+        ("struct a { int x; }; void main(void) {}", "PYC2001"),
+        ("float f; void main(void) {}", "PYC2001"),
+        ("void main(void) { goto fin; fin: ; }", "PYC2001"),
+        ("void main(void) { uint8_t a[3]; }", "PYC2001"),
+        ("uint16_t t[4]; void main(void) {}", "PYC2001"),
+        ("uint8_t x; void main(void) { uint8_t v = *&x; }", "PYC2001"),
+        ("void main(void) { asm(\"nop\"); }", "PYC2001"),
+        ("uint8_t x; void main(void) { x = x * 1.5; }", "PYC2001"),
+        ("uint8_t x; void main(void) { x += 1.5; }", "PYC2001"),
+        ("void main(void) { x = 1; }", "PYC2006"),
+        ("void main(void) { printf(\"hola\"); }", "PYC2006"),
+        ("const uint8_t k = 1; void main(void) { k = 2; }", "PYC2011"),
+        ("uint8_t b[4]; void main(void) { b[4] = 0; }", "PYC2012"),
+        ("void main(void) { STATUS = 0; }", "PYC2013"),
+        ("void main(void) { STATUSbits.RP0 = 1; }", "PYC2013"),
+        ("void main(void) { uint8_t n = 1; __delay_ms(n); }", "PYC2015"),
+        ("void f(uint8_t a) {} void main(void) { f(); }", "PYC2016"),
+        ("void main(void) { break; }", "PYC2017"),
+        ("void f(void) {}", "PYC2018"),
+        ("void f(uint8_t n) { if (n) f(n - 1); } void main(void) { f(3); }", "PYC2019"),
+        ("void f(void) {} void __interrupt() isr(void) { f(); } void main(void) { f(); }", "PYC2020"),
+        ("void a(void){} void b(void){a();} void c(void){b();} void d(void){c();} void e(void){d();} void f(void){e();} void g(void){f();} void h(void){g();} void main(void){h();}", "PYC2021"),
+        ("#pragma config NOEXISTE = ON\nvoid main(void) {}", ""),
+        ("void main(void) { int x = ; }", "PYC2001"),
+    ];
+    for (body, code) in cases {
+        let r = compile("t.c", &format!("#include <xc.h>\n{body}\n"), &options());
+        if code.is_empty() {
+            // los nombres de configuracion los valida la CLI con el Device Pack
+            assert_eq!(r.config, vec![("NOEXISTE".to_string(), "ON".to_string())]);
+            continue;
+        }
+        let found = r.diagnostics.iter().find(|d| !d.warning).unwrap_or_else(|| panic!("sin error: {body}"));
+        assert_eq!(found.code, *code, "{body}: {found}");
+        assert!(r.module.is_none(), "{body}");
+        // "falta main" no tiene una linea que señalar
+        assert!(found.line >= 1 || *code == "PYC2018", "{body}: {found}");
+    }
+}

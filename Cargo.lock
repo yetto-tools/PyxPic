@@ -135,6 +135,9 @@ name = "pyxpic-c"
 version = "0.0.1"
 dependencies = [
  "pyxpic-device",
+ "pyxpic-frontend",
+ "pyxpic-ir",
+ "pyxpic-pic14",
  "serde_json",
 ]
 

@@ -92,6 +92,12 @@ impl Preprocessor {
         std::mem::take(&mut self.output)
     }
 
+    /// Lo que vale la macro `name` al final del archivo, ya expandida (`_XTAL_FREQ`).
+    pub fn value_of(&mut self, name: &str) -> Option<Vec<Token>> {
+        let body = self.macros.get(name).filter(|m| m.params.is_none())?.body.clone();
+        Some(self.expand(body.into(), name))
+    }
+
     pub fn has_errors(&self) -> bool {
         self.diagnostics.iter().any(|d| !d.warning)
     }

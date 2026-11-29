@@ -1,0 +1,889 @@
+//! Analizador sintactico del subconjunto de C. Lo que no se admite es un error con su linea (`PYC2001`), nunca se ignora.
+//! Las declaraciones de registros del encabezado del dispositivo se saltan: sus nombres salen de `decls`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::ast::*;
+use crate::expr;
+use crate::lexer::{Kind, Token};
+use crate::pp::Diagnostic;
+
+pub struct Parser<'a> {
+    t: &'a [Token],
+    i: usize,
+    typedefs: BTreeMap<String, CType>,
+    /// Los `typedef union {...}` del dispositivo: solo se usan en las declaraciones que se saltan.
+    opaque: BTreeSet<String>,
+    unit: Unit,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Specifiers {
+    is_static: bool,
+    is_const: bool,
+    is_extern: bool,
+    is_typedef: bool,
+    is_interrupt: bool,
+}
+
+type Result<T> = std::result::Result<T, Diagnostic>;
+
+const KEYWORDS: &[&str] = &[
+    "auto",
+    "break",
+    "case",
+    "char",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "register",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "typedef",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+    "_Bool",
+    "__bit",
+    "__int24",
+    "__uint24",
+    "__interrupt",
+    "__at",
+    "asm",
+    "__asm",
+];
+
+pub fn parse(tokens: &[Token]) -> std::result::Result<Unit, Diagnostic> {
+    let mut p = Parser { t: tokens, i: 0, typedefs: BTreeMap::new(), opaque: BTreeSet::new(), unit: Unit::default() };
+    while p.i < p.t.len() {
+        p.external()?;
+    }
+    Ok(p.unit)
+}
+
+impl Parser<'_> {
+    fn text(&self) -> &str {
+        self.at(0)
+    }
+    fn at(&self, k: usize) -> &str {
+        self.t.get(self.i + k).map_or("", |t| t.text.as_str())
+    }
+    fn line(&self) -> u32 {
+        self.t.get(self.i).or(self.t.last()).map_or(0, |t| t.line)
+    }
+    fn error<T>(&self, message: impl Into<String>) -> Result<T> {
+        let t = self.t.get(self.i).or(self.t.last());
+        Err(Diagnostic { file: t.map_or(String::new(), |t| t.file.to_string()), line: t.map_or(0, |t| t.line), code: "PYC2001", message: message.into(), warning: false })
+    }
+    fn unsupported<T>(&self, what: &str) -> Result<T> {
+        self.error(format!("PyPxic todavia no admite {what} en C (docs/plan-c.md)"))
+    }
+    fn eat(&mut self, text: &str) -> bool {
+        let yes = self.text() == text;
+        if yes {
+            self.i += 1;
+        }
+        yes
+    }
+    fn expect(&mut self, text: &str) -> Result<()> {
+        if self.eat(text) {
+            Ok(())
+        } else {
+            let found = if self.i < self.t.len() { format!("'{}'", self.text()) } else { "el final del archivo".to_string() };
+            self.error(format!("se esperaba '{text}' y hay {found}"))
+        }
+    }
+    fn identifier(&mut self) -> Result<String> {
+        match self.t.get(self.i) {
+            Some(t) if t.kind == Kind::Ident && !KEYWORDS.contains(&t.text.as_str()) => {
+                self.i += 1;
+                Ok(t.text.clone())
+            }
+            _ => self.error(format!("se esperaba un nombre y hay '{}'", self.text())),
+        }
+    }
+    /// Salta un grupo que empieza en `(`, `[` o `{`.
+    fn skip_group(&mut self) {
+        let mut depth = 0i32;
+        while self.i < self.t.len() {
+            match self.text() {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                _ => {}
+            }
+            self.i += 1;
+            if depth <= 0 {
+                return;
+            }
+        }
+    }
+
+    fn pragma(&mut self) -> Result<()> {
+        let t = &self.t[self.i];
+        let line = t.line;
+        let body = t.text.trim_start_matches("#pragma").trim().to_string();
+        if let Some(rest) = body.strip_prefix("config") {
+            // `#pragma config A = B, C = D`
+            for part in rest.split(',') {
+                let Some((name, value)) = part.split_once('=') else {
+                    return self.error(format!("#pragma config se escribe NOMBRE = VALOR, no '{}'", part.trim()));
+                };
+                let clean = |s: &str| s.split_whitespace().collect::<String>();
+                self.unit.config.push((clean(name), clean(value), line));
+            }
+        }
+        // los demas #pragma son avisos para XC8 (warning, intrinsic...): no cambian el programa
+        self.i += 1;
+        Ok(())
+    }
+
+    // ---- declaraciones ------------------------------------------------------------------------------
+
+    fn is_type_start(&self) -> bool {
+        matches!(
+            self.text(),
+            "void"
+                | "char"
+                | "short"
+                | "int"
+                | "long"
+                | "signed"
+                | "unsigned"
+                | "float"
+                | "double"
+                | "const"
+                | "volatile"
+                | "static"
+                | "extern"
+                | "register"
+                | "auto"
+                | "typedef"
+                | "struct"
+                | "union"
+                | "enum"
+                | "_Bool"
+                | "__bit"
+                | "__int24"
+                | "__uint24"
+                | "inline"
+                | "__interrupt"
+        ) || self.typedefs.contains_key(self.text())
+    }
+
+    fn specifiers(&mut self) -> Result<(Specifiers, CType)> {
+        let mut s = Specifiers::default();
+        let (mut base, mut named): (Option<&str>, Option<CType>) = (None, None);
+        let (mut longs, mut short, mut signed, mut unsigned) = (0u8, false, false, false);
+        loop {
+            match self.text() {
+                "static" => s.is_static = true,
+                "extern" => s.is_extern = true,
+                "typedef" => s.is_typedef = true,
+                "const" => s.is_const = true,
+                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__persistent" => {}
+                "__interrupt" => {
+                    s.is_interrupt = true;
+                    self.i += 1;
+                    if self.text() == "(" {
+                        self.skip_group();
+                    }
+                    continue;
+                }
+                "void" => base = Some("void"),
+                "char" => base = Some("char"),
+                "int" => base = base.or(Some("int")),
+                "_Bool" | "__bit" => named = Some(CType::Bool),
+                "short" => short = true,
+                "long" => longs += 1,
+                "signed" => signed = true,
+                "unsigned" => unsigned = true,
+                "float" | "double" => return self.unsupported("variables de punto flotante (float, double)"),
+                "__int24" | "__uint24" => return self.unsupported("los enteros de 24 bits"),
+                "struct" | "union" => return self.unsupported("struct y union propias"),
+                "__bank" => return self.unsupported("__bank()"),
+                "__eeprom" => return self.unsupported("__eeprom"),
+                "enum" => {
+                    named = Some(self.enum_specifier()?);
+                    continue;
+                }
+                name => match self.typedefs.get(name) {
+                    Some(&ty) if base.is_none() && named.is_none() && longs == 0 && !short && !signed && !unsigned => named = Some(ty),
+                    _ => break,
+                },
+            }
+            self.i += 1;
+        }
+        let ty = if let Some(t) = named {
+            t
+        } else if base == Some("void") {
+            CType::Void
+        } else if base == Some("char") {
+            if signed {
+                SCHAR
+            } else {
+                UCHAR
+            }
+        } else if longs > 1 {
+            return self.unsupported("long long");
+        } else if longs == 1 {
+            if unsigned {
+                ULONG
+            } else {
+                LONG
+            }
+        } else if base == Some("int") || short || signed || unsigned {
+            if unsigned {
+                UINT
+            } else {
+                INT
+            }
+        } else {
+            return self.error(format!("se esperaba un tipo y hay '{}'", self.text()));
+        };
+        Ok((s, ty))
+    }
+
+    fn enum_specifier(&mut self) -> Result<CType> {
+        self.expect("enum")?;
+        if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) {
+            self.i += 1;
+        }
+        if self.eat("{") {
+            let mut previous: Option<String> = None;
+            while !self.eat("}") {
+                let line = self.line();
+                let name = self.identifier()?;
+                let value = if self.eat("=") {
+                    self.conditional()?
+                } else {
+                    match &previous {
+                        Some(p) => Expr {
+                            kind: ExprKind::Binary(BinaryOp::Add, Box::new(Expr { kind: ExprKind::Ident(p.clone()), line }), Box::new(Expr { kind: ExprKind::Int { value: 1, ty: INT }, line })),
+                            line,
+                        },
+                        None => Expr { kind: ExprKind::Int { value: 0, ty: INT }, line },
+                    }
+                };
+                self.unit.enumerators.push((name.clone(), value));
+                previous = Some(name);
+                if !self.eat(",") {
+                    self.expect("}")?;
+                    break;
+                }
+            }
+        }
+        Ok(INT)
+    }
+
+    /// Lo que no se admite en un declarador.
+    fn declarator_name(&mut self) -> Result<String> {
+        while matches!(self.text(), "const" | "volatile") {
+            self.i += 1;
+        }
+        if self.text() == "*" {
+            return self.unsupported("punteros");
+        }
+        if self.eat("__interrupt") {
+            return self.error("__interrupt va antes del tipo o entre el tipo y el nombre");
+        }
+        if self.text() == "(" {
+            return self.unsupported("punteros a funcion");
+        }
+        self.identifier()
+    }
+
+    fn external(&mut self) -> Result<()> {
+        let t = &self.t[self.i];
+        if t.kind == Kind::Pragma {
+            return self.pragma();
+        }
+        if self.eat(";") {
+            return Ok(());
+        }
+        if matches!(self.text(), "asm" | "__asm") && self.at(1) == "(" {
+            // el encabezado del dispositivo declara `asm("PORTA equ 05h");` para el ensamblador
+            self.i += 1;
+            self.skip_group();
+            self.expect(";")?;
+            return Ok(());
+        }
+        // `typedef union { ... } PORTAbits_t;` y `extern volatile ... __at(a)` del encabezado del dispositivo
+        if self.text() == "typedef" && matches!(self.at(1), "union" | "struct") && self.at(2) == "{" {
+            self.i += 2;
+            self.skip_group();
+            let name = self.identifier()?;
+            self.opaque.insert(name);
+            return self.expect(";");
+        }
+        if self.text() == "extern" {
+            let mut k = 0;
+            while !matches!(self.at(k), ";" | "" | "{") {
+                if self.at(k) == "__at" {
+                    while !matches!(self.text(), ";" | "") {
+                        self.i += 1;
+                    }
+                    return self.expect(";");
+                }
+                k += 1;
+            }
+        }
+        // prototipos de los intrinsecos de <xc.h>
+        if self.text() == "extern" && self.at(1) == "void" && matches!(self.at(2), "__nop" | "_delay" | "__clrwdt" | "__sleep") {
+            while !matches!(self.text(), ";" | "") {
+                self.i += 1;
+            }
+            return self.expect(";");
+        }
+        let line = self.line();
+        let (mut s, ty) = self.specifiers()?;
+        if self.eat(";") {
+            return Ok(()); // `enum { ... };`
+        }
+        loop {
+            if self.text() == "__interrupt" {
+                s.is_interrupt = true;
+                self.i += 1;
+                if self.text() == "(" {
+                    self.skip_group();
+                }
+            }
+            let name = self.declarator_name()?;
+            if self.text() == "(" {
+                return self.function(name, ty, s, line);
+            }
+            let decl = self.variable(name, ty, s, line)?;
+            if s.is_typedef {
+                if decl.array.is_some() {
+                    return self.unsupported("typedef de arreglos");
+                }
+                self.typedefs.insert(decl.name.clone(), ty);
+            } else {
+                self.unit.items.push(Item::Var(decl));
+            }
+            if !self.eat(",") {
+                return self.expect(";");
+            }
+        }
+    }
+
+    fn variable(&mut self, name: String, ty: CType, s: Specifiers, line: u32) -> Result<VarDecl> {
+        let mut array = None;
+        if self.eat("[") {
+            array = Some(if self.text() == "]" { None } else { Some(Box::new(self.conditional()?)) });
+            self.expect("]")?;
+            if self.text() == "[" {
+                return self.unsupported("arreglos de mas de una dimension");
+            }
+        }
+        if self.text() == "__at" {
+            return self.unsupported("__at() en variables propias");
+        }
+        let init = if self.eat("=") {
+            if self.eat("{") {
+                let mut list = Vec::new();
+                while !self.eat("}") {
+                    if self.text() == "{" || self.text() == "." || self.text() == "[" {
+                        return self.unsupported("inicializadores anidados o designados");
+                    }
+                    list.push(self.assignment()?);
+                    if !self.eat(",") {
+                        self.expect("}")?;
+                        break;
+                    }
+                }
+                Some(Initializer::List(list))
+            } else {
+                Some(Initializer::Expr(self.assignment()?))
+            }
+        } else {
+            None
+        };
+        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, array, init })
+    }
+
+    fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
+        self.expect("(")?;
+        let mut params = Vec::new();
+        if self.text() == "void" && self.at(1) == ")" {
+            self.i += 1;
+        }
+        while !self.eat(")") {
+            if self.text() == "..." {
+                return self.unsupported("funciones con argumentos variables");
+            }
+            let (_, ty) = self.specifiers()?;
+            if self.text() == "*" {
+                return self.unsupported("punteros");
+            }
+            let pname = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
+            if self.text() == "[" {
+                return self.unsupported("arreglos como parametro (son punteros)");
+            }
+            params.push((pname, ty));
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        let body = if self.eat(";") {
+            None
+        } else {
+            self.expect("{")?;
+            let mut v = Vec::new();
+            while !self.eat("}") {
+                if self.i >= self.t.len() {
+                    return self.error(format!("falta '}}' al final de la funcion '{name}'"));
+                }
+                v.push(self.statement()?);
+            }
+            Some(v)
+        };
+        self.unit.items.push(Item::Function(FunctionDef { name, ret, line, params, is_interrupt: s.is_interrupt, body }));
+        Ok(())
+    }
+
+    // ---- sentencias ---------------------------------------------------------------------------------
+
+    fn statement(&mut self) -> Result<Stmt> {
+        while self.t.get(self.i).is_some_and(|t| t.kind == Kind::Pragma) {
+            self.pragma()?;
+        }
+        let line = self.line();
+        let kind = match self.text() {
+            ";" => {
+                self.i += 1;
+                StmtKind::Empty
+            }
+            "{" => {
+                self.i += 1;
+                let mut v = Vec::new();
+                while !self.eat("}") {
+                    if self.i >= self.t.len() {
+                        return self.error("falta '}'");
+                    }
+                    v.push(self.statement()?);
+                }
+                StmtKind::Block(v)
+            }
+            "if" => {
+                self.i += 1;
+                let cond = self.parenthesized()?;
+                let then = Box::new(self.statement()?);
+                let other = if self.eat("else") { Some(Box::new(self.statement()?)) } else { None };
+                StmtKind::If(cond, then, other)
+            }
+            "while" => {
+                self.i += 1;
+                let cond = self.parenthesized()?;
+                StmtKind::While(cond, Box::new(self.statement()?))
+            }
+            "do" => {
+                self.i += 1;
+                let body = Box::new(self.statement()?);
+                self.expect("while")?;
+                let cond = self.parenthesized()?;
+                self.expect(";")?;
+                StmtKind::DoWhile(body, cond)
+            }
+            "for" => {
+                self.i += 1;
+                self.expect("(")?;
+                let init = if self.eat(";") {
+                    None
+                } else if self.is_type_start() {
+                    Some(Box::new(Stmt { kind: StmtKind::Decl(self.local_declaration()?), line }))
+                } else {
+                    let e = self.expression()?;
+                    self.expect(";")?;
+                    Some(Box::new(Stmt { kind: StmtKind::Expr(e), line }))
+                };
+                let cond = if self.text() == ";" { None } else { Some(self.expression()?) };
+                self.expect(";")?;
+                let step = if self.text() == ")" { None } else { Some(self.expression()?) };
+                self.expect(")")?;
+                StmtKind::For { init, cond, step, body: Box::new(self.statement()?) }
+            }
+            "switch" => {
+                self.i += 1;
+                let value = self.parenthesized()?;
+                StmtKind::Switch(value, Box::new(self.statement()?))
+            }
+            "case" => {
+                self.i += 1;
+                let value = self.conditional()?;
+                self.expect(":")?;
+                StmtKind::Case(value, Box::new(self.statement()?))
+            }
+            "default" => {
+                self.i += 1;
+                self.expect(":")?;
+                StmtKind::Default(Box::new(self.statement()?))
+            }
+            "break" => {
+                self.i += 1;
+                self.expect(";")?;
+                StmtKind::Break
+            }
+            "continue" => {
+                self.i += 1;
+                self.expect(";")?;
+                StmtKind::Continue
+            }
+            "return" => {
+                self.i += 1;
+                let value = if self.text() == ";" { None } else { Some(self.expression()?) };
+                self.expect(";")?;
+                StmtKind::Return(value)
+            }
+            "goto" => return self.unsupported("goto"),
+            "asm" | "__asm" => return self.unsupported("ensamblador en linea (asm)"),
+            _ if self.is_type_start() => StmtKind::Decl(self.local_declaration()?),
+            _ => {
+                if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) && self.at(1) == ":" {
+                    return self.unsupported("etiquetas y goto");
+                }
+                let e = self.expression()?;
+                self.expect(";")?;
+                StmtKind::Expr(e)
+            }
+        };
+        Ok(Stmt { kind, line })
+    }
+
+    fn local_declaration(&mut self) -> Result<Vec<VarDecl>> {
+        let line = self.line();
+        let (s, ty) = self.specifiers()?;
+        let mut out = Vec::new();
+        if self.eat(";") {
+            return Ok(out);
+        }
+        loop {
+            let name = self.declarator_name()?;
+            if self.text() == "(" {
+                return self.unsupported("prototipos dentro de una funcion");
+            }
+            let decl = self.variable(name, ty, s, line)?;
+            if s.is_typedef {
+                return self.unsupported("typedef dentro de una funcion");
+            }
+            out.push(decl);
+            if !self.eat(",") {
+                self.expect(";")?;
+                return Ok(out);
+            }
+        }
+    }
+
+    fn parenthesized(&mut self) -> Result<Expr> {
+        self.expect("(")?;
+        let e = self.expression()?;
+        self.expect(")")?;
+        Ok(e)
+    }
+
+    // ---- expresiones --------------------------------------------------------------------------------
+
+    fn expression(&mut self) -> Result<Expr> {
+        let mut e = self.assignment()?;
+        while self.text() == "," {
+            let line = self.line();
+            self.i += 1;
+            let right = self.assignment()?;
+            e = Expr { kind: ExprKind::Comma(Box::new(e), Box::new(right)), line };
+        }
+        Ok(e)
+    }
+
+    fn assignment(&mut self) -> Result<Expr> {
+        let target = self.conditional()?;
+        let op = match self.text() {
+            "=" => None,
+            "+=" => Some(BinaryOp::Add),
+            "-=" => Some(BinaryOp::Sub),
+            "*=" => Some(BinaryOp::Mul),
+            "/=" => Some(BinaryOp::Div),
+            "%=" => Some(BinaryOp::Mod),
+            "<<=" => Some(BinaryOp::Shl),
+            ">>=" => Some(BinaryOp::Shr),
+            "&=" => Some(BinaryOp::And),
+            "|=" => Some(BinaryOp::Or),
+            "^=" => Some(BinaryOp::Xor),
+            _ => return Ok(target),
+        };
+        let line = self.line();
+        self.i += 1;
+        let value = self.assignment()?;
+        Ok(Expr { kind: ExprKind::Assign { op, target: Box::new(target), value: Box::new(value) }, line })
+    }
+
+    fn conditional(&mut self) -> Result<Expr> {
+        let cond = self.binary(0)?;
+        if self.text() != "?" {
+            return Ok(cond);
+        }
+        let line = self.line();
+        self.i += 1;
+        let a = self.expression()?;
+        self.expect(":")?;
+        let b = self.conditional()?;
+        Ok(Expr { kind: ExprKind::Conditional(Box::new(cond), Box::new(a), Box::new(b)), line })
+    }
+
+    fn binary(&mut self, level: usize) -> Result<Expr> {
+        use BinaryOp::*;
+        const LEVELS: &[&[(&str, BinaryOp)]] = &[
+            &[("||", LogicalOr)],
+            &[("&&", LogicalAnd)],
+            &[("|", Or)],
+            &[("^", Xor)],
+            &[("&", And)],
+            &[("==", Eq), ("!=", Ne)],
+            &[("<", Lt), (">", Gt), ("<=", Le), (">=", Ge)],
+            &[("<<", Shl), (">>", Shr)],
+            &[("+", Add), ("-", Sub)],
+            &[("*", Mul), ("/", Div), ("%", Mod)],
+        ];
+        if level == LEVELS.len() {
+            return self.unary();
+        }
+        let mut left = self.binary(level + 1)?;
+        while let Some(&(_, op)) = LEVELS[level].iter().find(|(t, _)| *t == self.text()) {
+            let line = self.line();
+            self.i += 1;
+            let right = self.binary(level + 1)?;
+            left = Expr { kind: ExprKind::Binary(op, Box::new(left), Box::new(right)), line };
+        }
+        Ok(left)
+    }
+
+    /// El `(tipo)` de una conversion o de `sizeof`, si lo que sigue al `(` es un tipo.
+    fn type_in_parentheses(&mut self) -> Result<Option<CType>> {
+        if self.text() != "(" {
+            return Ok(None);
+        }
+        self.i += 1;
+        if !self.is_type_start() {
+            self.i -= 1;
+            return Ok(None);
+        }
+        let (_, ty) = self.specifiers()?;
+        if self.text() == "*" {
+            return self.unsupported("punteros");
+        }
+        self.expect(")")?;
+        Ok(Some(ty))
+    }
+
+    fn unary(&mut self) -> Result<Expr> {
+        let line = self.line();
+        let make = |kind| Ok(Expr { kind, line });
+        match self.text() {
+            "++" | "--" => {
+                let delta = if self.text() == "++" { 1 } else { -1 };
+                self.i += 1;
+                let target = Box::new(self.unary()?);
+                make(ExprKind::Step { target, delta, postfix: false })
+            }
+            "+" | "-" | "~" | "!" => {
+                let op = match self.text() {
+                    "+" => UnaryKind::Plus,
+                    "-" => UnaryKind::Neg,
+                    "~" => UnaryKind::Invert,
+                    _ => UnaryKind::Not,
+                };
+                self.i += 1;
+                let e = Box::new(self.unary()?);
+                make(ExprKind::Unary(op, e))
+            }
+            "&" => self.unsupported("tomar la direccion de una variable (&x): son punteros"),
+            "*" => self.unsupported("punteros (*p)"),
+            "sizeof" => {
+                self.i += 1;
+                match self.type_in_parentheses()? {
+                    Some(ty) => make(ExprKind::SizeofType(ty)),
+                    None => {
+                        let e = Box::new(self.unary()?);
+                        make(ExprKind::Sizeof(e))
+                    }
+                }
+            }
+            "(" => match self.type_in_parentheses()? {
+                Some(ty) => {
+                    let e = Box::new(self.unary()?);
+                    make(ExprKind::Cast(ty, e))
+                }
+                None => self.postfix(),
+            },
+            _ => self.postfix(),
+        }
+    }
+
+    fn postfix(&mut self) -> Result<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            let line = self.line();
+            match self.text() {
+                "(" => {
+                    let ExprKind::Ident(name) = &e.kind else { return self.unsupported("llamar a algo que no es el nombre de una funcion") };
+                    let name = name.clone();
+                    self.i += 1;
+                    let mut args = Vec::new();
+                    while !self.eat(")") {
+                        args.push(self.assignment()?);
+                        if !self.eat(",") {
+                            self.expect(")")?;
+                            break;
+                        }
+                    }
+                    e = Expr { kind: ExprKind::Call(name, args), line };
+                }
+                "[" => {
+                    self.i += 1;
+                    let index = self.expression()?;
+                    self.expect("]")?;
+                    e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(index)), line };
+                }
+                "." => {
+                    self.i += 1;
+                    let field = self.identifier()?;
+                    e = Expr { kind: ExprKind::Member(Box::new(e), field), line };
+                }
+                "->" => return self.unsupported("punteros (->)"),
+                "++" | "--" => {
+                    let delta = if self.text() == "++" { 1 } else { -1 };
+                    self.i += 1;
+                    e = Expr { kind: ExprKind::Step { target: Box::new(e), delta, postfix: true }, line };
+                }
+                _ => return Ok(e),
+            }
+        }
+    }
+
+    fn primary(&mut self) -> Result<Expr> {
+        let line = self.line();
+        let Some(t) = self.t.get(self.i) else { return self.error("falta una expresion") };
+        let make = |kind| Ok(Expr { kind, line });
+        match t.kind {
+            Kind::Number => {
+                let kind = self.number(&t.text)?;
+                self.i += 1;
+                make(kind)
+            }
+            Kind::Char => {
+                let v = expr::evaluate(std::slice::from_ref(t)).or_else(|e| self.error(e))?;
+                self.i += 1;
+                // un literal de caracter es `int`; su valor es el del `char` (sin signo)
+                make(ExprKind::Int { value: i128::from(v.bits as u8), ty: INT })
+            }
+            Kind::Str => {
+                let mut bytes = Vec::new();
+                while let Some(s) = self.t.get(self.i).filter(|t| t.kind == Kind::Str) {
+                    self.string(&s.text, &mut bytes)?;
+                    self.i += 1;
+                }
+                make(ExprKind::Str(bytes))
+            }
+            Kind::Ident if !KEYWORDS.contains(&t.text.as_str()) => {
+                self.i += 1;
+                make(ExprKind::Ident(t.text.clone()))
+            }
+            _ if t.text == "(" => self.parenthesized(),
+            _ => self.error(format!("no se esperaba '{}' en una expresion", t.text)),
+        }
+    }
+
+    /// El tipo de una constante entera sigue C99 6.4.4.1 con `int` de 16 bits.
+    fn number(&self, text: &str) -> Result<ExprKind> {
+        let lower = text.to_ascii_lowercase();
+        let hex = lower.starts_with("0x");
+        if !hex && !lower.starts_with("0b") && (lower.contains('.') || lower.contains('e')) {
+            let body = lower.trim_end_matches(['f', 'l']);
+            return match body.parse::<f64>() {
+                Ok(v) => Ok(ExprKind::Float(v)),
+                Err(_) => self.error(format!("'{text}' no es un numero valido")),
+            };
+        }
+        let v = expr::number(text).or_else(|e| self.error(e))?;
+        let suffix = &lower[lower.trim_end_matches(['u', 'l']).len()..];
+        let unsigned = suffix.contains('u');
+        let long = suffix.contains('l');
+        let decimal = !lower.starts_with('0');
+        let value = i128::from(v.bits);
+        let fits = |ty: CType| ty.wrap(value) == value;
+        let mut candidates = Vec::new();
+        for (ty, is_long) in [(INT, false), (UINT, false), (LONG, true), (ULONG, true)] {
+            if (long && !is_long) || (unsigned && ty.signed()) || (decimal && !unsigned && !ty.signed()) {
+                continue;
+            }
+            candidates.push(ty);
+        }
+        // como XC8: un decimal sin sufijo que no cabe en `long` es `unsigned long`
+        candidates.push(ULONG);
+        match candidates.into_iter().find(|&t| fits(t)) {
+            Some(ty) => Ok(ExprKind::Int { value, ty }),
+            None => self.error(format!("la constante {text} no cabe en 32 bits")),
+        }
+    }
+
+    fn string(&self, text: &str, out: &mut Vec<u8>) -> Result<()> {
+        let Some(inner) = text.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return self.unsupported("cadenas anchas (L\"...\")") };
+        let mut chars = inner.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                let mut buffer = [0u8; 4];
+                out.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+                continue;
+            }
+            let byte = match chars.next() {
+                Some('n') => 10,
+                Some('t') => 9,
+                Some('r') => 13,
+                Some('a') => 7,
+                Some('b') => 8,
+                Some('f') => 12,
+                Some('v') => 11,
+                Some('x') => {
+                    let mut v = 0u32;
+                    while let Some(d) = chars.peek().and_then(|d| d.to_digit(16)) {
+                        v = v * 16 + d;
+                        chars.next();
+                    }
+                    v as u8
+                }
+                Some(d) if d.is_digit(8) => {
+                    let mut v = d.to_digit(8).unwrap_or(0);
+                    for _ in 0..2 {
+                        let Some(n) = chars.peek().and_then(|d| d.to_digit(8)) else { break };
+                        v = v * 8 + n;
+                        chars.next();
+                    }
+                    v as u8
+                }
+                Some(other) => other as u8,
+                None => return self.error("cadena con '\\' al final"),
+            };
+            out.push(byte);
+        }
+        Ok(())
+    }
+}

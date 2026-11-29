@@ -3,10 +3,13 @@ name = "pyxpic-c"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "PyxPic: frontend de C (etapa 1: preprocesador, <xc.h> y las declaraciones del dispositivo)"
+description = "PyxPic: frontend de C (preprocesador, <xc.h>, analizador del subconjunto admitido y bajada a la IR)"
 
 [dependencies]
+pyxpic-frontend = { path = "../pyxpic-frontend" }
+pyxpic-ir = { path = "../pyxpic-ir" }
 
 [dev-dependencies]
 pyxpic-device = { path = "../pyxpic-device" }
+pyxpic-pic14 = { path = "../pyxpic-pic14" }
 serde_json = "1"
