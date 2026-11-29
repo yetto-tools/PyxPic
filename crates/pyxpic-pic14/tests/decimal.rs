@@ -69,11 +69,7 @@ fn a_constant_decimal_costs_nothing_in_the_pic() {
 
 #[test]
 fn a_decimal_that_is_not_an_integer_never_reaches_an_integer_silently() {
-    for (globals, frag) in [
-        ("RESULT: Const[uint8] = 0.5", "decimal"),
-        ("RESULT: Const[uint8] = 100 * 0.333", "decimal"),
-        ("RESULT: Const[uint8] = 7 / 2.0", "decimal"),
-    ] {
+    for (globals, frag) in [("RESULT: Const[uint8] = 0.5", "decimal"), ("RESULT: Const[uint8] = 100 * 0.333", "decimal"), ("RESULT: Const[uint8] = 7 / 2.0", "decimal")] {
         let e = konst(globals, "RESULT").expect_err(globals);
         assert!(e.contains("PYP2041") && e.contains(frag) && e.contains("solo existe al compilar"), "{globals}: {e}");
     }
@@ -93,11 +89,9 @@ fn a_decimal_that_is_not_an_integer_never_reaches_an_integer_silently() {
 #[test]
 fn const_without_a_type_takes_integers_too_and_checks_its_declaration() {
     assert_eq!(konst("N: Const = 40 + 2\nRESULT: Const[uint8] = N", "RESULT"), Ok(Some(42)));
-    for (globals, code, frag) in [
-        ("A: Const = 0.5\nA: Const = 0.25", "PYP2009", "ya esta declarado"),
-        ("A: Const\n", "PYP2007", "inicializarse"),
-        ("x: uint8 = 3\nA: Const = x", "PYP2011", "expresion constante"),
-    ] {
+    for (globals, code, frag) in
+        [("A: Const = 0.5\nA: Const = 0.25", "PYP2009", "ya esta declarado"), ("A: Const\n", "PYP2007", "inicializarse"), ("x: uint8 = 3\nA: Const = x", "PYP2011", "expresion constante")]
+    {
         let e = konst(globals, "A").expect_err(globals);
         assert!(e.contains(code) && e.contains(frag), "{globals}: {e}");
     }

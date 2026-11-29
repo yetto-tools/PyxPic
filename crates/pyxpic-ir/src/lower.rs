@@ -33,7 +33,10 @@ pub fn lower_unoptimized(prog: &Program) -> Module {
     for it in &prog.module.items {
         if let Item::Var(v) = it {
             // las tablas viven en la memoria de programa, no son globales
-            if prog.roms.iter().any(|t| t.0 == v.name.name) || prog.arrays.iter().any(|t| t.0 == v.name.name) || matches!(v.ann.kind, TypeExprKind::Clock(..) | TypeExprKind::Frequency(..) | TypeExprKind::OscMode(..) | TypeExprKind::Setting(..) | TypeExprKind::ConstAuto) {
+            if prog.roms.iter().any(|t| t.0 == v.name.name)
+                || prog.arrays.iter().any(|t| t.0 == v.name.name)
+                || matches!(v.ann.kind, TypeExprKind::Clock(..) | TypeExprKind::Frequency(..) | TypeExprKind::OscMode(..) | TypeExprKind::Setting(..) | TypeExprKind::ConstAuto)
+            {
                 continue;
             }
             let sym = &prog.globals[&v.name.name];
@@ -115,7 +118,9 @@ fn ann_type(te: &TypeExpr) -> Type {
         TypeExprKind::Fixed { base, .. } => Type::from_name(base).unwrap_or(Type::Error),
         TypeExprKind::Const(inner) => ann_type(inner),
         TypeExprKind::None => Type::Void,
-        TypeExprKind::Rom(_) | TypeExprKind::Array(..) | TypeExprKind::Clock(..) | TypeExprKind::Frequency(..) | TypeExprKind::OscMode(..) | TypeExprKind::Setting(..) | TypeExprKind::ConstAuto => Type::Error,
+        TypeExprKind::Rom(_) | TypeExprKind::Array(..) | TypeExprKind::Clock(..) | TypeExprKind::Frequency(..) | TypeExprKind::OscMode(..) | TypeExprKind::Setting(..) | TypeExprKind::ConstAuto => {
+            Type::Error
+        }
     }
 }
 

@@ -447,8 +447,12 @@ fn disasm_rejects_malformed_control_records_with_a_failing_exit_status() {
 fn clock_declaration_sets_fosc_and_rejects_a_conflicting_config() {
     let dir = tmp("clock-source");
     let src = dir.join("reloj.py");
-    std::fs::write(&src, "from pyxpic.device import PIC16F887\nCLOCK: Crystal
-FREQUENCY: 20MHz\n\n\ndef main() -> None:\n    pass\n").unwrap();
+    std::fs::write(
+        &src,
+        "from pyxpic.device import PIC16F887\nCLOCK: Crystal
+FREQUENCY: 20MHz\n\n\ndef main() -> None:\n    pass\n",
+    )
+    .unwrap();
     let out = dir.join("reloj.hex");
     let o = pyxpic(&root(), &["build", src.to_str().unwrap(), "-o", out.to_str().unwrap()]);
     assert!(o.status.success(), "{}", text(&o));
@@ -509,14 +513,28 @@ fn the_program_wins_over_the_profile_and_a_device_mismatch_is_a_clear_error() {
     let o = pyxpic(&dir, &["build", file.to_str().unwrap(), "--target", "ok"]);
     assert!(o.status.success(), "{}", text(&o));
     // el programa que declara su reloj manda sobre el del perfil, y se avisa
-    std::fs::write(&file, format!("from pyxpic.device import PIC16F887\nCLOCK: Internal
-FREQUENCY: 8MHz\n{}", BARE_MAIN)).unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            "from pyxpic.device import PIC16F887\nCLOCK: Internal
+FREQUENCY: 8MHz\n{}",
+            BARE_MAIN
+        ),
+    )
+    .unwrap();
     let o = pyxpic(&dir, &["build", file.to_str().unwrap(), "--target", "ok"]);
     let t = text(&o);
     assert!(o.status.success() && t.contains("aviso") && t.contains("manda el programa") && t.contains("Internal 8 MHz"), "{t}");
     // si el reloj es el mismo, no hay aviso
-    std::fs::write(&file, format!("from pyxpic.device import PIC16F887\nCLOCK: Crystal
-FREQUENCY: 20MHz\n{}", BARE_MAIN)).unwrap();
+    std::fs::write(
+        &file,
+        format!(
+            "from pyxpic.device import PIC16F887\nCLOCK: Crystal
+FREQUENCY: 20MHz\n{}",
+            BARE_MAIN
+        ),
+    )
+    .unwrap();
     let o = pyxpic(&dir, &["build", file.to_str().unwrap(), "--target", "ok"]);
     assert!(o.status.success() && !text(&o).contains("aviso"), "{}", text(&o));
 }
@@ -690,10 +708,7 @@ fn project_check_json_is_versioned_and_machine_readable() {
     let targets = v["targets"].as_array().unwrap();
     assert_eq!(targets.len(), 2);
     let ok = targets.iter().find(|t| t["name"] == "ok").unwrap();
-    assert_eq!(
-        (ok["status"].as_str(), ok["device"].as_str(), ok["clock"]["declaration"].as_str(), ok["config"]["WDTE"].as_str()),
-        (Some("ok"), Some("PIC16F887"), Some("Crystal 8MHz"), Some("ON"))
-    );
+    assert_eq!((ok["status"].as_str(), ok["device"].as_str(), ok["clock"]["declaration"].as_str(), ok["config"]["WDTE"].as_str()), (Some("ok"), Some("PIC16F887"), Some("Crystal 8MHz"), Some("ON")));
     assert!(ok["clock"]["description"].as_str().unwrap().contains("FOSC = HS") && ok["errors"].as_array().unwrap().is_empty());
     let mal = targets.iter().find(|t| t["name"] == "mal").unwrap();
     assert_eq!(mal["status"], "error");
@@ -789,8 +804,7 @@ fn set_dry_run_shows_the_changes_and_writes_nothing() {
 fn set_refuses_a_change_that_would_leave_the_profile_invalid_and_writes_nothing() {
     let dir = set_project("set-invalid");
     let before = toml_of(&dir);
-    for (arg, frag) in
-        [("clock=Internal 20MHz", "PYP2194"), ("clock=Crystal 24MHz", "PYP2194"), ("config.WDTE=QUIZAS", "WDTE"), ("config.NOEXISTE=1", "NOEXISTE"), ("device=PIC99X999", "desconocido")]
+    for (arg, frag) in [("clock=Internal 20MHz", "PYP2194"), ("clock=Crystal 24MHz", "PYP2194"), ("config.WDTE=QUIZAS", "WDTE"), ("config.NOEXISTE=1", "NOEXISTE"), ("device=PIC99X999", "desconocido")]
     {
         let o = pyxpic(&dir, &["project", "set", arg]);
         assert_eq!(o.status.code(), Some(1), "{arg}: {}", text(&o));

@@ -276,7 +276,9 @@ fn osc_mode_forces_a_mode_inside_its_range_and_auto_picks_the_datasheet_one() {
 
 #[test]
 fn the_clock_constants_are_available_and_exact() {
-    for (clock, hz) in [("CLOCK: Internal", 4_000_000u32), ("CLOCK: Internal\nFREQUENCY: 8MHz", 8_000_000), ("CLOCK: Crystal\nFREQUENCY: 11.0592MHz", 11_059_200), ("CLOCK_HZ: Const[uint32] = 2_000_000", 2_000_000)] {
+    for (clock, hz) in
+        [("CLOCK: Internal", 4_000_000u32), ("CLOCK: Internal\nFREQUENCY: 8MHz", 8_000_000), ("CLOCK: Crystal\nFREQUENCY: 11.0592MHz", 11_059_200), ("CLOCK_HZ: Const[uint32] = 2_000_000", 2_000_000)]
+    {
         let src = format!("from pyxpic.device import PIC16F887\n{clock}\nA: Const[uint32] = SOURCE_FREQ\nB: Const[uint32] = FOSC\nC: Const[uint32] = FCY\n\n\ndef main() -> None:\n    pass\n");
         let r = analyze(&src, &pack().target_profile());
         let p = r.program.unwrap_or_else(|| panic!("{clock}: {}", r.diagnostics.render(&src, "t.py")));
@@ -348,7 +350,12 @@ main:
 fn with_pll_profile() -> pyxpic_frontend::TargetProfile {
     // un dispositivo imaginario con PLL x4 / x8 (entrada de 4 a 16 MHz, solo cristal) y divisores 2 y 4; maximo 64 MHz
     let mut p = pyxpic_frontend::OscillatorProfile::pic16f887();
-    p.pll = Some(pyxpic_frontend::PllProfile { multipliers: vec![(4, vec![("PLLEN".into(), "ON".into())]), (8, vec![])], sources: vec![pyxpic_frontend::ClockKind::Crystal], min_input_hz: 4_000_000, max_input_hz: 16_000_000 });
+    p.pll = Some(pyxpic_frontend::PllProfile {
+        multipliers: vec![(4, vec![("PLLEN".into(), "ON".into())]), (8, vec![])],
+        sources: vec![pyxpic_frontend::ClockKind::Crystal],
+        min_input_hz: 4_000_000,
+        max_input_hz: 16_000_000,
+    });
     p.dividers = vec![(2, vec![]), (4, vec![])];
     let mut t = pack().target_profile();
     t.oscillator = Some(p);

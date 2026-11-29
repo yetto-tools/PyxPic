@@ -73,7 +73,10 @@ fn thirty_two_bit_signed_compare_negate_and_shifts_match_the_ir() {
     }
     for &v in &[0x1234_5678u64, 0xFFFF_FFFF, 0x8000_0001, 1] {
         for n in [0, 1, 7, 8, 9, 15, 16, 17, 24, 31] {
-            same(&format!("u: uint32 = {v}\ni: int32 = {}\nl: uint32 = 0\nr: uint32 = 0\nar: int32 = 0\n\n\ndef main() -> None:\n    global l, r, ar\n    l = u << {n}\n    r = u >> {n}\n    ar = i >> {n}\n", v as u32 as i32));
+            same(&format!(
+                "u: uint32 = {v}\ni: int32 = {}\nl: uint32 = 0\nr: uint32 = 0\nar: int32 = 0\n\n\ndef main() -> None:\n    global l, r, ar\n    l = u << {n}\n    r = u >> {n}\n    ar = i >> {n}\n",
+                v as u32 as i32
+            ));
         }
     }
     // cantidad variable
@@ -86,7 +89,9 @@ fn thirty_two_bit_signed_compare_negate_and_shifts_match_the_ir() {
 fn thirty_two_bit_multiply_divide_and_modulo_match_the_ir_including_zero() {
     for &a in &U {
         for &b in &[0u64, 1, 3, 255, 65_537, 0x1000_0001, 0xFFFF_FFFF] {
-            same(&format!("a: uint32 = {a}\nb: uint32 = {b}\nm: uint32 = 0\nq: uint32 = 0\nr: uint32 = 0\n\n\ndef main() -> None:\n    global m, q, r\n    m = a * b\n    q = a // b\n    r = a % b\n"));
+            same(&format!(
+                "a: uint32 = {a}\nb: uint32 = {b}\nm: uint32 = 0\nq: uint32 = 0\nr: uint32 = 0\n\n\ndef main() -> None:\n    global m, q, r\n    m = a * b\n    q = a // b\n    r = a % b\n"
+            ));
         }
     }
     for &a in &S {

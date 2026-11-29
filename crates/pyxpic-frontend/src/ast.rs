@@ -164,7 +164,11 @@ pub enum TypeExprKind {
     /// `Const[T]`
     Const(Box<TypeExpr>),
     /// `Fixed[int16, 2]` (escala decimal 10^n) o `QFixed[int16, 8]` (escala binaria 2^n): punto fijo sobre el entero `base`.
-    Fixed { binary: bool, base: String, scale: i128 },
+    Fixed {
+        binary: bool,
+        base: String,
+        scale: i128,
+    },
     /// `Const` sin tipo (`FACTOR: Const = 0.5`): el valor es una constante de compilacion y el tipo lo da el valor.
     ConstAuto,
     /// `uint8[16]`: arreglo de capacidad fija en RAM (solo a nivel de modulo).

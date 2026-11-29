@@ -72,7 +72,7 @@ fn the_product_of_two_fixed_values_rescales_with_a_16_bit_intermediate() {
     let (c, s) = same("voltage: Fixed[uint8, 2] = 1.10\ncurrent: Fixed[uint8, 2] = 0.50\npower: Fixed[uint8, 2] = 0\na: Fixed[uint8, 2] = 1.50\nb: Fixed[uint8, 2] = 1.25\nm: Fixed[uint8, 2] = 0\n\n\ndef main() -> None:\n    global power, m\n    power = voltage * current\n    m = a * b\n");
     assert_eq!(pic_global(&c, &s, "power"), 55);
     assert_eq!(pic_global(&c, &s, "m"), 187); // 1.50 x 1.25 = 1.875: trunca hacia cero
-    // con signo: -0.50 x -0.50 = 0.25 y -0.50 x 1.20 = -0.60
+                                              // con signo: -0.50 x -0.50 = 0.25 y -0.50 x 1.20 = -0.60
     let (c, s) = same("a: Fixed[int8, 2] = -0.50\nb: Fixed[int8, 2] = 1.20\nsq: Fixed[int8, 2] = 0\nm: Fixed[int8, 2] = 0\n\n\ndef main() -> None:\n    global sq, m\n    sq = a * a\n    m = a * b\n");
     assert_eq!(pic_global(&c, &s, "sq"), 25);
     assert_eq!(pic_global(&c, &s, "m"), -60);
@@ -157,7 +157,9 @@ fn fixed_point_errors_name_the_rule() {
 
 #[test]
 fn a_fixed_point_function_takes_and_returns_fixed_point_values() {
-    let (c, s) = same("out: Fixed[uint8, 2] = 0\n\n\ndef power(v: Fixed[uint8, 2], i: Fixed[uint8, 2]) -> Fixed[uint8, 2]:\n    return v * i\n\n\ndef main() -> None:\n    global out\n    out = power(1.10, 0.50)\n");
+    let (c, s) = same(
+        "out: Fixed[uint8, 2] = 0\n\n\ndef power(v: Fixed[uint8, 2], i: Fixed[uint8, 2]) -> Fixed[uint8, 2]:\n    return v * i\n\n\ndef main() -> None:\n    global out\n    out = power(1.10, 0.50)\n",
+    );
     assert_eq!(pic_global(&c, &s, "out"), 55);
 }
 
@@ -175,7 +177,8 @@ fn sixteen_bit_bases_use_a_32_bit_intermediate_and_say_so() {
     assert_eq!(pic_global(&c, &s, "fine"), 25370);
     assert_eq!(pic_global(&c, &s, "back"), 2537);
     // QFixed con 8 bits fraccionarios sobre 16 bits: 1.5 x 1.5 = 2.25 y -1.5 x 1.5
-    let (c, s) = same("q: QFixed[int16, 8] = 1.5\nn: QFixed[int16, 8] = -1.5\nr: QFixed[int16, 8] = 0\nm: QFixed[int16, 8] = 0\n\n\ndef main() -> None:\n    global r, m\n    r = q * q\n    m = n * q\n");
+    let (c, s) =
+        same("q: QFixed[int16, 8] = 1.5\nn: QFixed[int16, 8] = -1.5\nr: QFixed[int16, 8] = 0\nm: QFixed[int16, 8] = 0\n\n\ndef main() -> None:\n    global r, m\n    r = q * q\n    m = n * q\n");
     assert_eq!(pic_global(&c, &s, "r"), 576);
     assert_eq!(pic_global(&c, &s, "m"), -576);
 }

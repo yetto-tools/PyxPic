@@ -185,10 +185,8 @@ fn vars_cmd(args: &[String]) -> ExitCode {
     };
     let vars = pyxpic_frontend::basic::variables(&source);
     if json {
-        let items: Vec<serde_json::Value> = vars
-            .iter()
-            .map(|v| serde_json::json!({ "name": v.name, "kind": v.kind, "type": v.ty, "length": v.len, "line": v.line, "used": v.used, "detail": v.detail }))
-            .collect();
+        let items: Vec<serde_json::Value> =
+            vars.iter().map(|v| serde_json::json!({ "name": v.name, "kind": v.kind, "type": v.ty, "length": v.len, "line": v.line, "used": v.used, "detail": v.detail })).collect();
         let report = serde_json::json!({ "version": 1, "language": "basic", "device": pyxpic_frontend::basic::declared_device(&source), "variables": items });
         println!("{}", serde_json::to_string_pretty(&report).expect("el informe es JSON valido"));
     } else {

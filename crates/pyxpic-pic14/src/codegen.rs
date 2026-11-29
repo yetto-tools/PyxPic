@@ -2060,7 +2060,8 @@ impl<'a> Gen<'a> {
     // ---- comparadores y CVREF (pyxpic.periph.comparator y pyxpic.periph.vref, docs/sdk-comparador.md): registros y bits del Device Pack por nombre ----
     /// La espera de asentamiento que el datasheet pide tras encender el modulo (`ns`), en ciclos de instruccion exactos.
     fn settle(&mut self, ns: u32) -> Result<(), CodegenError> {
-        let hz = self.clock_hz.ok_or_else(|| CodegenError::Device("los comparadores y CVREF necesitan el reloj (declara 'CLOCK: Internal' y 'FREQUENCY: 4MHz') para la espera de asentamiento".into()))?;
+        let hz =
+            self.clock_hz.ok_or_else(|| CodegenError::Device("los comparadores y CVREF necesitan el reloj (declara 'CLOCK: Internal' y 'FREQUENCY: 4MHz') para la espera de asentamiento".into()))?;
         let cycles = pyxpic_frontend::adc::acquisition_cycles(hz, self.cpc, ns);
         self.delay(DelayUnit::Cycles, &Operand::Const { value: cycles as i128, ty: Type::Int { bits: 32, signed: false } })
     }

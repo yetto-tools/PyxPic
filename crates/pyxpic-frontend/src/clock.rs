@@ -269,7 +269,9 @@ pub fn resolve_with(profile: &OscillatorProfile, kind: ClockKind, hz: u32, mode:
                 _ if pll.multipliers.len() == 1 => pll.multipliers.first(),
                 _ => return Err(format!("PLL: On necesita el multiplicador: PLL: {} (valen {})", valid[0], valid.join(", "))),
             };
-            let Some((mult, cfg)) = entry else { return Err(format!("la PLL de este dispositivo no tiene multiplicador x{}; valen {}", if let Toggle::Mult(m) = t { m } else { 0 }, valid.join(", "))) };
+            let Some((mult, cfg)) = entry else {
+                return Err(format!("la PLL de este dispositivo no tiene multiplicador x{}; valen {}", if let Toggle::Mult(m) = t { m } else { 0 }, valid.join(", ")));
+            };
             sys *= *mult as u64;
             src.extra_config.extend(cfg.iter().cloned());
         }
@@ -278,7 +280,11 @@ pub fn resolve_with(profile: &OscillatorProfile, kind: ClockKind, hz: u32, mode:
     if let Some(d) = st.divider.filter(|d| *d != 1) {
         let Some((_, cfg)) = profile.dividers.iter().find(|x| x.0 == d) else {
             let valid: Vec<String> = profile.dividers.iter().map(|x| x.0.to_string()).collect();
-            return Err(if valid.is_empty() { "este dispositivo no tiene divisor de reloj: quita 'CLOCK_DIVIDER:' (o usa 1)".into() } else { format!("este dispositivo no tiene el divisor {d}; valen {}", valid.join(", ")) });
+            return Err(if valid.is_empty() {
+                "este dispositivo no tiene divisor de reloj: quita 'CLOCK_DIVIDER:' (o usa 1)".into()
+            } else {
+                format!("este dispositivo no tiene el divisor {d}; valen {}", valid.join(", "))
+            });
         };
         if sys % d as u64 != 0 {
             return Err(format!("{} no se divide en forma exacta entre {d}", fmt_hz(sys as u32)));
@@ -307,7 +313,9 @@ pub fn resolve_with(profile: &OscillatorProfile, kind: ClockKind, hz: u32, mode:
         }
     }
     // monitor de fallas y cambio de fuente
-    for (what, want, prof, name) in [("FAIL_SAFE_CLOCK", st.fail_safe, &profile.fail_safe, "monitor de fallas del oscilador"), ("CLOCK_SWITCHING", st.switching, &profile.switching, "cambio de fuente de reloj")] {
+    for (what, want, prof, name) in
+        [("FAIL_SAFE_CLOCK", st.fail_safe, &profile.fail_safe, "monitor de fallas del oscilador"), ("CLOCK_SWITCHING", st.switching, &profile.switching, "cambio de fuente de reloj")]
+    {
         let Some(on) = want else { continue };
         match prof {
             Some(p) => {

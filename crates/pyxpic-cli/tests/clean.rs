@@ -22,8 +22,7 @@ fn text(o: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
-const PROGRAM: &str =
-    "from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import RD0\n\nCLOCK: Internal
+const PROGRAM: &str = "from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import RD0\n\nCLOCK: Internal
 FREQUENCY: 4MHz\n\n\ndef main() -> None:\n    RD0.output()\n    while True:\n        RD0.toggle()\n";
 
 fn project(dir: &Path, targets: &str) {

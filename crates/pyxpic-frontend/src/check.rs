@@ -19,10 +19,10 @@ use crate::pwm::{self, PwmCall, PwmId, PwmOp, PwmTiming};
 use crate::regs::{RegCall, RegOp, BANK_BITS, WRITE_PROTECTED};
 use crate::spi::{self, SpiCall, SpiOp, SpiStart};
 use crate::target::RegInfo;
-use crate::units::Dim;
 use crate::text::{TextCall, TextOp};
 use crate::timer::{self, Gate, GateSource, TimerCall, TimerId, TimerOp, TimerSource, TimerStart};
 use crate::uart::{self, FmtPart, UartCall, UartOp, UartStart};
+use crate::units::Dim;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::*;
@@ -400,7 +400,15 @@ fn max_abs(t: Type) -> i128 {
 /// Un periodo de `cycles` ciclos de instruccion como tiempo legible (`32.768 ms`, `500 us`), segun el reloj y los relojes por ciclo.
 fn fmt_period(cycles: u64, hz: u32, cpc: u32) -> String {
     let ns = cycles as f64 * cpc as f64 * 1e9 / hz as f64;
-    let (v, unit) = if ns >= 1e9 { (ns / 1e9, "s") } else if ns >= 1e6 { (ns / 1e6, "ms") } else if ns >= 1e3 { (ns / 1e3, "us") } else { (ns, "ns") };
+    let (v, unit) = if ns >= 1e9 {
+        (ns / 1e9, "s")
+    } else if ns >= 1e6 {
+        (ns / 1e6, "ms")
+    } else if ns >= 1e3 {
+        (ns / 1e3, "us")
+    } else {
+        (ns, "ns")
+    };
     let text = format!("{v:.3}");
     format!("{} {unit}", text.trim_end_matches('0').trim_end_matches('.'))
 }
@@ -1413,7 +1421,15 @@ impl<'a> Checker<'a> {
                 let per = self.target.clocks_per_cycle.unwrap_or(4) as i128;
                 let (num, den) = (ns * hz as i128, per * 1_000_000_000);
                 if num % den != 0 {
-                    self.d.error("PYP2243", a.span, format!("TMR2.every: ese tiempo no cae en un numero entero de ciclos de instruccion a {} (un ciclo dura {} ns); el periodo de Timer2 es un multiplo exacto del ciclo", clock::fmt_hz(hz), per as f64 * 1e9 / hz as f64));
+                    self.d.error(
+                        "PYP2243",
+                        a.span,
+                        format!(
+                            "TMR2.every: ese tiempo no cae en un numero entero de ciclos de instruccion a {} (un ciclo dura {} ns); el periodo de Timer2 es un multiplo exacto del ciclo",
+                            clock::fmt_hz(hz),
+                            per as f64 * 1e9 / hz as f64
+                        ),
+                    );
                     return void(self);
                 }
                 let cycles = (num / den) as u64;
@@ -1871,7 +1887,11 @@ impl<'a> Checker<'a> {
                                 self.unit_arg(&k.value, Dim::Voltage, 1, "uV", "ADC.start: reference");
                                 if let Some(uv) = self.konst(&k.value) {
                                     match self.target.supply_uv {
-                                        Some((lo, hi)) if uv < lo as i128 || uv > hi as i128 => self.d.error("PYP2242", k.value.span, format!("ADC.start: reference={} V esta fuera de la alimentacion de {} ({} V a {} V)", uv as f64 / 1e6, self.target.name, lo as f64 / 1e6, hi as f64 / 1e6)),
+                                        Some((lo, hi)) if uv < lo as i128 || uv > hi as i128 => self.d.error(
+                                            "PYP2242",
+                                            k.value.span,
+                                            format!("ADC.start: reference={} V esta fuera de la alimentacion de {} ({} V a {} V)", uv as f64 / 1e6, self.target.name, lo as f64 / 1e6, hi as f64 / 1e6),
+                                        ),
                                         _ => reference_uv = Some(uv),
                                     }
                                 }
@@ -1887,7 +1907,16 @@ impl<'a> Checker<'a> {
                     // VDD menor de 3,0 V: el mismo criterio de low_voltage
                     let low = uv < 3_000_000;
                     match kwargs.iter().find(|k| k.name == "low_voltage") {
-                        Some(k) if cfg.low_voltage != low => self.d.error("PYP2172", k.name_span, format!("low_voltage={} contradice reference: con {} V la alimentacion {} menor de 3,0 V", if cfg.low_voltage { "True" } else { "False" }, uv as f64 / 1e6, if low { "es" } else { "no es" })),
+                        Some(k) if cfg.low_voltage != low => self.d.error(
+                            "PYP2172",
+                            k.name_span,
+                            format!(
+                                "low_voltage={} contradice reference: con {} V la alimentacion {} menor de 3,0 V",
+                                if cfg.low_voltage { "True" } else { "False" },
+                                uv as f64 / 1e6,
+                                if low { "es" } else { "no es" }
+                            ),
+                        ),
                         _ => cfg.low_voltage = low,
                     }
                 }
@@ -4125,7 +4154,12 @@ impl<'a> Checker<'a> {
             self.d.warning(
                 "PYP3016",
                 span,
-                format!("CLOCK: {} ({}) ocupa {}: dejan de estar disponibles para cualquier otro uso del programa (importarlos como E/S es el error PYP2150)", src.kind.name(), clock::fmt_hz(src.hz), pins.join(" y ")),
+                format!(
+                    "CLOCK: {} ({}) ocupa {}: dejan de estar disponibles para cualquier otro uso del programa (importarlos como E/S es el error PYP2150)",
+                    src.kind.name(),
+                    clock::fmt_hz(src.hz),
+                    pins.join(" y ")
+                ),
             );
         }
         self.clock_hz = Some(src.system_hz);

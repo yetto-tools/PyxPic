@@ -144,9 +144,7 @@ fn a_baud_rate_that_needs_brg16_is_rejected() {
 
 #[test]
 fn the_uart_pins_cannot_also_be_gpio() {
-    let src = uart_program(9600)
-        .replace("CLOCK:", "from pyxpic.periph.gpio import RB2\nCLOCK:")
-        .replace("    while True:", "    RB2.output()\n    while True:");
+    let src = uart_program(9600).replace("CLOCK:", "from pyxpic.periph.gpio import RB2\nCLOCK:").replace("    while True:", "    RB2.output()\n    while True:");
     let r = analyze(&src, &pack().target_profile());
     let text = r.diagnostics.render(&src, "t.py");
     assert!(r.program.is_none() && text.contains("PYP2150"), "{text}");

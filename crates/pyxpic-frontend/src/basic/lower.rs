@@ -279,7 +279,10 @@ impl<'a> Lw<'a> {
         for (p, (ch, _)) in self.adc_pins.clone() {
             if self.pin_out.contains_key(&p) {
                 let sp = self.pin_span.get(&p).copied().unwrap_or(Span::new(0, 0));
-                found.push((sp, format!("{} es analogico (AN{ch}) por READADC y tambien se usa como E/S digital (HIGH, LOW, TOGGLE, asignacion o lectura): un pin tiene una funcion a la vez", Self::pin_ident(p))));
+                found.push((
+                    sp,
+                    format!("{} es analogico (AN{ch}) por READADC y tambien se usa como E/S digital (HIGH, LOW, TOGGLE, asignacion o lectura): un pin tiene una funcion a la vez", Self::pin_ident(p)),
+                ));
             }
         }
         for (sp, msg) in found {
@@ -1232,7 +1235,12 @@ impl<'a> Lw<'a> {
                 }
                 BStmtKind::ClockSetting { name, word, value } => {
                     let e = value.map(|v| Box::new(self.int(s.span, v)));
-                    clock.push(Item::Var(VarDecl { span: s.span, name: Ident { name: (*name).into(), span: s.span }, ann: TypeExpr { span: s.span, kind: TypeExprKind::Setting(word.clone(), e) }, value: None }));
+                    clock.push(Item::Var(VarDecl {
+                        span: s.span,
+                        name: Ident { name: (*name).into(), span: s.span },
+                        ann: TypeExpr { span: s.span, kind: TypeExprKind::Setting(word.clone(), e) },
+                        value: None,
+                    }));
                 }
                 BStmtKind::Import { module, names } => {
                     for (n, _) in names {

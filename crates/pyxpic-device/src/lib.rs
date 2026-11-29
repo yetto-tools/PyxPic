@@ -627,7 +627,7 @@ fn read<T: for<'de> Deserialize<'de>>(dir: &Path, file: &str) -> Result<T, LoadE
 impl Oscillator {
     /// El perfil que consume el frontend.
     pub fn profile(&self) -> pyxpic_frontend::OscillatorProfile {
-        use pyxpic_frontend::{ClockKind, OscillatorProfile, OscillatorMode};
+        use pyxpic_frontend::{ClockKind, OscillatorMode, OscillatorProfile};
         let mut modes = Vec::new();
         for m in &self.modes {
             for s in &m.sources {

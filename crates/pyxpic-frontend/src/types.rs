@@ -20,7 +20,12 @@ pub enum Type {
     Decimal,
     /// Punto fijo: un entero de `bits` bits (con o sin signo) que representa `raw / factor`; `factor` es 10^scale (`Fixed`) o 2^scale
     /// (`QFixed`, `binary`). Solo existe en el verificador: la IR y el PIC ven el entero (`to_ir`).
-    Fixed { bits: u8, signed: bool, scale: u8, binary: bool },
+    Fixed {
+        bits: u8,
+        signed: bool,
+        scale: u8,
+        binary: bool,
+    },
     /// Marcador para suprimir errores en cascada.
     Error,
 }

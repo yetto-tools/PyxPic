@@ -24,8 +24,8 @@ pub mod target;
 pub mod text;
 pub mod timer;
 pub mod types;
-pub mod units;
 pub mod uart;
+pub mod units;
 
 pub use adc::{AdcCall, AdcClock, AdcConfig, AdcOp};
 pub use bits::BitsOp;

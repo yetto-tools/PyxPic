@@ -128,9 +128,7 @@ fn the_uart_echoes_on_rc6_and_rc7() {
 
 #[test]
 fn the_uart_pins_cannot_also_be_gpio() {
-    let src = uart_program()
-        .replace("CLOCK:", "from pyxpic.periph.gpio import RC6\nCLOCK:")
-        .replace("    while True:", "    RC6.output()\n    while True:");
+    let src = uart_program().replace("CLOCK:", "from pyxpic.periph.gpio import RC6\nCLOCK:").replace("    while True:", "    RC6.output()\n    while True:");
     let r = analyze(&src, &pack().target_profile());
     let text = r.diagnostics.render(&src, "t.py");
     assert!(r.program.is_none() && text.contains("PYP2150"), "{text}");
