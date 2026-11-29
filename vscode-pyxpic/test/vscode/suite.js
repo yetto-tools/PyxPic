@@ -177,6 +177,20 @@ const tests = [
     }
   }],
 
+  ["el autocompletado ofrece los registros y bits del PIC del programa", async () => {
+    const source = "from pyxpic.device import PIC16F628A\nfrom pyxpic.regs import \nSTATUS.\n";
+    let document = await open("registros.py", source);
+    document = await pyxpicLanguage(document);
+    const labels = async (line, column) => {
+      const list = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", document.uri, new vscode.Position(line, column));
+      return list.items.map((item) => (typeof item.label === "string" ? item.label : item.label.label));
+    };
+    const imported = await labels(1, "from pyxpic.regs import ".length);
+    assert.ok(imported.includes("PORTB") && !imported.includes("PORTD"), imported.slice(0, 20).join());
+    const bits = await labels(2, "STATUS.".length);
+    assert.ok(bits.includes("read") && bits.includes("Z"), bits.slice(0, 20).join());
+  }],
+
   ["BASIC: lenguaje, diagnósticos, compilación, pinout y recursos", async () => {
     const document = await open("basic/mal.bas", BASIC.replace("PAUSE 500\n  LOW", "PAUSE nada\n  LOW"));
     assert.equal(document.languageId, "pyxpic-basic");

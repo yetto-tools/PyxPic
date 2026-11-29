@@ -12,6 +12,7 @@ const k150 = require("./k150");
 const configure = require("./configure");
 const asmfile = require("./asmfile");
 const xc8 = require("./xc8");
+const regs = require("./regs");
 const welcome = require("./welcome");
 const pinout = require("./pinout");
 const resources = require("./resources");
@@ -174,8 +175,21 @@ function activate(context) {
       },
     }),
     vscode.languages.registerCompletionItemProvider("pyxpic", {
-      provideCompletionItems(document, position) {
+      async provideCompletionItems(document, position) {
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        // registros y bits del Device Pack del PIC activo (declarado o del perfil)
+        if (/regs\s+import|[A-Z]\w*\.\w*$/.test(prefix)) {
+          const hardware = await currentHardware();
+          const registers = hardware.devicesDir && hardware.detected ? regs.load(hardware.devicesDir, hardware.detected.name) : {};
+          const names = regs.completions(prefix, registers);
+          if (names) {
+            return names.map((name) => {
+              const item = new vscode.CompletionItem(name);
+              item.detail = `${hardware.detected.name} · pyxpic.regs`;
+              return item;
+            });
+          }
+        }
         return language.completions(prefix).map((name) => {
           const item = new vscode.CompletionItem(name);
           item.detail = language.info[name] || "PyxPic";

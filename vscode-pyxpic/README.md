@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.38.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.39.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -48,6 +48,10 @@ Con **XC8** instalado (y el Device Family Pack del chip), la extensión compila 
 - El PIC sale de `PROCESSOR 16F887` (ensamblador) o de un comentario `// PIC: 16F887` (C); si no está, se pregunta una vez.
 - Si el fuente usa `PSECT resetVec` o `intEntry`, se añaden sus opciones `-Wl` (0h y 4h). Otras opciones: `pyxpic.xc8Options`.
 - Se compila **un archivo**: los proyectos de varios fuentes o de MPLAB X no se contemplan. La sintaxis de MPASM antiguo no la admite PIC-AS.
+
+## Registros (`pyxpic.regs`)
+
+El autocompletado ofrece los registros del PIC del programa en `from pyxpic.regs import …`, sus métodos y bits tras `REGISTRO.` y las operaciones tras `REGISTRO.BIT.`. Salen del Device Pack, así que un 16F628A no ofrece `PORTD` ni `ANSEL`.
 
 ## Archivo suelto o proyecto
 
