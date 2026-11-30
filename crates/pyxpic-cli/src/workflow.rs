@@ -113,6 +113,7 @@ pub fn init(args: &[String]) -> ExitCode {
         }
     };
     let target = pack.target_profile();
+    let clock_given = clock.is_some();
     let clock = match clock {
         Some(c) => c,
         None => match target.default_clock_hz {
@@ -124,6 +125,11 @@ pub fn init(args: &[String]) -> ExitCode {
         },
     };
     if let Err(e) = pyxpic_frontend::parse_clock(&clock, &target) {
+        if !clock_given {
+            // el reloj por defecto sale de default_clock_hz como `Internal`: un chip sin oscilador interno (PIC16F876A) no lo admite
+            eprintln!("{device} no tiene reloj por defecto utilizable ({clock} no es valido): indica uno con --clock, por ejemplo --clock \"Crystal 20MHz\"");
+            return ExitCode::from(2);
+        }
         eprint!("{e}");
         eprintln!("--clock \"{clock}\" no es valido para {device}");
         return ExitCode::from(1);

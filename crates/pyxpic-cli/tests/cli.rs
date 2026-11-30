@@ -650,6 +650,18 @@ fn init_takes_a_device_alias_and_a_clock_and_validates_both_before_writing() {
 }
 
 #[test]
+fn init_without_clock_on_a_chip_without_internal_oscillator_asks_for_one() {
+    // PIC16F876A no tiene oscilador interno (#92): sin --clock el mensaje dice que hay que indicar uno y no crea nada
+    let dir = fresh("init-876a");
+    let o = pyxpic(&root(), &["init", dir.to_str().unwrap(), "--device", "PIC16F876A", "--devices-dir", &devices()]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("--clock") && text(&o).contains("Crystal 20MHz") && !text(&o).contains("PYP2194"), "{}", text(&o));
+    assert!(!dir.join("pyxpic.toml").exists() && !dir.join("main.py").exists());
+    let o = pyxpic(&root(), &["init", dir.to_str().unwrap(), "--device", "PIC16F876A", "--clock", "Crystal 20MHz", "--devices-dir", &devices()]);
+    assert!(o.status.success(), "{}", text(&o));
+}
+
+#[test]
 fn init_never_overwrites_an_existing_file() {
     let dir = tmp("init-exists");
     std::fs::write(dir.join("main.py"), "mi programa\n").unwrap();
