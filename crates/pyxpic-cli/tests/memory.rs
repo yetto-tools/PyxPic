@@ -140,7 +140,9 @@ fn another_device_reports_its_own_capacities_not_the_16f887_ones() {
 #[test]
 fn a_program_that_does_not_fit_in_ram_fails_like_build_and_prints_no_report() {
     let dir = tmp("full");
-    std::fs::write(dir.join("big.py"), "from pyxpic.device import PIC16F628A
+    std::fs::write(
+        dir.join("big.py"),
+        "from pyxpic.device import PIC16F628A
 CLOCK: Internal
 FREQUENCY: 4MHz
 buf: uint8[400]
@@ -149,7 +151,9 @@ buf: uint8[400]
 def main() -> None:
     while True:
         pass
-").unwrap();
+",
+    )
+    .unwrap();
     let o = pyxpic(&dir, &["memory", "big.py", "--devices-dir", root().join("devices").to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
     assert!(!text(&o).contains("Programa (flash)"), "{}", text(&o));
