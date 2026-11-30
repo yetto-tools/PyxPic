@@ -18,8 +18,22 @@ pub fn lower(prog: &Program) -> Module {
 }
 
 /// El programa tipado a IR tal como sale del frontend, sin optimizar: el oraculo con el que se comprueban las optimizaciones.
-#[allow(clippy::field_reassign_with_default)]
 pub fn lower_unoptimized(prog: &Program) -> Module {
+    lower_with(prog, None)
+}
+
+/// Como `lower` (o `lower_unoptimized`), con las marcas de linea para depurar: `source` es el texto analizado y `file` su nombre.
+pub fn lower_debug(prog: &Program, source: &str, file: &str, optimize: bool) -> Module {
+    let mut m = lower_with(prog, Some(source));
+    m.files = vec![file.to_string()];
+    if optimize {
+        crate::opt::optimize(&mut m);
+    }
+    m
+}
+
+#[allow(clippy::field_reassign_with_default)]
+fn lower_with(prog: &Program, source: Option<&str>) -> Module {
     let mut m = Module::default();
     m.device = prog.device.clone();
     m.clock_hz = prog.clock_hz;
@@ -62,6 +76,8 @@ pub fn lower_unoptimized(prog: &Program) -> Module {
         if let Item::Func(f) = it {
             let info = &prog.functions[fidx[&f.name.name]];
             let mut fl = FnLower {
+                source,
+                line: 0,
                 prog,
                 gidx: &gidx,
                 fidx: &fidx,
@@ -93,6 +109,9 @@ pub fn lower_unoptimized(prog: &Program) -> Module {
 }
 
 struct FnLower<'a> {
+    /// El fuente, solo al compilar para depurar, y la linea de la sentencia en curso.
+    source: Option<&'a str>,
+    line: u32,
     prog: &'a Program,
     gidx: &'a HashMap<String, usize>,
     fidx: &'a HashMap<String, usize>,
@@ -573,7 +592,21 @@ impl<'a> FnLower<'a> {
         }
     }
 
+    /// La marca de la linea en curso, si se compila para depurar (no abre un bloque nuevo en codigo muerto).
+    fn mark(&mut self) {
+        if self.source.is_some() && self.blocks[self.cur].1.is_none() {
+            let line = self.line;
+            self.blocks[self.cur].0.push(Inst::Line { file: 0, line });
+        }
+    }
+
     fn stmt(&mut self, s: &Stmt) {
+        if let Some(source) = self.source {
+            self.line = pyxpic_frontend::diag::line_col(source, s.span.start as usize).0 as u32;
+            if !matches!(s.kind, StmtKind::Label(_)) {
+                self.mark();
+            }
+        }
         match &s.kind {
             StmtKind::Pass | StmtKind::Global(_) => {}
             StmtKind::Label(l) => {
@@ -649,6 +682,7 @@ impl<'a> FnLower<'a> {
                 let (header, bodyb, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.terminate(Terminator::Jump(header));
                 self.cur = header;
+                self.mark();
                 self.cond(test, bodyb, exit);
                 self.cur = bodyb;
                 self.loops.push((exit, header));
@@ -1077,6 +1111,7 @@ impl<'a> FnLower<'a> {
     }
 
     fn for_range(&mut self, var: &Ident, args: &[Expr], body: &[Stmt]) {
+        let header_line = self.line;
         let vt = self.info(&args[0]).ty;
         let place = match self.lmap.get(&var.name) {
             Some(&i) => Place::Local(i),
@@ -1100,6 +1135,7 @@ impl<'a> FnLower<'a> {
         let (header, bodyb, latch, stepb, exit) = (self.new_block(), self.new_block(), self.new_block(), self.new_block(), self.new_block());
         self.terminate(Terminator::Jump(header));
         self.cur = header;
+        self.mark();
         let c = self.new_temp(Type::Bool);
         let (op, l, r) = if up { (CmpOp::Lt, Operand::Place(place), stop) } else { (CmpOp::Gt, Operand::Place(place), stop) };
         self.emit(Inst::Compare { dst: c, op, lhs: l, rhs: r });
@@ -1112,6 +1148,8 @@ impl<'a> FnLower<'a> {
         self.terminate(Terminator::Jump(latch));
 
         self.cur = latch;
+        self.line = header_line;
+        self.mark();
         let ut = Type::Int { bits: vt.bits() as u8, signed: false };
         let diff = self.new_temp(vt);
         let (a, b) = if up { (stop, Operand::Place(place)) } else { (Operand::Place(place), stop) };

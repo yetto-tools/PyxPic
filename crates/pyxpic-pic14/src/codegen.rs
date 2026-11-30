@@ -16,6 +16,7 @@ use pyxpic_ir::ir::{
 };
 
 use crate::asm::{assemble_fragment, AsmError, FragItem};
+use crate::debuginfo::{DebugFunction, DebugInfo, DebugVariable, LineRange, VariableKind};
 use crate::hex::Image;
 use crate::isa::{
     disassemble,
@@ -137,6 +138,8 @@ pub struct Options {
     pub analog_pins: BTreeMap<u8, (char, u8)>,
     /// Locales y temporales que no estan vivos a la vez comparten RAM (#26). Sin esto cada uno tiene su byte (para comparar).
     pub overlay: bool,
+    /// Generar `Compiled::debug`. No cambia el codigo.
+    pub debug: bool,
 }
 
 /// Registros del PIC16F887 (`devices/pic16f887/registers.json`, incluido en el binario) para los usos sin pack.
@@ -179,6 +182,7 @@ impl Default for Options {
             registers: builtin_registers(),
             analog_pins: builtin_analog_pins(),
             overlay: true,
+            debug: false,
         }
     }
 }
@@ -279,6 +283,8 @@ pub struct Compiled {
     pub ram_bytes: usize,
     /// Los mismos bytes repartidos por banco.
     pub ram_by_bank: [usize; 4],
+    /// Solo con `Options::debug`.
+    pub debug: Option<DebugInfo>,
 }
 
 // ---- ensamblado con etiquetas ---------------------------------------------------------------
@@ -287,6 +293,10 @@ type Label = usize;
 #[derive(Clone, Copy)]
 enum Item {
     Inst(Inst),
+    /// Depuracion, sin palabras: lo que sigue sale de (archivo, linea).
+    Mark(u16, u32),
+    /// Depuracion, sin palabras: los locales vivos a partir de aqui (indice en `Gen::live_sets`).
+    Live(u32),
     /// Una instruccion sobre un dato de otro banco (1 a 3), con la direccion ya reducida a 7 bits; `lower_banks` le pone el cambio de banco.
     Data(u8, Inst),
     Goto(Label),
@@ -697,6 +707,9 @@ struct Gen<'a> {
     force_isr: Option<bool>,
     /// Programa de mas de una pagina de 2048 palabras: cada llamada entre funciones carga PCLATH (docs/abi-pic14.md, 4).
     multi: bool,
+    /// Depuracion: los conjuntos de locales vivos que marcan los `Item::Live` (funcion, indices de local).
+    debug: bool,
+    live_sets: Vec<(usize, Vec<u32>)>,
 }
 
 impl<'a> Gen<'a> {
@@ -1333,10 +1346,23 @@ impl<'a> Gen<'a> {
         unsupported(format!("{what} en el {}: por ahora solo GPIO, esperas, registros, UART y el lenguaje", self.device))
     }
 
+    fn mark_live(&mut self, function: usize, alive: &std::collections::HashSet<Place>) {
+        let mut locals: Vec<u32> = alive.iter().filter_map(|p| if let Place::Local(i) = p { Some(*i) } else { None }).collect();
+        locals.sort_unstable();
+        self.asm.items.push(Item::Live(self.live_sets.len() as u32));
+        self.live_sets.push((function, locals));
+    }
+
     fn inst(&mut self, inst: &pyxpic_ir::ir::Inst) -> Result<(), CodegenError> {
         self.check_peripheral(inst)?;
         use pyxpic_ir::ir::Inst as I;
         match inst {
+            I::Line { file, line } => {
+                if self.debug {
+                    self.asm.items.push(Item::Mark(*file, *line));
+                }
+                Ok(())
+            }
             I::Copy { dst, src } => self.copy(*dst, src),
             I::Unary { dst, op, src } => self.unary(*dst, *op, src),
             I::Binary { dst, op, lhs, rhs } => self.binary(*dst, *op, lhs, rhs),
@@ -1482,11 +1508,18 @@ impl<'a> Gen<'a> {
             let next = order.get(pos + 1).copied();
             self.asm.place(bb_labels[b]);
             let block = &f.blocks[b];
-            for inst in &block.insts {
+            let live = self.debug.then(|| overlay::live_before(f));
+            for (k, inst) in block.insts.iter().enumerate() {
+                if let Some(live) = &live {
+                    self.mark_live(fi, &live[b][k]);
+                }
                 self.inst(inst).map_err(|e| match e {
                     CodegenError::Unsupported(s) => CodegenError::Unsupported(format!("{s} (en la funcion '{}')", f.name)),
                     other => other,
                 })?;
+            }
+            if let Some(live) = &live {
+                self.mark_live(fi, &live[b][block.insts.len()]);
             }
             match &block.term {
                 Terminator::Jump(t) => {
@@ -1588,6 +1621,8 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
         rt_order: Vec::new(),
         force_isr: None,
         multi,
+        debug: opts.debug,
+        live_sets: Vec::new(),
     };
     for &fi in &live {
         let l = g.asm.label(m.functions[fi].name.clone());
@@ -1747,6 +1782,11 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
             }
         }
     }
+    // depuracion: (direccion, linea o fin) y (direccion, conjunto de locales vivos o fin), y los tramos de cada funcion
+    let mut marks: Vec<(u32, Option<(u16, u32)>)> = Vec::new();
+    let mut lives: Vec<(u32, Option<u32>)> = Vec::new();
+    let mut current: Option<(usize, u32)> = None;
+    let mut spans: Vec<(usize, u32, u32)> = Vec::new();
     for (idx, it) in g.asm.items.iter().enumerate() {
         match it {
             Item::FuncStart(l) => {
@@ -1759,8 +1799,16 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
                         pc = (pc + 0x7FF) & !0x7FF; // la funcion empieza en la pagina siguiente
                     }
                 }
+                current = Some((*l, pc));
             }
-            Item::FuncEnd => {}
+            Item::FuncEnd => {
+                // los tramos de la ultima linea y de los ultimos locales vivos acaban con la funcion
+                marks.push((pc, None));
+                lives.push((pc, None));
+                if let Some((name, start)) = current.take() {
+                    spans.push((name, start, pc));
+                }
+            }
             Item::PageSet(_) | Item::PageHere => {
                 placed.push((pc, it, 0));
                 placed.push((pc + 1, it, 1));
@@ -1774,6 +1822,8 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
                 }
             }
             Item::Label(l) => addr_of[*l] = Some(pc),
+            Item::Mark(file, line) => marks.push((pc, Some((*file, *line)))),
+            Item::Live(set) => lives.push((pc, Some(*set))),
             other => {
                 placed.push((pc, other, 0));
                 pc += 1;
@@ -1831,10 +1881,78 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
         listing.push_str(&disassemble(&[*w], *a));
     }
 
+    let debug = opts.debug.then(|| debug_info(m, &g, &live, &marks, &lives, &spans));
     let globals = m.globals.iter().enumerate().map(|(i, gl)| GlobalSym { name: gl.name.clone(), addr: g.al.globals[i], ty: gl.ty, is_const: gl.is_const }).collect();
     let functions = live.iter().map(|&fi| (m.functions[fi].name.clone(), addr_of[g.fn_labels[&fi]].unwrap())).collect();
     let arrays = m.arrays.iter().enumerate().map(|(i, (n, len))| ArraySym { name: n.clone(), addr: g.al.arrays[i], len: *len }).collect();
-    Ok(Compiled { timing: g.timing, uart: g.uart_report, image, globals, arrays, functions, listing, flash_words, ram_bytes: g.al.used, ram_by_bank: g.al.by_bank })
+    Ok(Compiled { timing: g.timing, uart: g.uart_report, image, globals, arrays, functions, listing, flash_words, ram_bytes: g.al.used, ram_by_bank: g.al.by_bank, debug })
+}
+
+// ---- informacion de depuracion -----------------------------------------------------------------
+/// Junta tramos contiguos de `(direccion, valor)`: cada valor vale hasta la siguiente entrada.
+fn ranges<T: Copy>(entries: &[(u32, Option<T>)]) -> Vec<(u32, u32, T)> {
+    entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(start, value))| {
+            let end = entries.get(i + 1).map_or(start, |e| e.0);
+            value.filter(|_| end > start).map(|v| (start, end, v))
+        })
+        .collect()
+}
+
+fn debug_info(m: &Module, g: &Gen, live: &[usize], marks: &[(u32, Option<(u16, u32)>)], lives: &[(u32, Option<u32>)], spans: &[(usize, u32, u32)]) -> DebugInfo {
+    let mut lines: Vec<LineRange> = ranges(marks).into_iter().map(|(start, end, (file, line))| LineRange { start, end, file, line }).collect();
+    lines.sort_by_key(|l| l.start);
+    let functions = live
+        .iter()
+        .filter_map(|&fi| {
+            let label = g.fn_labels[&fi];
+            spans.iter().find(|s| s.0 == label).map(|&(_, start, end)| DebugFunction { name: m.functions[fi].name.clone(), start, end, is_interrupt: m.functions[fi].is_interrupt })
+        })
+        .collect();
+    let describe = |name: &str, function: Option<&str>, address: u16, ty: Type, kind: VariableKind, live: Option<Vec<(u32, u32)>>| DebugVariable {
+        name: name.to_string(),
+        function: function.map(str::to_string),
+        address,
+        bytes: size(ty).unwrap_or(1) as u16,
+        signed: ty.is_signed(),
+        boolean: ty == Type::Bool,
+        kind,
+        live,
+    };
+    let mut variables = Vec::new();
+    for (i, gl) in m.globals.iter().enumerate().filter(|(_, gl)| !gl.is_const) {
+        variables.push(describe(&gl.name, None, g.al.globals[i], gl.ty, VariableKind::Global, None));
+    }
+    for (i, (name, len)) in m.arrays.iter().enumerate() {
+        let mut v = describe(name, None, g.al.arrays[i], Type::Int { bits: 8, signed: false }, VariableKind::Array, None);
+        v.bytes = *len as u16;
+        variables.push(v);
+    }
+    let alive = ranges(lives);
+    for &fi in live {
+        let f = &m.functions[fi];
+        for (i, local) in f.locals.iter().enumerate().filter(|(_, l)| !l.name.is_empty()) {
+            // un parametro o local solapado solo tiene su valor mientras esta vivo; los del ensamblador en linea tienen byte propio
+            let tracked = f.asm.is_none().then(|| {
+                let mut out: Vec<(u32, u32)> = Vec::new();
+                for &(start, end, set) in &alive {
+                    let (function, locals) = &g.live_sets[set as usize];
+                    if *function == fi && locals.binary_search(&(i as u32)).is_ok() {
+                        match out.last_mut() {
+                            Some(last) if last.1 == start => last.1 = end,
+                            _ => out.push((start, end)),
+                        }
+                    }
+                }
+                out
+            });
+            let kind = if i < f.num_params { VariableKind::Parameter } else { VariableKind::Local };
+            variables.push(describe(&local.name, Some(&f.name), g.al.locals[&fi][i], local.ty, kind, tracked));
+        }
+    }
+    DebugInfo { files: m.files.clone(), lines, functions, variables }
 }
 
 // ---- temporizadores (pyxpic.periph.timer) ---------------------------------------------------------------

@@ -74,6 +74,7 @@ fn operand_ty(f: &Function, gty: &[Type], o: &Operand) -> Type {
 /// Todas las posiciones de operando de una instruccion (lecturas).
 fn operands_mut(inst: &mut Inst) -> Vec<&mut Operand> {
     match inst {
+        Inst::Line { .. } => vec![],
         Inst::Copy { src, .. } | Inst::Unary { src, .. } | Inst::Cast { src, .. } => vec![src],
         Inst::Binary { lhs, rhs, .. } | Inst::Compare { lhs, rhs, .. } => vec![lhs, rhs],
         Inst::Call { args, .. } => args.iter_mut().collect(),
@@ -114,7 +115,7 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
         | Inst::I2c { dst, .. }
         | Inst::Spi { dst, .. }
         | Inst::Uart { dst, .. } => dst.iter_mut().collect(),
-        Inst::PinCfg { .. } | Inst::PinSet { .. } | Inst::PinToggle { .. } | Inst::Delay { .. } | Inst::Pwm { .. } | Inst::ArrSet { .. } => vec![],
+        Inst::Line { .. } | Inst::PinCfg { .. } | Inst::PinSet { .. } | Inst::PinToggle { .. } | Inst::Delay { .. } | Inst::Pwm { .. } | Inst::ArrSet { .. } => vec![],
     }
 }
 
@@ -263,7 +264,7 @@ fn simplify_function(f: &mut Function, st: &mut Stats) {
             .blocks
             .iter()
             .map(|b| {
-                if b.insts.is_empty() {
+                if b.insts.iter().all(|i| matches!(i, Inst::Line { .. })) {
                     if let Terminator::Jump(t) = b.term {
                         Some(t)
                     } else {

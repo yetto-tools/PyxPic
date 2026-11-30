@@ -90,6 +90,28 @@ fn reach(m: &Module, from: usize, out: &mut BTreeSet<usize>) {
     }
 }
 
+/// Los valores vivos justo antes de cada instruccion de cada bloque; la ultima entrada es la del salto o retorno final.
+pub fn live_before(f: &Function) -> Vec<Vec<HashSet<Place>>> {
+    let entry = live_in(f);
+    f.blocks
+        .iter()
+        .map(|block| {
+            let mut alive: HashSet<Place> = successors(&block.term).into_iter().flat_map(|s| entry[s].iter().copied()).collect();
+            alive.extend(term_reads(&block.term).into_iter().filter(|p| is_slot(*p)));
+            let mut out = vec![alive.clone()];
+            for inst in block.insts.iter().rev() {
+                for d in written(inst) {
+                    alive.remove(&d);
+                }
+                alive.extend(read_places(inst).into_iter().filter(|p| is_slot(*p)));
+                out.push(alive.clone());
+            }
+            out.reverse();
+            out
+        })
+        .collect()
+}
+
 /// El grafo de interferencia de los locales y temporales de las funciones `live` (las que estan en ensamblador no participan).
 pub fn graph(m: &Module, live: &[usize], isr: &HashSet<usize>) -> Graph {
     let mut items = Vec::new();

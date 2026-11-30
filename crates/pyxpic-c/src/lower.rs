@@ -138,6 +138,8 @@ struct Lower<'a> {
     pending_intrinsics: Vec<Function>,
     body: Body,
     line: u32,
+    /// Poner `Inst::Line` al principio de cada sentencia.
+    debug: bool,
     /// La tabla de textos a la que apuntan los `const char *`: su indice en `module.roms`.
     texts: Option<usize>,
 }
@@ -159,7 +161,7 @@ impl Body {
 }
 
 /// Baja la unidad de traduccion a un modulo de IR. `symbols` son los registros del dispositivo.
-pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols) -> Result<Module> {
+pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool) -> Result<Module> {
     let mut l = Lower {
         file,
         symbols,
@@ -170,8 +172,12 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols) -> Result<Module>
         pending_intrinsics: Vec::new(),
         body: Body::empty(),
         line: 0,
+        debug,
         texts: None,
     };
+    if debug {
+        l.module.files = vec![file.to_string()];
+    }
     l.module.adc_acq_ns = 11_500;
     for (name, e) in &unit.enumerators {
         l.line = e.line;
@@ -1567,8 +1573,19 @@ impl Lower<'_> {
         r
     }
 
+    /// La marca de una linea, si se compila para depurar.
+    fn mark(&mut self, line: u32) {
+        if self.debug {
+            self.emit(Inst::Line { file: 0, line });
+        }
+    }
+
     fn statement(&mut self, s: &Stmt) -> Result<()> {
         self.line = s.line;
+        // un bloque y una etiqueta de `case` no son lineas donde parar por si mismos
+        if !matches!(s.kind, StmtKind::Block(_) | StmtKind::Case(..) | StmtKind::Default(_) | StmtKind::Empty) && self.body.blocks[self.body.current].1.is_none() {
+            self.mark(s.line);
+        }
         match &s.kind {
             StmtKind::Empty => {}
             StmtKind::Expr(e) => self.discard(e)?,
@@ -1595,6 +1612,7 @@ impl Lower<'_> {
                 let (test, inside, end) = (self.block(), self.block(), self.block());
                 self.go(test);
                 self.body.current = test;
+                self.mark(cond.line);
                 self.condition(cond, inside, end)?;
                 self.body.current = inside;
                 self.loop_body(body, end, test)?;
@@ -1608,6 +1626,7 @@ impl Lower<'_> {
                 self.loop_body(body, end, test)?;
                 self.go(test);
                 self.body.current = test;
+                self.mark(cond.line);
                 self.condition(cond, inside, end)?;
                 self.body.current = end;
             }
@@ -1619,7 +1638,10 @@ impl Lower<'_> {
                 l.go(test);
                 l.body.current = test;
                 match cond {
-                    Some(c) => l.condition(c, inside, end)?,
+                    Some(c) => {
+                        l.mark(c.line);
+                        l.condition(c, inside, end)?
+                    }
                     None => l.go(inside),
                 }
                 l.body.current = inside;
@@ -1627,6 +1649,7 @@ impl Lower<'_> {
                 l.go(next);
                 l.body.current = next;
                 if let Some(step) = step {
+                    l.mark(step.line);
                     l.discard(step)?;
                 }
                 l.go(test);

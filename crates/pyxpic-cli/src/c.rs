@@ -91,6 +91,7 @@ pub struct CArgs {
     pub timing: bool,
     pub optimize: bool,
     pub json: bool,
+    pub debug: bool,
 }
 
 /// El comentario `// PIC: 16F887` (la convencion de la extension de VS Code).
@@ -113,6 +114,7 @@ fn options_for(pack: &DevicePack, args: &CArgs) -> pyxpic_c::Options {
         program_words: pack.memory.program.words,
         include_dirs: args.include_dirs.clone(),
         defines: args.defines.clone(),
+        debug: args.debug,
     }
 }
 
@@ -165,8 +167,9 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
             return ExitCode::from(code);
         }
     };
-    let result = pyxpic_c::compile(&file.replace('\\', "/"), &source, &options_for(&pack, &args));
-    let mut found = diagnostics(file, &source, &result.diagnostics);
+    let name = if args.debug { crate::full_path(file) } else { file.replace('\\', "/") };
+    let result = pyxpic_c::compile(&name, &source, &options_for(&pack, &args));
+    let mut found = diagnostics(&name, &source, &result.diagnostics);
 
     // la configuracion como XC8: cada bit que no se pide queda borrado (en 1)
     let mut config = pack.config.build_words();
@@ -199,6 +202,7 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
         }
         let outcome = crate::backend_options(&pack, &[]).and_then(|mut o| {
             o.config = config.clone();
+            o.debug = args.debug;
             pyxpic_pic14::compile(&module, &o).map(|c| (c, module.clone())).map_err(|e| e.to_string())
         });
         match outcome {
@@ -224,6 +228,12 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
     if let Err(e) = std::fs::write(&out_path, compiled.image.to_intel_hex(16)) {
         eprintln!("no se pudo escribir '{out_path}': {e}");
         return ExitCode::from(2);
+    }
+    if args.debug {
+        if let Err(e) = crate::debugfile::write(&out_path, &pack.device.name, module.clock_hz, &compiled) {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
     }
     if args.listing {
         print!("{}", compiled.listing);

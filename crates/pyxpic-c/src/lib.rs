@@ -29,6 +29,8 @@ pub struct Options {
     pub include_dirs: Vec<PathBuf>,
     /// `-D NOMBRE` o `-D NOMBRE=valor`.
     pub defines: Vec<String>,
+    /// Poner las marcas de linea en la IR para depurar (no cambia el codigo).
+    pub debug: bool,
 }
 
 #[derive(Debug)]
@@ -155,7 +157,7 @@ pub fn compile(name: &str, source: &str, options: &Options) -> Compilation {
                     None => result.config.push((setting.clone(), value.clone())),
                 }
             }
-            lower::lower(name, &unit, &symbols)
+            lower::lower(name, &unit, &symbols, options.debug)
         });
         match lowered {
             Ok(mut module) => {

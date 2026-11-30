@@ -216,6 +216,7 @@ impl<'m> Machine<'m> {
 
     fn exec(&mut self, f: &Function, fr: &mut Frame, inst: &Inst) -> Result<(), Trap> {
         match inst {
+            Inst::Line { .. } => {}
             Inst::Copy { dst, src } => {
                 let v = self.read(fr, src);
                 self.write(f, fr, *dst, v);

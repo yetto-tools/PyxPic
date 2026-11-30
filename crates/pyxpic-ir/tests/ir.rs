@@ -67,6 +67,7 @@ fn verifier_rejects_ill_typed_ir() {
         asm: None,
     };
     let m = Module {
+        files: vec![],
         globals: vec![],
         adc_acq_ns: 0,
         roms: vec![],

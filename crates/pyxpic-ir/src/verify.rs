@@ -37,6 +37,7 @@ fn verify_fn(m: &Module, f: &Function, errs: &mut Vec<String>) {
         for (i, inst) in b.insts.iter().enumerate() {
             let dst_ok = |p: &Place| valid(*p);
             match inst {
+                Inst::Line { .. } => {}
                 Inst::Copy { dst, src } => {
                     if !dst_ok(dst) || ty(src) == Type::Error || m.place_ty(f, *dst) != ty(src) {
                         e(format!("{}: copy con tipos distintos", at(i)));

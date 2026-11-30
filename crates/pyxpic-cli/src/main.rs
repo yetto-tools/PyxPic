@@ -7,6 +7,7 @@ use pyxpic_pic14::{disassemble, Image};
 
 mod c;
 mod clean;
+mod debugfile;
 mod memory;
 mod monitor;
 mod project;
@@ -16,7 +17,7 @@ mod workflow;
 const USAGE: &str = "uso:
   pyxpic check [archivo.py] [opciones]
   pyxpic ir [archivo.py] [opciones]
-  pyxpic build [archivo.py] [-o salida.hex] [--listing] [--timing] [opciones]
+  pyxpic build [archivo.py] [-o salida.hex] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg para depurar
   pyxpic memory [archivo] [--details] [--format text|json] [opciones]   memoria usada por el programa (programa, RAM, pila), sin grabar nada
   pyxpic vars <archivo.bas | -> [--format text|json]     variables de un programa BASIC: predefinidas, DIM y SYMBOL, con tipo, linea y uso (- lee la entrada estandar)
   pyxpic monitor --list | --port COM3 [--baud 9600] | --sim programa     terminal serial (ver pyxpic monitor --help)
@@ -118,6 +119,7 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
         registers: pack.registers.clone(),
         analog_pins: analog_pins(pack),
         overlay: true,
+        debug: false,
     })
 }
 
@@ -279,10 +281,16 @@ fn pic_name(s: &str) -> String {
 }
 
 /// Ensambla un `.s` PIC14 con la sintaxis de pic-as a Intel HEX (ver docs/asm-pic14.md).
+/// La ruta completa de un fuente: el depurador lo abre desde otra carpeta.
+fn full_path(file: &str) -> String {
+    std::fs::canonicalize(file).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/")).unwrap_or_else(|_| file.to_string())
+}
+
 fn asm_cmd(args: &[String]) -> ExitCode {
     let mut file = None;
     let mut out_path: Option<String> = None;
     let mut listing = false;
+    let mut debug = false;
     let mut cpu: Option<String> = None;
     let mut devices_dir: Option<String> = None;
     let mut link_opts: Vec<String> = Vec::new();
@@ -291,6 +299,7 @@ fn asm_cmd(args: &[String]) -> ExitCode {
         match a.as_str() {
             "-o" => out_path = it.next().cloned(),
             "--listing" => listing = true,
+            "--debug" => debug = true,
             "--devices-dir" => devices_dir = it.next().cloned(),
             "--device" => cpu = it.next().cloned(),
             s if s.starts_with("-mcpu=") => cpu = Some(s["-mcpu=".len()..].to_string()),
@@ -348,6 +357,13 @@ fn asm_cmd(args: &[String]) -> ExitCode {
     if let Err(e) = std::fs::write(&out_path, asm.image.to_intel_hex(16)) {
         eprintln!("no se pudo escribir '{out_path}': {e}");
         return ExitCode::from(2);
+    }
+    if debug {
+        let device = name.clone().unwrap_or_default();
+        if let Err(e) = debugfile::write_assembly(&out_path, &device, &full_path(&file), &asm) {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
     }
     if listing {
         print!("{}", asm.listing);
@@ -496,6 +512,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     let mut stack = None;
     let mut out_path: Option<String> = None;
     let mut listing = false;
+    let mut debug = false;
     let mut details = false;
     let mut timing = false;
     let mut optimize = true;
@@ -513,6 +530,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             "--lang" => lang_arg = it.next().cloned(),
             "--target" => target_arg = it.next().cloned(),
             "--listing" => listing = true,
+            "--debug" => debug = true,
             "--details" => details = true,
             "--timing" => timing = true,
             "--no-opt" => optimize = false,
@@ -606,6 +624,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         c_args.timing = timing;
         c_args.optimize = optimize;
         c_args.json = json;
+        c_args.debug = debug;
         return c::compile(cmd, &file, c_args);
     }
     if c_args.mcpu.is_some() || !c_args.include_dirs.is_empty() || !c_args.defines.is_empty() {
@@ -754,7 +773,13 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         eprintln!("{file}: error: falta el dispositivo: declaralo en la primera linea del programa ('from pyxpic.device import PIC16F887') o en el perfil de un pyxpic.toml ([target.NOMBRE] device = \"PIC16F887\")");
         return ExitCode::from(1);
     }
-    let module = if optimize { pyxpic_ir::lower(&program) } else { pyxpic_ir::lower_unoptimized(&program) };
+    let module = if debug {
+        pyxpic_ir::lower_debug(&program, &src, &full_path(&file), optimize)
+    } else if optimize {
+        pyxpic_ir::lower(&program)
+    } else {
+        pyxpic_ir::lower_unoptimized(&program)
+    };
     if let Err(errs) = pyxpic_ir::verify(&module) {
         eprintln!("error interno: la IR generada no es valida:\n  {}", errs.join("\n  "));
         return ExitCode::from(70);
@@ -769,7 +794,10 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         eprintln!("{file}: error: {e}");
         return ExitCode::from(1);
     }
-    let opts = match backend_options(&pack, &settings) {
+    let opts = match backend_options(&pack, &settings).map(|mut o| {
+        o.debug = debug;
+        o
+    }) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("{file}: error: {e}");
@@ -799,6 +827,12 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     if let Err(e) = std::fs::write(&out_path, compiled.image.to_intel_hex(16)) {
         eprintln!("no se pudo escribir '{out_path}': {e}");
         return ExitCode::from(2);
+    }
+    if debug {
+        if let Err(e) = debugfile::write(&out_path, &pack.device.name, module.clock_hz, &compiled) {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
     }
     if listing {
         print!("{}", compiled.listing);

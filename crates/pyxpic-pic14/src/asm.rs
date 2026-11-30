@@ -41,6 +41,12 @@ pub struct Assembled {
     pub listing: String,
     /// (psect, direccion base, tamano en unidades de direccion) tras el enlace.
     pub psects: Vec<(String, u32, u32)>,
+    /// (primera direccion, fin sin incluir, linea del fuente) de lo que genero palabras de programa, para depurar.
+    pub lines: Vec<(u32, u32, u32)>,
+    /// Etiquetas de los psects de codigo, por direccion.
+    pub code_labels: Vec<(String, u32)>,
+    /// Etiquetas de los psects de datos: (nombre, direccion, bytes hasta la siguiente etiqueta o el final de su psect).
+    pub data_labels: Vec<(String, u32, u32)>,
 }
 
 // ---------------------------------------------------------------- entorno (lo que da el dispositivo)
@@ -1924,6 +1930,7 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     // ---- emision ---------------------------------------------------------------------------------
     let mut image = Image::new();
     let mut emitted: BTreeMap<usize, Vec<(u32, u16)>> = BTreeMap::new();
+    let mut lines: Vec<(u32, u32, u32)> = Vec::new();
     for it in &a.items {
         let p = &a.psects[it.psect];
         let addr0 = base[it.psect] + it.off;
@@ -2011,6 +2018,9 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
                 }
             }
         }
+        if !words.is_empty() {
+            lines.push((addr0, addr0 + words.len() as u32, it.line as u32));
+        }
         for (k, w) in words.into_iter().enumerate() {
             place(&mut image, &mut emitted, &mut errors, it.line, it.col, addr0 + k as u32, w);
         }
@@ -2056,7 +2066,27 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
     // no se devuelven los simbolos de xc.inc, solo los del programa
     let user: BTreeMap<String, i64> =
         syms.into_iter().filter(|(k, _)| a.labels.contains_key(k) || !(env.xc_symbols.contains_key(k) || env.regs.iter().any(|r| r.name == *k || k.starts_with(&format!("{}_", r.name))))).collect();
-    Ok(Assembled { image, warnings, symbols: user, listing, psects })
+    lines.sort_unstable();
+    let mut code_labels = Vec::new();
+    let mut data: Vec<(String, usize, u32)> = Vec::new();
+    for (name, &(p, off)) in &a.labels {
+        if a.psects[p].space == 0 {
+            code_labels.push((name.clone(), base[p] + off));
+        } else {
+            data.push((name.clone(), p, off));
+        }
+    }
+    code_labels.sort_by_key(|l| l.1);
+    data.sort_by_key(|d| (d.1, d.2));
+    let data_labels = data
+        .iter()
+        .enumerate()
+        .map(|(i, (name, p, off))| {
+            let next = data.get(i + 1).filter(|d| d.1 == *p).map_or(a.psects[*p].loc, |d| d.2);
+            (name.clone(), base[*p] + off, next.saturating_sub(*off))
+        })
+        .collect();
+    Ok(Assembled { image, warnings, symbols: user, listing, psects, lines, code_labels, data_labels })
 }
 
 /// Una palabra de configuracion a medio programar: su valor y los bits que alguna declaracion ya fijo.

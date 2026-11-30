@@ -34,6 +34,12 @@ pub enum Operand {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Inst {
+    /// Marca de depuracion (solo al compilar con informacion de depuracion): lo que sigue sale de esta linea del fuente `Module::files[file]`.
+    /// No lee ni escribe nada y no genera codigo.
+    Line {
+        file: u16,
+        line: u32,
+    },
     Copy {
         dst: Place,
         src: Operand,
@@ -251,6 +257,8 @@ pub struct Pin {
 
 #[derive(Clone, Debug, Default)]
 pub struct Module {
+    /// Los archivos fuente a los que se refieren las marcas `Inst::Line`.
+    pub files: Vec<String>,
     pub globals: Vec<Global>,
     /// Adquisicion del ADC en nanosegundos (`ADC.start(acquisition_us=...)`; por defecto el valor tipico de 11,5 us).
     pub adc_acq_ns: u32,

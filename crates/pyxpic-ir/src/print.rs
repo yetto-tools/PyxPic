@@ -57,6 +57,7 @@ pub fn print(m: &Module) -> String {
             let _ = writeln!(out, " bb{i}:");
             for inst in &b.insts {
                 let line = match inst {
+                    Inst::Line { file, line } => format!("; {}:{line}", m.files.get(*file as usize).map_or("?", String::as_str)),
                     Inst::Copy { dst, src } => format!("{} = {}", place(m, f, *dst), operand(m, f, src)),
                     Inst::Unary { dst, op, src } => format!("{} = {} {}", place(m, f, *dst), unary_sym(*op), operand(m, f, src)),
                     Inst::Binary { dst, op, lhs, rhs } => format!("{}: {} = {} {} {}", place(m, f, *dst), m.place_ty(f, *dst), operand(m, f, lhs), op.symbol(), operand(m, f, rhs)),
