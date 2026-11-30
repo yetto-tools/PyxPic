@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 514" width="980" height="514" role="img" aria-labelledby="t d">
+<title id="t">Pinout PIC16F628A</title><desc id="d">Patillaje del PIC16F628A (PDIP18) con el uso de cada pin en las pruebas de hardware</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="22" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PIC16F628A · PDIP18</text>
+<text x="24.0" y="60.0" font-size="13" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Pines según DS40044G p.4; el uso es el de las pruebas T01–T09 (docs/pruebas-hardware.md).</text>
+<rect x="430.0" y="100.0" width="120.0" height="250.0" rx="6" fill="#eef2ff" stroke="#1f2937" stroke-width="2.5"/>
+<path d="M476,100 a14,14 0 0 0 28,0" fill="#fff" stroke="#1f2937" stroke-width="2"/>
+<text x="490" y="225.0" font-size="16" font-weight="bold" fill="#1f2937" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" transform="rotate(-90 490 225.0)">PIC16F628A</text>
+<line x1="430.0" y1="121.0" x2="412.0" y2="121.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="117.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">1</text>
+<text x="404.0" y="125.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA2 / AN2/VREF</text>
+<line x1="550.0" y1="121.0" x2="568.0" y2="121.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="117.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">18</text>
+<text x="576.0" y="125.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA1 / AN1</text>
+<line x1="430.0" y1="147.0" x2="412.0" y2="147.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="143.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">2</text>
+<text x="404.0" y="151.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA3 / AN3/CMP1</text>
+<line x1="550.0" y1="147.0" x2="568.0" y2="147.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="143.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">17</text>
+<text x="576.0" y="151.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA0 / AN0</text>
+<line x1="430.0" y1="173.0" x2="412.0" y2="173.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="169.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">3</text>
+<text x="404.0" y="177.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA4 / T0CKI/CMP2</text>
+<line x1="550.0" y1="173.0" x2="568.0" y2="173.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="169.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">16</text>
+<text x="576.0" y="177.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA7 / OSC1/CLKIN</text>
+<line x1="430.0" y1="199.0" x2="412.0" y2="199.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="195.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">4</text>
+<text x="404.0" y="203.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA5 / MCLR/VPP</text>
+<text x="294.0" y="203.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">MCLR: 10 kΩ a VDD ►</text>
+<line x1="550.0" y1="199.0" x2="568.0" y2="199.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="195.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">15</text>
+<text x="576.0" y="203.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RA6 / OSC2/CLKOUT</text>
+<line x1="430.0" y1="225.0" x2="412.0" y2="225.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="221.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">5</text>
+<text x="404.0" y="229.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VSS</text>
+<text x="371.0" y="229.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VSS ►</text>
+<line x1="550.0" y1="225.0" x2="568.0" y2="225.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="221.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<text x="576.0" y="229.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VDD</text>
+<text x="609.0" y="229.0" font-size="12" fill="#1d4ed8" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">◄ VDD</text>
+<line x1="430.0" y1="251.0" x2="412.0" y2="251.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="247.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">6</text>
+<text x="404.0" y="255.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB0 / INT</text>
+<text x="329.0" y="255.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">T01·T02 LED · T08 salida ►</text>
+<line x1="550.0" y1="251.0" x2="568.0" y2="251.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="247.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">13</text>
+<text x="576.0" y="255.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB7 / T1OSI/PGD</text>
+<line x1="430.0" y1="277.0" x2="412.0" y2="277.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="273.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">7</text>
+<text x="404.0" y="281.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB1 / RX/DT</text>
+<text x="315.0" y="281.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">UART RX ►</text>
+<line x1="550.0" y1="277.0" x2="568.0" y2="277.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="273.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">12</text>
+<text x="576.0" y="281.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB6 / T1OSO/T1CKI/PGC</text>
+<line x1="430.0" y1="303.0" x2="412.0" y2="303.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="299.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">8</text>
+<text x="404.0" y="307.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB2 / TX/CK</text>
+<text x="315.0" y="307.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">UART TX ►</text>
+<line x1="550.0" y1="303.0" x2="568.0" y2="303.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="299.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">11</text>
+<text x="576.0" y="307.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB5</text>
+<line x1="430.0" y1="329.0" x2="412.0" y2="329.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="423.0" y="325.0" font-size="10" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">9</text>
+<text x="404.0" y="333.0" font-size="12" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB3 / CCP1</text>
+<text x="322.0" y="333.0" font-size="12" fill="#1d4ed8" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">T07 PWM ►</text>
+<line x1="550.0" y1="329.0" x2="568.0" y2="329.0" stroke="#1f2937" stroke-width="2" stroke-linecap="round" />
+<text x="557.0" y="325.0" font-size="10" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="576.0" y="333.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB4 / PGM</text>
+<text x="651.0" y="333.0" font-size="12" fill="#1d4ed8" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">◄ T02 pulsador</text>
+<text x="24.0" y="390.0" font-size="12" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Los pines marcados con ◄ / ► son los que usan las pruebas; el resto queda libre. Conecta todos los VDD y VSS del chip.</text>
+</svg>

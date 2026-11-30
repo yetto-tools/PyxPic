@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 640" width="1060" height="640" role="img" aria-labelledby="t d">
+<title id="t">Equipo de las pruebas en hardware</title><desc id="d">PC con USB, programador K150, placa con el PIC, adaptador USB-serie y osciloscopio DSO3D12 con sus conexiones</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="22" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Equipo y conexiones</text>
+<text x="24.0" y="60.0" font-size="13" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Qué se conecta a qué en el banco de pruebas.</text>
+<rect x="410.0" y="90.0" width="240.0" height="96.0" rx="8" fill="#eff6ff" stroke="#1f2937" stroke-width="1.8"/>
+<text x="530.0" y="118.0" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PC</text>
+<text x="530.0" y="140.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">MPLAB XC8 · PIC-AS · pyxpic</text>
+<text x="530.0" y="158.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">MicroBrn (K150) · terminal serie</text>
+<rect x="40.0" y="290.0" width="270.0" height="120.0" rx="8" fill="#f8fafc" stroke="#1f2937" stroke-width="1.8"/>
+<text x="175.0" y="318.0" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Programador K150</text>
+<text x="175.0" y="340.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">zócalo ZIF: el PIC se coloca aquí</text>
+<text x="175.0" y="358.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">para grabar y luego se pasa</text>
+<text x="175.0" y="376.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">a la placa de pruebas</text>
+<rect x="405.0" y="290.0" width="250.0" height="130.0" rx="8" fill="#ecfdf5" stroke="#1f2937" stroke-width="1.8"/>
+<text x="530.0" y="318.0" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Placa de pruebas con el PIC</text>
+<text x="530.0" y="340.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PIC en protoboard o zócalo</text>
+<text x="530.0" y="358.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">alimentación 3,3 V (o 5 V)</text>
+<text x="530.0" y="376.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">LED, pulsador, potenciómetro</text>
+<text x="530.0" y="394.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">10 kΩ en MCLR · 100 nF</text>
+<rect x="750.0" y="290.0" width="270.0" height="120.0" rx="8" fill="#f8fafc" stroke="#1f2937" stroke-width="1.8"/>
+<text x="885.0" y="318.0" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Adaptador USB-serie</text>
+<text x="885.0" y="340.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">CP210x u otro (niveles TTL)</text>
+<text x="885.0" y="358.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">TXD ↔ RX del PIC</text>
+<text x="885.0" y="376.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RXD ↔ TX del PIC · GND común</text>
+<rect x="405.0" y="500.0" width="250.0" height="90.0" rx="8" fill="#fef3c7" stroke="#1f2937" stroke-width="1.8"/>
+<text x="530.0" y="528.0" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Osciloscopio DSO3D12</text>
+<text x="530.0" y="550.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">sonda ×10 en el pin medido</text>
+<text x="530.0" y="568.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">pinza a GND de la placa</text>
+<polyline points="445,186 445,238 175,238 175,290" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="310.0" y="230.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">USB</text>
+<polyline points="615,186 615,238 885,238 885,290" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="750.0" y="230.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">USB</text>
+<polyline points="310,350 405,350" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="357.0" y="340.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">se pasa el chip</text>
+<polyline points="655,350 750,350" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="702.0" y="340.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">UART</text>
+<polyline points="530,420 530,500" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="540.0" y="462.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">sonda + pinza</text>
+<rect x="24.0" y="456.0" width="340.0" height="70.0" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="36.0" y="478.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">El PC no se conecta a la placa: solo al K150</text>
+<text x="36.0" y="496.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">(para grabar) y al adaptador USB-serie (para la UART).</text>
+<text x="36.0" y="514.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">El K150 no queda conectado a la placa al medir.</text>
+<text x="24.0" y="615.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Anota en cada resultado: modelo del PIC, versión de MicroBrn, adaptador, tensión de alimentación y ajustes del osciloscopio.</text>
+</svg>

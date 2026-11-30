@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 867" width="980" height="867" role="img" aria-labelledby="t d">
+<title id="t">T02 · Pulsador y LED · PIC16F628A</title><desc id="d">Esquema de conexion de T02 · Pulsador y LED para PIC16F628A (PDIP18): Alimentación: la de la prueba documentada es 3,3 V desde el adaptador USB-serie; 5 V solo si el adaptador y el resto lo admiten. Anótala en el resultado.; Pulsador en RB4 (pin 10): 10 kΩ a VDD y el pulsador a tierra (reposo en alto, pulsado en bajo). LED en RB0 (pin 6).</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="22" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">T02 · Pulsador y LED</text>
+<text x="24.0" y="60.0" font-size="14" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PIC16F628A · PDIP18 · reloj: INTOSC 4 MHz (interno)</text>
+<text x="24.0" y="80.0" font-size="12" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Pines según DS40044G p.4. Solo se dibujan los pines usados.</text>
+<rect x="390.0" y="118.0" width="200.0" height="532.0" rx="6" fill="#eef2ff" stroke="#1f2937" stroke-width="2.5"/>
+<path d="M476,118 a14,14 0 0 0 28,0" fill="#fff" stroke="#1f2937" stroke-width="2"/>
+<text x="490.0" y="152.0" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PIC16F628A</text>
+<text x="490.0" y="170.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">PDIP18</text>
+<line x1="390.0" y1="237.0" x2="360.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="384.0" y="232.0" font-size="11" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<text x="398.0" y="242.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VDD</text>
+<line x1="360.0" y1="237.0" x2="326.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<circle cx="326.0" cy="237.0" r="3.5" fill="#111827"/>
+<line x1="326.0" y1="207.0" x2="326.0" y2="197.0" stroke="#b91c1c" stroke-width="2" stroke-linecap="round" />
+<line x1="316.0" y1="197.0" x2="336.0" y2="197.0" stroke="#b91c1c" stroke-width="3" stroke-linecap="round" />
+<text x="326.0" y="191.0" font-size="12" fill="#b91c1c" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VDD</text>
+<line x1="326.0" y1="207.0" x2="326.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<g transform="translate(326.0 237.0) rotate(90.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<line x1="0" y1="0" x2="21.0" y2="0"/><line x1="29.0" y1="0" x2="50.0" y2="0"/><line x1="21.0" y1="-11" x2="21.0" y2="11"/><line x1="29.0" y1="-11" x2="29.0" y2="11"/>
+</g>
+<text x="338.0" y="266.0" font-size="12" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">100 nF</text>
+<line x1="326.0" y1="287.0" x2="326.0" y2="295.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="317.0" y1="295.0" x2="335.0" y2="295.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="320.0" y1="299.0" x2="332.0" y2="299.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="323.0" y1="303.0" x2="329.0" y2="303.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="320.0" y="203.0" font-size="1" fill="#1f2937" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<line x1="390.0" y1="355.0" x2="360.0" y2="355.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="384.0" y="350.0" font-size="11" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">4</text>
+<text x="398.0" y="360.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">MCLR (RA5)</text>
+<line x1="360.0" y1="355.0" x2="250.0" y2="355.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<circle cx="250.0" cy="355.0" r="3.5" fill="#111827"/>
+<g transform="translate(250.0 355.0) rotate(-90.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<polyline points="0.0,0.0 14.0,0.0 16.8,7.0 22.5,-7.0 28.2,7.0 33.8,-7.0 39.5,7.0 45.2,-7.0 48.0,0.0 62.0,0.0"/>
+</g>
+<text x="260.0" y="328.0" font-size="12" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">10 kΩ</text>
+<line x1="250.0" y1="293.0" x2="250.0" y2="283.0" stroke="#b91c1c" stroke-width="2" stroke-linecap="round" />
+<line x1="240.0" y1="283.0" x2="260.0" y2="283.0" stroke="#b91c1c" stroke-width="3" stroke-linecap="round" />
+<text x="250.0" y="277.0" font-size="12" fill="#b91c1c" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VDD</text>
+<text x="250.0" y="377.0" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">MCLRE = ON</text>
+<line x1="390.0" y1="473.0" x2="360.0" y2="473.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="384.0" y="468.0" font-size="11" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="398.0" y="478.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB4</text>
+<line x1="360.0" y1="473.0" x2="304.0" y2="473.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<circle cx="304.0" cy="473.0" r="3.5" fill="#111827"/>
+<g transform="translate(304.0 473.0) rotate(-90.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<polyline points="0.0,0.0 14.0,0.0 16.8,7.0 22.5,-7.0 28.2,7.0 33.8,-7.0 39.5,7.0 45.2,-7.0 48.0,0.0 62.0,0.0"/>
+</g>
+<text x="314.0" y="446.0" font-size="12" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">10 kΩ</text>
+<line x1="304.0" y1="411.0" x2="304.0" y2="401.0" stroke="#b91c1c" stroke-width="2" stroke-linecap="round" />
+<line x1="294.0" y1="401.0" x2="314.0" y2="401.0" stroke="#b91c1c" stroke-width="3" stroke-linecap="round" />
+<text x="304.0" y="395.0" font-size="12" fill="#b91c1c" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VDD</text>
+<g transform="translate(304.0 473.0) rotate(90.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<line x1="0" y1="0" x2="16" y2="0"/><line x1="34.0" y1="0" x2="50.0" y2="0"/>
+<circle cx="16" cy="0" r="3" fill="#fff"/><circle cx="34.0" cy="0" r="3" fill="#fff"/><line x1="10" y1="-13" x2="40.0" y2="-13"/><line x1="25.0" y1="-13" x2="25.0" y2="-24"/>
+</g>
+<text x="294.0" y="497.0" font-size="11" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">pulsador</text>
+<line x1="304.0" y1="523.0" x2="304.0" y2="531.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="295.0" y1="531.0" x2="313.0" y2="531.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="298.0" y1="535.0" x2="310.0" y2="535.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="301.0" y1="539.0" x2="307.0" y2="539.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="390.0" y1="591.0" x2="360.0" y2="591.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="384.0" y="586.0" font-size="11" fill="#475569" text-anchor="end" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">5</text>
+<text x="398.0" y="596.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">VSS</text>
+<line x1="360.0" y1="591.0" x2="326.0" y2="591.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="326.0" y1="591.0" x2="326.0" y2="601.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="326.0" y1="601.0" x2="326.0" y2="609.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="317.0" y1="609.0" x2="335.0" y2="609.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="320.0" y1="613.0" x2="332.0" y2="613.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="323.0" y1="617.0" x2="329.0" y2="617.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="590.0" y1="237.0" x2="620.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="596.0" y="232.0" font-size="11" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">6</text>
+<text x="582.0" y="242.0" font-size="13" fill="#1f2937" text-anchor="end" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">RB0</text>
+<line x1="620.0" y1="237.0" x2="632.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<circle cx="632.0" cy="237.0" r="3.5" fill="#111827"/>
+<line x1="632.0" y1="237.0" x2="632.0" y2="207.0" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" />
+<rect x="622.0" y="167.0" width="118.0" height="40.0" rx="4" fill="#fef3c7" stroke="#1f2937" stroke-width="1.5"/>
+<text x="681.0" y="184.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">DSO3D12</text>
+<text x="681.0" y="200.0" font-size="11" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">CH1 · sonda ×10</text>
+<line x1="730.0" y1="187.0" x2="808.0" y2="187.0" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" />
+<line x1="808.0" y1="187.0" x2="808.0" y2="219.0" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" />
+<line x1="808.0" y1="219.0" x2="808.0" y2="227.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="799.0" y1="227.0" x2="817.0" y2="227.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="802.0" y1="231.0" x2="814.0" y2="231.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="805.0" y1="235.0" x2="811.0" y2="235.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<text x="822.0" y="233.0" font-size="11" fill="#475569" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">pinza GND</text>
+<g transform="translate(632.0 237.0) rotate(0.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<polyline points="0.0,0.0 14.0,0.0 16.2,7.0 20.5,-7.0 24.8,7.0 29.2,-7.0 33.5,7.0 37.8,-7.0 40.0,0.0 54.0,0.0"/>
+</g>
+<text x="659.0" y="223.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">330 Ω</text>
+<line x1="686.0" y1="237.0" x2="698.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<g transform="translate(698.0 237.0) rotate(0.00)" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<line x1="0" y1="0" x2="16.0" y2="0"/><line x1="34.0" y1="0" x2="50.0" y2="0"/>
+<polygon points="16.0,-10 16.0,10 34.0,0" fill="#fde68a"/><line x1="34.0" y1="-10" x2="34.0" y2="10"/>
+<line x1="20.0" y1="-14" x2="28.0" y2="-24"/><line x1="26.0" y1="-12" x2="34.0" y2="-22"/>
+<polyline points="25.0,-23 28.0,-24 27.0,-21"/><polyline points="31.0,-21 34.0,-22 33.0,-19"/>
+</g>
+<text x="723.0" y="263.0" font-size="12" fill="#475569" text-anchor="middle" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">LED</text>
+<line x1="748.0" y1="237.0" x2="764.0" y2="237.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="764.0" y1="237.0" x2="764.0" y2="263.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="764.0" y1="263.0" x2="764.0" y2="271.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="755.0" y1="271.0" x2="773.0" y2="271.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="758.0" y1="275.0" x2="770.0" y2="275.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<line x1="761.0" y1="279.0" x2="767.0" y2="279.0" stroke="#111827" stroke-width="2" stroke-linecap="round" />
+<rect x="24.0" y="688.0" width="932.0" height="157.0" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="38.0" y="706.0" font-size="13" fill="#1f2937" text-anchor="start" font-weight="bold"  font-family="Segoe UI, Helvetica, Arial, sans-serif">Notas</text>
+<text x="38.0" y="727.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">• Alimentación: la de la prueba documentada es 3,3 V desde el adaptador USB-serie; 5 V solo si el adaptador y el resto lo admiten.</text>
+<text x="38.0" y="748.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">   Anótala en el resultado.</text>
+<text x="38.0" y="769.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">• Pulsador en RB4 (pin 10): 10 kΩ a VDD y el pulsador a tierra (reposo en alto, pulsado en bajo). LED en RB0 (pin 6).</text>
+<text x="38.0" y="790.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">• La sonda del osciloscopio mide el LED: tiempo de respuesta al pulsar y rebotes (con el pulsador en la entrada se ven en un segundo</text>
+<text x="38.0" y="811.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">   canal si el DSO3D12 lo tiene).</text>
+<text x="38.0" y="832.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal"  font-family="Segoe UI, Helvetica, Arial, sans-serif">• PIC16F628A: RB4 es entrada digital; los comparadores no afectan a PORTB.</text>
+</svg>
