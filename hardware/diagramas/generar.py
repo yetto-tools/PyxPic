@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Genera los diagramas de las pruebas en hardware (hardware/diagramas/*.svg).
+"""Genera las figuras de contexto de las pruebas en hardware: 00-procedimiento.svg y 01-equipo.svg.
+
+Los esquemas de montaje (Txx) y los pinouts los genera generar_pictorico.py con la skill diagramas-pictoricos.
 
     python hardware/diagramas/generar.py
 
@@ -800,18 +802,8 @@ def equipo():
 
 # ----------------------------------------------------------------------------------------------- todo
 def main():
+    """Solo las dos figuras de contexto (procedimiento y equipo). Los esquemas de montaje y los pinouts los genera generar_pictorico.py con la skill."""
     hechos = [procedimiento(), equipo()]
-    for k in ("887", "876a", "628a", "675"):
-        hechos.append(pinout(k))
-    hechos += [t01("887", 19).guardar(), t01("876a", 21).guardar(), t01("628a", 6).guardar(), t01("675", 2).guardar()]
-    hechos += [t02("887", 19, 33).guardar(), t02("876a", 21, 22).guardar(), t02("628a", 6, 10).guardar(), t02("675", 2, 3).guardar()]
-    hechos += [t03(k).guardar() for k in ("887", "876a", "628a")]
-    hechos += [t04e(k).guardar() for k in ("887", "876a", "628a")]
-    hechos += [t05e(k).guardar() for k in ("887", "876a", "628a", "675")]
-    hechos += [t06e(k).guardar() for k in ("887", "876a")]
-    hechos += [t07e(k).guardar() for k in ("887", "876a", "628a")]
-    hechos += [t08().guardar()]
-    hechos += [t09e(k).guardar() for k in ("887", "876a")]
     for h in hechos:
         print(os.path.relpath(h, RAIZ))
     print(len(hechos), "diagramas")

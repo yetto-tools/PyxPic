@@ -66,8 +66,9 @@ El procedimiento y el pinout de cada PIC:
 | PIC16F628A | [02-pinout-pic16f628a.svg](../hardware/diagramas/02-pinout-pic16f628a.svg) |
 | PIC12F675 | [02-pinout-pic12f675.svg](../hardware/diagramas/02-pinout-pic12f675.svg) (pines de DS41190G p.4; sin Device Pack) |
 
-Los esquemas de conexión de cada prueba y PIC están en `hardware/diagramas/` (`Txx-nombre-<pic>.svg`; la tabla de abajo los enlaza). Los números y nombres de pin de los tres PIC con Device Pack salen de `devices/*/pins.json`.
-Se regeneran con `python hardware/diagramas/generar.py` (solo biblioteca estándar).
+Los diagramas de montaje de cada prueba y PIC están en `hardware/diagramas/` (`Txx-nombre-<pic>.svg`; la tabla de abajo los enlaza). Son diagramas **pictóricos**, al estilo de los de PicBrnCraft: el chip visto desde arriba con su número y función en cada pata, cables de colores por función (rojo VDD, oscuro GND, naranja MCLR, verde salida, azul TX, violeta RX), piezas reconocibles (resistencia con su código de colores, LED con su polaridad, pulsador, potenciómetro, cristal, PCF8574, adaptador USB-serie y la sonda del DSO3D12), una tabla «pata → qué es → a dónde va» y los pasos para armarlo.
+Los números y nombres de pin salen de los datos de la skill `diagramas-pictoricos` (Device Packs de PyxPic `devices/*/pins.json` y DS41190G p.4 para el PIC12F675). En los PIC en DIP los pines de un puerto quedan repartidos a los **dos lados** del chip, y el dibujo lo respeta (un haz de cables por lado).
+Se regeneran con la skill [`diagramas-pictoricos`](https://github.com/yetto-tools/skill-diagramas): `DIAGRAMAS_SKILL=RUTA/skills/diagramas-pictoricos/scripts python hardware/diagramas/generar_pictorico.py` (`generar.py` solo genera las figuras de contexto `00-procedimiento.svg` y `01-equipo.svg`).
 
 **Son propuestas de montaje, todavía sin armar ni medir.** Valores típicos (330 Ω para un LED, 10 kΩ en MCLR y pulsadores, 4,7 kΩ en I²C, 22 pF con el cristal): compruébalos con tu alimentación y anota los que uses en el resultado.
 En los tres PIC con oscilador interno se usa INTOSC a 4 MHz; el PIC16F876A **no tiene oscilador interno** y lleva cristal de 4 MHz con dos condensadores de 22 pF (es lo que usa `examples/python/PIC16F876A/blink_serial.py`).
