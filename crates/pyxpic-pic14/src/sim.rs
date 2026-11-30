@@ -6,6 +6,8 @@
 //! PORTx/TRISx son registros planos y las interrupciones solo se fuerzan con `interrupt`.
 //! Fuente de la semantica: DS40001291H seccion 2 y tabla 15-2 (p.227).
 
+pub mod board;
+
 use crate::hex::Image;
 use crate::isa::{Dest, Inst};
 
@@ -71,6 +73,7 @@ pub struct Sim {
     t0_inhibit: u32,
     t1_pre: u32,
     t2_pre: u32,
+    t2_inhibit: bool,
     t2_post: u32,
     /// Ciclo exacto en que cada temporizador activo su bandera ("T0IF", "TMR1IF", "TMR2IF"); se guardan los primeros 4096.
     pub timer_events: Vec<(&'static str, u64)>,
@@ -123,6 +126,8 @@ pub struct Sim {
     pub i2c: crate::i2c_sim::I2cBus,
     /// El MSSP en modo SPI maestro (`spi.miso`, `spi.mosi`); ver `spi_sim.rs`.
     pub spi: crate::spi_sim::SpiBus,
+    /// El chip entero (interrupciones, pines, perro guardian): solo con `Sim::device`.
+    board: Option<Box<board::Board>>,
 }
 
 impl Sim {
@@ -149,6 +154,7 @@ impl Sim {
             t0_inhibit: 0,
             t1_pre: 0,
             t2_pre: 0,
+            t2_inhibit: false,
             t2_post: 0,
             timer_events: Vec::new(),
             adc_inputs: [0; 16],
@@ -182,6 +188,7 @@ impl Sim {
             ee_pending: (0, 0),
             i2c: Default::default(),
             spi: Default::default(),
+            board: None,
         };
         s.reset();
         s
@@ -217,6 +224,7 @@ impl Sim {
         self.pclath = 0;
         self.sp = 0;
         self.halted = false;
+        self.reset_board();
     }
 
     // ---- memoria ------------------------------------------------------------------------
@@ -226,6 +234,8 @@ impl Sim {
         match low {
             0x02 | 0x03 | 0x04 | 0x0A | 0x0B => low, // PCL, STATUS, FSR, PCLATH, INTCON en todos los bancos
             0x70..=0x7F => low,                      // RAM comun
+            // TMR0/OPTION_REG y PORTB/TRISB tambien estan en los bancos 2 y 3
+            0x01 | 0x06 => (addr & 0x80) | low,
             _ => addr & 0x1FF,
         }
     }
@@ -243,7 +253,16 @@ impl Sim {
         match f {
             0x02 => ((self.pc + 1) & 0xFF) as u8, // PCL
             0x0A => self.pclath & 0x1F,
-            _ => self.ram[Self::phys(self.bank_base() | f as usize)],
+            _ => self.fetch(Self::phys(self.bank_base() | f as usize)),
+        }
+    }
+
+    /// El valor que lee el programa en una direccion fisica: con el chip entero, `PORTx` es lo que hay en los pines.
+    fn fetch(&self, a: usize) -> u8 {
+        if self.board.is_some() && (0x05..=0x09).contains(&a) {
+            self.read_port(a - 0x05)
+        } else {
+            self.ram[a]
         }
     }
 
@@ -256,7 +275,7 @@ impl Sim {
         if a & 0x7F == 0 {
             0
         } else {
-            self.ram[Self::phys(a)]
+            self.fetch(Self::phys(a))
         } // INDF indirecto lee 00h
     }
 
@@ -283,7 +302,15 @@ impl Sim {
                     _ => {}
                 }
                 if a == 0x01 {
-                    self.t0_inhibit = 2;
+                    // 2 ciclos despues del de la escritura (que tambien pasa por el temporizador)
+                    self.t0_inhibit = if self.board.is_some() { 3 } else { 2 };
+                }
+                if a == 0x12 && self.board.is_some() && old & 0x04 == 0 && v & 0x04 != 0 {
+                    // al encender Timer2, el ciclo de la propia escritura no cuenta (medido en MPLAB)
+                    self.t2_inhibit = true;
+                }
+                if a == 0x06 && self.board.is_some() {
+                    self.touched_portb();
                 }
                 if a == 0x19 {
                     self.uart_tx_write(v);
@@ -355,11 +382,13 @@ impl Sim {
     }
 
     fn push(&mut self, addr: u16) {
+        self.pushed();
         self.stack[self.sp] = addr;
         self.sp = (self.sp + 1) & 7;
     }
 
     fn pop(&mut self) -> u16 {
+        self.popped();
         self.sp = (self.sp + 7) & 7;
         self.stack[self.sp]
     }
@@ -373,15 +402,24 @@ impl Sim {
 
     /// Ejecuta una instruccion. Devuelve false si el nucleo esta dormido (SLEEP).
     pub fn step(&mut self) -> bool {
+        if self.board.is_some() {
+            return self.device_step();
+        }
         if self.halted {
             return false;
         }
+        self.execute()
+    }
+
+    /// Una instruccion.
+    fn execute(&mut self) -> bool {
         let word = self.flash[self.pc as usize & 0x1FFF];
         let inst = Inst::decode(word).unwrap_or(Inst::Nop);
         // una instruccion que lee RCREG (1Ah, banco 0) saca el caracter del FIFO
         let pops_rcreg = self.bank_base() == 0 && file_read(inst) == Some(0x1A);
         // y leer SSPBUF (13h) baja BF
         let reads_sspbuf = self.bank_base() == 0 && file_read(inst) == Some(0x13);
+        let reads_portb = self.board.is_some() && file_read(inst) == Some(0x06) && self.bank_base() & 0x80 == 0;
         self.pcl_write = None;
         let mut cyc = 1u64;
         let mut skip = false;
@@ -525,6 +563,7 @@ impl Sim {
                 self.set_flag(Z, true);
             }
             Clrwdt => {
+                self.clear_watchdog();
                 self.set_flag(TO, true);
                 self.set_flag(PD, true);
             }
@@ -549,6 +588,9 @@ impl Sim {
         }
         if pops_rcreg {
             self.uart_pop();
+        }
+        if reads_portb {
+            self.touched_portb();
         }
         self.pc = next;
         self.cycles += cyc;
@@ -614,11 +656,15 @@ impl Sim {
                     self.ram[0x0C] |= 0x01; // TMR1IF
                     self.log("TMR1IF", now);
                 }
+                if self.board.is_some() {
+                    self.compare_match();
+                }
             }
         }
         // Timer2: TMR2ON = 1; al llegar TMR2 a PR2 se reinicia y cuenta el postescalador
         let t2con = self.ram[0x12];
-        if t2con & 0x04 != 0 {
+        if std::mem::take(&mut self.t2_inhibit) {
+        } else if t2con & 0x04 != 0 {
             self.t2_pre += 1;
             let pre = match t2con & 3 {
                 0 => 1,
@@ -642,6 +688,7 @@ impl Sim {
             }
         }
         self.pwm_drive_pins();
+        self.note_interrupt(now);
     }
 
     /// CCPxCON (modo PWM: CCPxM<3:2> = 11): al empezar el periodo (TMR2 == PR2) `CCPRxL:DCxB` pasa al registro esclavo.
