@@ -79,22 +79,25 @@ document.addEventListener('click',(e)=>{const b=e.target.closest('[data-command]
 document.querySelector('#send-form').addEventListener('submit',(e)=>{e.preventDefault();const t=val('send');vscode.postMessage({command:'send',text:t.value});t.value='';});
 window.addEventListener('message',(e)=>{const m=e.data;if(m.type==='line'){lines.push(m.text);if(lines.length>${MAX_LINES}){lines.shift();}const stick=log.scrollTop+log.clientHeight>=log.scrollHeight-8;const row=document.createElement('div');row.className=m.kind;row.textContent=m.text;log.appendChild(row);while(log.childElementCount>${MAX_LINES})log.firstChild.remove();if(stick)log.scrollTop=log.scrollHeight;}if(m.type==='status'){status.textContent=m.text;val('start').hidden=m.running;val('sim').hidden=m.running;val('stop').hidden=!m.running;}});`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic: Terminal serial</title></head><body><main>
-<header><h1>Terminal serial</h1><p id="status" role="status">Detenida</p></header>${error}
-<section class="controls">
+${error}
+<form id="send-form" class="send"><input id="send" type="text" aria-label="Mensaje a enviar" placeholder="Mensaje (Enter para enviar)"><select id="eol" aria-label="Fin de línea al enviar" title="Fin de línea al enviar (se aplica al iniciar)"><option value="lf">Nueva línea</option><option value="crlf">Ambos NL y CR</option><option value="cr">Retorno de carro</option><option value="none">Sin final de línea</option></select></form>
+<section class="bar">
 <label>Puerto<select id="port">${ports || "<option value=''>(sin puertos)</option>"}</select></label>
-<label>Velocidad<select id="baud">${bauds}</select></label>
+<label>Baudios<select id="baud">${bauds}</select></label>
+<button id="start" data-command="start">Iniciar</button><button id="stop" data-command="stop" hidden>Detener</button><button id="sim" class="secondary" data-command="sim" title="Ejecuta el archivo activo en el simulador">Simular archivo</button>
+<button class="icon secondary" data-command="refresh" title="Actualizar puertos" aria-label="Actualizar puertos">&#8635;</button>
+<button class="icon secondary" data-command="clear" title="Limpiar" aria-label="Limpiar">&#10005;</button>
+<button class="icon secondary" data-command="copy" title="Copiar todo" aria-label="Copiar todo">&#10064;</button>
+<span id="status" role="status">Detenida</span>
+</section>
+<details class="more"><summary>Opciones</summary><div class="bar">
 <label>Formato<select id="encoding"><option value="ascii">ASCII</option><option value="hex">Hexadecimal</option></select></label>
 <label>Filtro<input id="filter" type="text" placeholder="expresión regular"></label>
-<label>Fin de línea al enviar<select id="eol"><option value="lf">LF</option><option value="crlf">CR+LF</option><option value="cr">CR</option><option value="none">Nada</option></select></label>
 <label class="check"><input id="timestamps" type="checkbox"> Marcas de tiempo</label>
 <label class="check"><input id="send-hex" type="checkbox"> Enviar en hexadecimal (48 65 6C)</label>
-<div class="buttons"><button id="start" data-command="start">Iniciar</button><button id="stop" data-command="stop" hidden>Detener</button><button id="sim" data-command="sim" title="Ejecuta el archivo activo en el simulador">Simular archivo</button><button data-command="refresh">Actualizar puertos</button></div>
-<p class="hint">El fin de línea, el modo de envío y el filtro se aplican al iniciar.</p>
-</section>
+<span class="hint">El fin de línea, el modo de envío y el filtro se aplican al iniciar. El puerto lo abre la CLI (<code>pyxpic monitor</code>): deténla antes de grabar el PIC.</span>
+</div></details>
 <div id="log" class="log" role="log" aria-live="off" tabindex="0"></div>
-<div class="buttons"><button data-command="clear">Limpiar</button><button data-command="copy">Copiar</button></div>
-<form id="send-form" class="send"><input id="send" type="text" aria-label="Datos a enviar" placeholder="Enviar…"><button type="submit">Enviar</button></form>
-<p class="footnote">La terminal usa <code>pyxpic monitor</code>. El puerto lo abre la CLI: deténla antes de grabar el PIC.</p>
 </main><script nonce="${nonce}">${script}</script></body></html>`;
 }
 
