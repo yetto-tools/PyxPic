@@ -125,3 +125,44 @@ fn it_works_with_basic_and_in_a_project_and_reports_errors_like_build() {
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
     assert!(text(&o).contains("falta el dispositivo"), "{}", text(&o));
 }
+
+#[test]
+fn another_device_reports_its_own_capacities_not_the_16f887_ones() {
+    // PIC16F628A: 2048 palabras y 224 bytes de RAM (#64: probar un dispositivo alternativo)
+    let v = json(&root(), &[root().join("examples/python/pic16f628a/blink.py").to_str().unwrap()]);
+    assert_eq!(v["device"], "PIC16F628A");
+    assert_eq!((v["program"]["capacity"].as_u64(), v["program"]["word_bits"].as_u64()), (Some(2048), Some(14)));
+    assert_eq!(v["program"]["free"].as_u64().unwrap() + v["program"]["used"].as_u64().unwrap(), 2048);
+    assert_eq!(v["ram"]["chip_total"], 224);
+    assert_eq!(v["ram"]["banks"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn a_program_that_does_not_fit_in_ram_fails_like_build_and_prints_no_report() {
+    let dir = tmp("full");
+    std::fs::write(dir.join("big.py"), "from pyxpic.device import PIC16F628A
+CLOCK: Internal
+FREQUENCY: 4MHz
+buf: uint8[400]
+
+
+def main() -> None:
+    while True:
+        pass
+").unwrap();
+    let o = pyxpic(&dir, &["memory", "big.py", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(!text(&o).contains("Programa (flash)"), "{}", text(&o));
+    let b = pyxpic(&dir, &["build", "big.py", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert_eq!(b.status.code(), Some(1), "build y memory coinciden: {}", text(&b));
+}
+
+#[test]
+fn used_words_never_exceed_the_highest_address_and_free_adds_up() {
+    // 'used' cuenta palabras ocupadas, no la direccion mas alta (los huecos no suman); no fuerza un hueco concreto
+    let v = json(&root(), &[root().join("examples/python/uart/adc_serial.py").to_str().unwrap()]);
+    let used = v["program"]["used"].as_u64().unwrap();
+    let highest = v["program"]["highest_address_used"].as_u64().unwrap();
+    assert!(used <= highest, "{used} palabras usadas, direccion mas alta {highest}");
+    assert_eq!(v["program"]["free"].as_u64().unwrap() + used, v["program"]["capacity"].as_u64().unwrap());
+}
