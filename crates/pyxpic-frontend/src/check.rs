@@ -120,6 +120,14 @@ pub struct PinDecl {
     pub span: Span,
 }
 
+/// Un puerto completo importado con `from pyxpic.periph.gpio import PORTD`; sus pines se importan con el.
+#[derive(Clone, Debug)]
+struct PortDecl {
+    letter: char,
+    /// El pin solo de entrada del puerto (RE3), si lo hay: `output()` no tiene sentido.
+    input_only: Option<String>,
+}
+
 /// Uso de un pin a lo largo del programa (comprobacion global, sin importar el orden).
 #[derive(Default)]
 struct PinUse {
@@ -255,6 +263,7 @@ pub fn check(module: &Module, target: &TargetProfile, d: &mut Diagnostics) -> Ch
         pins: Vec::new(),
         pin_names: HashMap::new(),
         pin_uses: Vec::new(),
+        port_uses: BTreeMap::new(),
         declared_device: None,
         clock_hz: None,
         clock_defaulted: false,
@@ -478,6 +487,8 @@ struct Checker<'a> {
     pins: Vec<PinDecl>,
     pin_names: HashMap<String, usize>,
     pin_uses: Vec<PinUse>,
+    /// Puertos completos importados (`from pyxpic.periph.gpio import PORTD`): su uso se comprueba como el de un pin.
+    port_uses: BTreeMap<String, (PortDecl, PinUse)>,
     declared_device: Option<String>,
     clock_hz: Option<u32>,
     /// El reloj no se declaro y se uso el del dispositivo por defecto.
@@ -708,6 +719,7 @@ impl<'a> Checker<'a> {
         self.check_interrupt_sharing();
         self.check_stack_depth();
         self.check_pin_usage();
+        self.check_port_usage();
         self.check_timer_usage();
         self.check_pin_claims();
         self.check_adc_usage();
@@ -970,6 +982,10 @@ impl<'a> Checker<'a> {
         }
         if module == "pyxpic.regs" {
             for n in names {
+                if self.port_uses.contains_key(&n.name) {
+                    self.d.error("PYP2009", n.span, format!("'{0}' ya es el puerto de 'pyxpic.periph.gpio': {0}.read() y {0}.write(x) ya estan ahi; no lo importes tambien de 'pyxpic.regs'", n.name));
+                    continue;
+                }
                 let Some(regs) = &self.target.registers else {
                     self.d.error("PYP2130", n.span, "'pyxpic.regs' necesita un dispositivo: declara 'from pyxpic.device import PIC16F887'");
                     continue;
@@ -1011,18 +1027,23 @@ impl<'a> Checker<'a> {
         }
         if module == "pyxpic.periph.gpio" {
             for n in names {
+                if let Some(letter) = self.port_letter(&n.name) {
+                    self.import_port(&n.name, letter, n.span);
+                    continue;
+                }
                 match self.pin_info(&n.name) {
-                    Some(info) => {
-                        if !self.pin_names.contains_key(&n.name) {
-                            self.pin_names.insert(n.name.clone(), self.pins.len());
-                            self.pins.push(PinDecl { pin: n.name.clone(), port: info.port, bit: info.bit, input_only: info.input_only, analog: info.analog, span: n.span });
-                            self.pin_uses.push(PinUse::default());
-                        }
-                    }
+                    Some(info) => self.import_pin(&n.name, info, n.span),
                     None => {
                         let msg = match &self.target.pins {
                             Some(map) => {
-                                format!("'pyxpic.periph.gpio' no exporta '{}' en '{}' (pines de E/S: {})", n.name, self.target.name, map.keys().map(String::as_str).collect::<Vec<_>>().join(", "))
+                                let ports: Vec<String> = self.port_letters().into_iter().map(|c| format!("PORT{c}")).collect();
+                                format!(
+                                    "'pyxpic.periph.gpio' no exporta '{}' en '{}' (pines de E/S: {}; puertos: {})",
+                                    n.name,
+                                    self.target.name,
+                                    map.keys().map(String::as_str).collect::<Vec<_>>().join(", "),
+                                    ports.join(", ")
+                                )
                             }
                             None => format!("'{}' no es un nombre de pin valido (se espera algo como RD0)", n.name),
                         };
@@ -1226,6 +1247,52 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+    }
+
+    fn import_pin(&mut self, name: &str, info: PinInfo, span: Span) {
+        if !self.pin_names.contains_key(name) {
+            self.pin_names.insert(name.to_string(), self.pins.len());
+            self.pins.push(PinDecl { pin: name.to_string(), port: info.port, bit: info.bit, input_only: info.input_only, analog: info.analog, span });
+            self.pin_uses.push(PinUse::default());
+        }
+    }
+
+    /// Las letras de los puertos con pines de E/S en el dispositivo (solo con Device Pack).
+    fn port_letters(&self) -> Vec<char> {
+        let mut v: Vec<char> = self.target.pins.iter().flat_map(|m| m.values().map(|p| p.port)).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// `PORTD` -> `Some('D')` si el dispositivo tiene ese puerto.
+    fn port_letter(&self, name: &str) -> Option<char> {
+        let letter = name.strip_prefix("PORT")?;
+        let mut chars = letter.chars();
+        let c = chars.next().filter(|c| c.is_ascii_uppercase() && chars.next().is_none())?;
+        self.port_letters().contains(&c).then_some(c)
+    }
+
+    /// Importa el puerto completo: tambien importa sus pines (`output()`/`input()` configuran cada uno; `read`/`write` son el registro `PORTx`).
+    fn import_port(&mut self, name: &str, letter: char, span: Span) {
+        if self.port_uses.contains_key(name) {
+            return;
+        }
+        if self.reg_names.contains_key(name) {
+            self.d.error(
+                "PYP2009",
+                span,
+                format!("'{0}' ya es un registro de 'pyxpic.regs': importa el puerto solo de 'pyxpic.periph.gpio' ({0}.output(), {0}.input(), {0}.read(), {0}.write(x))", name),
+            );
+            return;
+        }
+        let mut pins: Vec<(String, PinInfo)> = self.target.pins.iter().flat_map(|m| m.iter().filter(|(_, p)| p.port == letter).map(|(n, p)| (n.clone(), p.clone()))).collect();
+        pins.sort_by_key(|(_, p)| p.bit);
+        let input_only = pins.iter().find(|(_, p)| p.input_only).map(|(n, _)| n.clone());
+        for (n, info) in pins {
+            self.import_pin(&n, info, span);
+        }
+        self.port_uses.insert(name.to_string(), (PortDecl { letter, input_only }, PinUse::default()));
     }
 
     fn pin_info(&self, name: &str) -> Option<PinInfo> {
@@ -3139,6 +3206,9 @@ impl<'a> Checker<'a> {
                 self.expr(&k.value);
             }
         }
+        if self.port_uses.contains_key(obj) {
+            return self.port_method(e, obj, method, args);
+        }
         let Some(&pi) = self.pin_names.get(obj) else {
             let hint = if self.pin_info(obj).is_some() { format!("; importalo con 'from pyxpic.periph.gpio import {obj}'") } else { String::new() };
             self.d.error("PYP2078", obj_span, format!("'{obj}' no es un pin importado{hint}"));
@@ -3200,6 +3270,95 @@ impl<'a> Checker<'a> {
                 }
                 _ => unreachable!(),
             },
+        }
+    }
+
+    /// `PORTD.output()`, `.input()`, `.read()`, `.write(x)` y `.write(x, mask)` (docs/sdk-gpio.md, "Puertos completos").
+    fn port_method(&mut self, e: &Expr, obj: &str, method: &str, args: &[Expr]) -> Type {
+        let fail = |this: &mut Self, args: &[Expr]| {
+            for a in args {
+                this.expr(a);
+            }
+            this.set(e, Type::Error, None)
+        };
+        let arities: &[usize] = match method {
+            "output" | "input" | "read" => &[0],
+            "write" => &[1, 2],
+            other => {
+                self.d.error("PYP2080", e.span, format!("un puerto no tiene el metodo '{other}' (disponibles: output, input, read, write)"));
+                return fail(self, args);
+            }
+        };
+        if !arities.contains(&args.len()) {
+            self.d.error("PYP2055", e.span, format!("'{obj}.{method}' no acepta {} argumento(s)", args.len()));
+            return fail(self, args);
+        }
+        let Some(info) = self.target.registers.as_ref().and_then(|r| r.get(obj)).cloned() else {
+            self.d.error("PYP2130", e.span, format!("el dispositivo '{}' no tiene el registro {obj}", self.target.name));
+            return fail(self, args);
+        };
+        match method {
+            "output" => {
+                if let Some(pin) = self.port_uses[obj].0.input_only.clone() {
+                    self.d.error("PYP2075", e.span, format!("el puerto '{obj}' tiene un pin solo de entrada ({pin}): configura sus pines uno a uno ({pin}.input() y los demas .output())"));
+                }
+                self.port_uses.get_mut(obj).unwrap().1.out_cfg = true;
+                self.mark_port_pins(obj, true);
+                self.set(e, Type::Void, None)
+            }
+            "input" => {
+                self.port_uses.get_mut(obj).unwrap().1.in_cfg = true;
+                self.mark_port_pins(obj, false);
+                self.set(e, Type::Void, None)
+            }
+            "read" => {
+                self.port_uses.get_mut(obj).unwrap().1.needs_cfg.get_or_insert(e.span);
+                self.reg_calls.insert(e.id, RegCall { reg: obj.to_string(), addr: info.addr, bit: None, op: RegOp::Read });
+                self.set(e, U8, None)
+            }
+            _ => {
+                self.port_uses.get_mut(obj).unwrap().1.needs_out.get_or_insert(e.span);
+                self.expect(&args[0], U8, Some(&format!("{obj}.write recibe un uint8")));
+                if let Some(mask) = args.get(1) {
+                    self.expect(mask, U8, Some(&format!("la mascara de {obj}.write es un uint8")));
+                    if self.konst(mask).is_none() {
+                        self.d.error("PYP2083", mask.span, format!("la mascara de {obj}.write debe ser una constante: decide al compilar que pines se tocan"));
+                    }
+                }
+                self.reg_calls.insert(e.id, RegCall { reg: obj.to_string(), addr: info.addr, bit: None, op: RegOp::Write });
+                self.set(e, Type::Void, None)
+            }
+        }
+    }
+
+    /// `PORTD.output()` / `.input()` configuran los pines del puerto: los usos de cada pin (`RD0.on()`) ya cuentan como configurados.
+    fn mark_port_pins(&mut self, obj: &str, output: bool) {
+        let letter = self.port_uses[obj].0.letter;
+        let idx: Vec<usize> = self.pins.iter().enumerate().filter(|(_, p)| p.port == letter).map(|(i, _)| i).collect();
+        for i in idx {
+            if output {
+                self.pin_uses[i].out_cfg = true;
+            } else {
+                self.pin_uses[i].in_cfg = true;
+            }
+        }
+    }
+
+    /// Como `check_pin_usage`, pero para los puertos completos.
+    fn check_port_usage(&mut self) {
+        #[allow(clippy::type_complexity)]
+        let ports: Vec<(String, Option<Span>, Option<Span>, bool, bool)> = self.port_uses.iter().map(|(n, (_, u))| (n.clone(), u.needs_out, u.needs_cfg, u.out_cfg, u.in_cfg)).collect();
+        for (name, needs_out, needs_cfg, out_cfg, in_cfg) in ports {
+            if let (Some(sp), false) = (needs_out, out_cfg) {
+                let msg = if in_cfg {
+                    format!("el puerto '{0}' solo se configura como entrada ({0}.input()); {0}.write necesita {0}.output()", name)
+                } else {
+                    format!("el puerto '{0}' nunca se configura como salida: llama a {0}.output()", name)
+                };
+                self.d.error("PYP2079", sp, msg);
+            } else if let (Some(sp), false, false) = (needs_cfg, out_cfg, in_cfg) {
+                self.d.error("PYP2081", sp, format!("el puerto '{0}' nunca se configura: llama a {0}.input() (o {0}.output())", name));
+            }
         }
     }
 

@@ -522,6 +522,23 @@ impl<'a> FnLower<'a> {
                     self.emit(Inst::Timer { call, dst: if reads { dst } else { None }, arg });
                 }
             }
+            ExprKind::MethodCall { args, .. } if self.prog.reg_calls.contains_key(&e.id) && args.len() == 2 && self.info(&args[1]).konst.is_some_and(|m| m & 0xFF != 0xFF) => {
+                // `PORTD.write(x, mask)`: PORTD = (PORTD & ~mask) | (x & mask). En el PIC16 leer PORTx da el nivel de los pines (docs/sdk-gpio.md)
+                let call = self.prog.reg_calls[&e.id].clone();
+                let mask = self.info(&args[1]).konst.unwrap() & 0xFF;
+                let u8_ty = Type::Int { bits: 8, signed: false };
+                let k = |v: i128| Operand::Const { value: v, ty: u8_ty };
+                let x = self.value(&args[0]);
+                let cur = self.new_temp(u8_ty);
+                self.emit(Inst::Reg { call: pyxpic_frontend::RegCall { op: RegOp::Read, ..call.clone() }, dst: Some(cur), arg: None });
+                let kept = self.new_temp(u8_ty);
+                self.emit(Inst::Binary { dst: kept, op: BinOp::BitAnd, lhs: Operand::Place(cur), rhs: k(!mask & 0xFF) });
+                let set = self.new_temp(u8_ty);
+                self.emit(Inst::Binary { dst: set, op: BinOp::BitAnd, lhs: x, rhs: k(mask) });
+                let out = self.new_temp(u8_ty);
+                self.emit(Inst::Binary { dst: out, op: BinOp::BitOr, lhs: Operand::Place(kept), rhs: Operand::Place(set) });
+                self.emit(Inst::Reg { call, dst: None, arg: Some(Operand::Place(out)) });
+            }
             ExprKind::MethodCall { args, .. } if self.prog.reg_calls.contains_key(&e.id) => {
                 let call = self.prog.reg_calls[&e.id].clone();
                 let arg = if call.op == RegOp::Write { Some(self.value(&args[0])) } else { None };
@@ -530,6 +547,13 @@ impl<'a> FnLower<'a> {
                 if !reads || dst.is_some() {
                     self.emit(Inst::Reg { call, dst: if reads { dst } else { None }, arg });
                 }
+            }
+            ExprKind::MethodCall { obj, method, .. } if !self.pin_idx.contains_key(obj) && obj.starts_with("PORT") => {
+                // `PORTD.output()` / `.input()`: cada pin del puerto, uno a uno (la configuracion de cada pin ya sabe del ANSEL y de ADCON1/CMCON)
+                let letter = obj.chars().nth(4).unwrap_or('?');
+                let output = method == "output";
+                let pins: Vec<usize> = self.prog.pins.iter().filter(|p| p.port == letter).map(|p| self.pin_idx[&p.pin]).collect();
+                self.emit(Inst::PortCfg { pins, output });
             }
             ExprKind::MethodCall { obj, method, args, .. } => {
                 let pin = self.pin_idx[obj];

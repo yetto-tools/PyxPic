@@ -407,6 +407,12 @@ impl<'m> Machine<'m> {
                 self.pin_out[*pin] = *output;
                 self.refresh_pin(*pin);
             }
+            Inst::PortCfg { pins, output } => {
+                for pin in pins {
+                    self.pin_out[*pin] = *output;
+                    self.refresh_pin(*pin);
+                }
+            }
             Inst::PinSet { pin, value } => {
                 self.pin_latch[*pin] = self.read(fr, value) != 0;
                 self.refresh_pin(*pin);

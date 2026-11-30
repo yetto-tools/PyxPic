@@ -79,6 +79,11 @@ pub enum Inst {
         pin: usize,
         output: bool,
     },
+    /// `PORTD.output()` / `PORTD.input()`: la direccion de todos los pines (del mismo puerto) y pasarlos a digital, con una sola escritura por registro.
+    PortCfg {
+        pins: Vec<usize>,
+        output: bool,
+    },
     /// `RD0.on()/off()/value(x)`: escribe el latch del pin (`value` es bool o u8; distinto de 0 = alto).
     PinSet {
         pin: usize,

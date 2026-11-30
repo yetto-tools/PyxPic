@@ -1177,6 +1177,61 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
+    /// `PORTD.output()` / `.input()`: lo mismo que `pin_cfg` para cada pin, pero con una escritura por registro (mascara) en vez de ocho.
+    fn port_cfg(&mut self, pins: &[usize], output: bool) -> Result<(), CodegenError> {
+        let ps: Vec<&Pin> = pins.iter().map(|&i| &self.m.pins[i]).collect();
+        let mut tris = 0u8;
+        let mut reg = 0u8;
+        for p in &ps {
+            let (r, b) = port_reg(p)?;
+            reg = r;
+            tris |= 1 << b;
+        }
+        let analog: Vec<u8> = ps.iter().filter_map(|p| p.analog).collect();
+        if !analog.is_empty() {
+            if self.registers.get("ANSEL").is_none() && self.registers.get("ADCON1").is_some() {
+                self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
+            } else if self.registers.get("ANSEL").is_none() {
+                let cmcon = self.reg_bank0("CMCON")?;
+                self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
+                self.asm.i(Movwf(cmcon));
+            } else {
+                // ANSEL (canales 0-7) y ANSELH (8-13) estan en el banco 3: una mascara por registro
+                let (lo, hi) = analog.iter().fold((0u8, 0u8), |(lo, hi), &an| if an < 8 { (lo | 1 << an, hi) } else { (lo, hi | 1 << (an - 8)) });
+                self.asm.i(Bsf(STATUS, BIT_RP0));
+                self.asm.i(Bsf(STATUS, BIT_RP1));
+                for (r, mask) in [(ANSEL, lo), (ANSELH, hi)] {
+                    self.clear_mask(r, mask);
+                }
+                self.asm.i(Bcf(STATUS, BIT_RP0));
+                self.asm.i(Bcf(STATUS, BIT_RP1));
+            }
+        }
+        self.asm.i(Bsf(STATUS, BIT_RP0));
+        if output {
+            self.clear_mask(reg, tris);
+        } else if tris.count_ones() == 1 {
+            self.asm.i(Bsf(reg, tris.trailing_zeros() as u8));
+        } else {
+            self.asm.i(Movlw(tris));
+            self.asm.i(Iorwf(reg, crate::Dest::F));
+        }
+        self.asm.i(Bcf(STATUS, BIT_RP0));
+        Ok(())
+    }
+
+    /// Pone en 0 los bits de `mask` del registro `r` (ya en su banco): un `BCF` si es uno solo, o `MOVLW ~mask` + `ANDWF`.
+    fn clear_mask(&mut self, r: u8, mask: u8) {
+        match mask.count_ones() {
+            0 => {}
+            1 => self.asm.i(Bcf(r, mask.trailing_zeros() as u8)),
+            _ => {
+                self.asm.i(Movlw(!mask));
+                self.asm.i(Andwf(r, crate::Dest::F));
+            }
+        }
+    }
+
     // ---- esperas: tiempo -> ciclos de instruccion exactos ------------------------------------------
     fn cycles_for(&self, unit: DelayUnit, n: u128) -> Result<u128, CodegenError> {
         let Some(hz) = self.clock_hz else {
@@ -1384,6 +1439,7 @@ impl<'a> Gen<'a> {
             I::ArrGet { dst, arr, index } => self.arr_get(*dst, *arr, index),
             I::ArrSet { arr, index, value } => self.arr_set(*arr, index, value),
             I::PinCfg { pin, output } => self.pin_cfg(*pin, *output),
+            I::PortCfg { pins, output } => self.port_cfg(pins, *output),
             I::PinSet { pin, value } => self.pin_set(*pin, value),
             I::PinToggle { pin } => {
                 let (reg, bit) = port_reg(&self.m.pins[*pin])?;

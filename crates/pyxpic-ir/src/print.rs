@@ -118,6 +118,7 @@ pub fn print(m: &Module) -> String {
                         format!("{d}reg {}{bit} {:?}{a}", call.reg, call.op)
                     }
                     Inst::PinCfg { pin, output } => format!("pin {} = {}", m.pins[*pin].name, if *output { "output" } else { "input" }),
+                    Inst::PortCfg { pins, output } => format!("port {} = {}", pins.iter().map(|p| m.pins[*p].name.as_str()).collect::<Vec<_>>().join(","), if *output { "output" } else { "input" }),
                     Inst::PinSet { pin, value } => format!("pin {} <- {}", m.pins[*pin].name, operand(m, f, value)),
                     Inst::PinToggle { pin } => format!("pin {} toggle", m.pins[*pin].name),
                     Inst::PinGet { dst, pin } => format!("{} = pin {}", place(m, f, *dst), m.pins[*pin].name),

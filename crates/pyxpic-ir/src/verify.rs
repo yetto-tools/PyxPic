@@ -226,6 +226,11 @@ fn verify_fn(m: &Module, f: &Function, errs: &mut Vec<String>) {
                         _ => {}
                     }
                 }
+                Inst::PortCfg { pins, .. } => {
+                    if pins.is_empty() || pins.iter().any(|p| *p >= m.pins.len()) || pins.iter().any(|p| m.pins[*p].port != m.pins[pins[0]].port) {
+                        e(format!("{}: PortCfg necesita pines validos del mismo puerto", at(i)));
+                    }
+                }
                 Inst::PinCfg { pin, .. } | Inst::PinToggle { pin } => {
                     if *pin >= m.pins.len() {
                         e(format!("{}: pin invalido", at(i)));

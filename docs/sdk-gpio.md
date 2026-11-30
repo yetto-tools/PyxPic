@@ -1,6 +1,6 @@
 # SDK: acceso a pines (`pyxpic.periph.gpio`)
 
-**Estado: primer corte implementado.** Todo se resuelve al compilar; el MCU ejecuta solo instrucciones nativas
+**Estado: primer corte implementado; puertos completos (#53) añadidos.** Todo se resuelve al compilar; el MCU ejecuta solo instrucciones nativas
 (sin intérprete ni runtime Python). Los nombres siguen la idea de MicroPython (`on/off/toggle/value`) pero PyxPic **no** es MicroPython.
 
 ## Decisión de diseño: los pines son nombres predeclarados
@@ -36,6 +36,49 @@ Se descartó el estilo `led = Pin("RD0", Pin.OUT)` (el de MicroPython) para evit
 | `RD0.toggle()` | Invierte el latch (una sola instrucción de lectura-modificación-escritura) |
 | `RD0.value()` | Lee el pin: `uint8`, 0 o 1 |
 | `RD0.value(x)` | Escribe el pin: `x` es `uint8` o `bool`; distinto de 0 = alto. Sin parpadeos intermedios |
+
+## Puertos completos: `PORTD`, `PORTB`... (#53)
+
+Además de los pines sueltos se puede importar un puerto entero (`from pyxpic.periph.gpio import PORTD`). Es el mismo estilo: un nombre
+predeclarado, sin constructores, validado contra el Device Pack. Un puerto que el dispositivo no tiene (`PORTZ`) es `PYP2074` y el mensaje lista los que sí.
+
+```python
+from pyxpic.device import PIC16F887
+from pyxpic.periph.gpio import PORTB, PORTD
+
+def main() -> None:
+    PORTB.input()                 # los ocho pines de PORTB: entradas digitales
+    PORTD.output()                # los ocho pines de PORTD: salidas
+    while True:
+        PORTD.write(PORTB.read())             # copia el byte entero
+        PORTD.write(0x80, 0x80)               # con mascara: solo el bit 7
+```
+
+| Llamada | Efecto | Costo (PIC16F887) |
+|---|---|---|
+| `PORTD.output()` / `PORTD.input()` | Dirección de **todos** los pines del puerto y los pasa a digital | PORTD: 12 palabras en total en un programa que solo hace esto (los ocho pines uno a uno: 33). PORTB, con seis pines analógicos: 18 (uno a uno: 63) |
+| `PORTD.read()` | El byte entero: `uint8` | `MOVF PORTD,W` (+ guardarlo) |
+| `PORTD.write(x)` | Escribe el byte entero: `x` es `uint8` | `MOVLW`/`MOVWF PORTD`: 2 palabras con una constante |
+| `PORTD.write(x, mask)` | Cambia solo los bits de `mask` (constante de 8 bits): `PORTD = (PORTD & ~mask) \| (x & mask)` | Con una constante, 10 palabras (lee, enmascara, une y escribe); con `mask = 0xFF` es un `write(x)` normal |
+
+**Lo que hace `write(x, mask)`.** En el PIC16 no existe el registro `LATx`: leer `PORTx` da el *nivel de los pines*, no lo que se escribió (ver «Límites actuales»).
+La escritura con máscara lee el puerto, así que un pin de salida cargado de modo que no alcance su nivel puede cambiar de valor. Si eso importa, escribe el byte entero
+(`PORTD.write(x)`) desde una variable que lleves tú. La máscara debe ser una constante (`PYP2083`): lo que se toca se decide al compilar.
+
+**Qué pines toca `output()`/`input()`.** Los pines de E/S que el dispositivo tiene en ese puerto: en el PIC16F876A, `PORTA` tiene RA0–RA5 y no se tocan los bits 6 y 7 de `TRISA`, que no existen.
+Importar un puerto importa sus pines: `PORTD.output()` seguido de `RD0.on()` es válido, y los periféricos que toman un pin (`PYP2150`) se comprueban igual.
+
+| Código | Regla |
+|---|---|
+| `PYP2074` | El puerto no existe en el dispositivo (lista los pines y los puertos disponibles) |
+| `PYP2075` | `output()` del puerto completo cuando tiene un pin solo de entrada (`PORTE`, por `RE3`): configura los pines uno a uno |
+| `PYP2079` / `PYP2081` | `write` sin `output()` en ningún punto del programa / `read` sin `input()` ni `output()` |
+| `PYP2083` | La máscara de `write(x, mask)` no es una constante |
+| `PYP2080` / `PYP2055` | Método inexistente (los de un puerto: `output`, `input`, `read`, `write`) / número de argumentos incorrecto |
+| `PYP2009` | El mismo nombre se importa también de `pyxpic.regs`: el puerto ya trae `read` y `write`; para el latch o el `TRISx` usa los registros por su nombre |
+
+**Probado** (`crates/pyxpic-pic14/tests/ports.rs`): el intérprete de la IR y el simulador del núcleo dejan el mismo valor en `PORTD`, la máscara da el resultado esperado,
+los seis pines analógicos de `PORTB` pasan a digital, el código vuelve al banco 0, y el PIC16F876A (sin `ANSEL`, con `ADCON1`) también funciona. Solo en simulador.
 
 ## Comprobaciones del compilador
 
