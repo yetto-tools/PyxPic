@@ -51,7 +51,7 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
       onDidChangeActiveTextEditor: () => ({ dispose() {} }),
       activeTextEditor: { document: { uri: { scheme: "file", fsPath: source }, languageId: "python", isDirty: false } },
-      createOutputChannel: () => ({ clear() { output = ""; }, append(s) { output += s; }, appendLine(s) { output += `${s}\n`; }, show() {}, dispose() {} }),
+      createOutputChannel: () => ({ clear() { output = ""; }, append(s) { output += s; }, appendLine(s) { output += `${s}\n`; }, show() {}, dispose() {}, info() {}, debug() {}, warn() {}, error() {} }),
       showSaveDialog: async () => ({ fsPath: hex }),
       showOpenDialog: async () => selection,
       showErrorMessage: (s) => { messages.push(s); result(); },

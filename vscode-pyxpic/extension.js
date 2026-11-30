@@ -36,7 +36,9 @@ const welcomeCommands = Object.freeze({
 const SOURCE_LANGUAGES = ["python", "pyxpic", "pyxpic-basic"];
 
 function activate(context) {
-  const output = vscode.window.createOutputChannel("PyxPic");
+  // canal de salida propio (con marcas de tiempo y niveles: el selector "Log" de la vista Output); los resultados de compilar van aqui tambien
+  const output = vscode.window.createOutputChannel("PyxPic", { log: true });
+  output.info(`PyxPic ${extensionVersion} activa (VS Code ${vscode.version}, ${process.platform})`);
   const diagnostics = vscode.languages.createDiagnosticCollection("PyxPic");
   const checks = new Map();
   let welcomePanel;
@@ -135,7 +137,13 @@ function activate(context) {
   /** Ejecuta la CLI y devuelve su salida; no lanza: el código de salida distinto de 0 es parte del resultado. */
   function cli(tools, args, cwd, env) {
     return new Promise((resolve) => {
-      execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
+      const started = Date.now();
+      output.debug(`$ ${tools.executable} ${args.join(" ")}  (en ${cwd})`);
+      execFile(tools.executable, args, { cwd, maxBuffer: 4 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }, (error, stdout, stderr) => {
+        const how = error ? (error.code === "ENOENT" ? "no se encontró la CLI" : `código ${error.code ?? error.message}`) : "ok";
+        (error ? output.warn : output.debug).call(output, `${path.basename(String(tools.executable))} ${args[0] ?? ""}: ${how} (${Date.now() - started} ms)`);
+        resolve({ error, stdout: String(stdout), stderr: String(stderr) });
+      });
     });
   }
 
@@ -315,6 +323,7 @@ function activate(context) {
     listPorts: () => { const { cwd, tools } = serialTools(); return cli(tools, ["monitor", "--list", "--format", "json"], cwd); },
     spawn: (args) => {
       const { cwd, tools } = serialTools();
+      output.info(`Terminal serial: ${tools.executable} ${args.join(" ")}`);
       return spawn(tools.executable, tools.devices && args.includes("--sim") ? [...args, "--devices-dir", tools.devices] : args, { cwd });
     },
     activeSource: () => {
@@ -921,6 +930,7 @@ function activate(context) {
     vscode.commands.registerCommand("pyxpic.refreshResources", () => resourcesView.measure()),
     vscode.commands.registerCommand("pyxpic.examples", examples),
     vscode.commands.registerCommand("pyxpic.welcome", openWelcome),
+    vscode.commands.registerCommand("pyxpic.showOutput", () => output.show(true)),
     vscode.commands.registerCommand("pyxpic.newProject", newProject),
     vscode.commands.registerCommand("pyxpic.retarget", retarget),
     vscode.commands.registerCommand("pyxpic.openFile", openFile),

@@ -123,7 +123,7 @@ function harness(initialFile) {
       }),
       createOutputChannel: () => ({
         clear() { state.outputText = ""; }, append(s) { state.outputText += s; }, appendLine(s) { state.outputText += `${s}\n`; },
-        show(...args) { state.shows.push({ args, text: state.outputText }); }, dispose() {},
+        show(...args) { state.shows.push({ args, text: state.outputText }); }, dispose() {}, info() {}, debug() {}, warn() {}, error() {},
       }),
       showSaveDialog: async () => { state.saveDialogs += 1; return state.saveTo && { fsPath: state.saveTo }; },
       showOpenDialog: async () => state.openQueue.shift(),
