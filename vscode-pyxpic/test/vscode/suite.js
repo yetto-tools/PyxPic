@@ -233,6 +233,15 @@ const tests = [
     }
   }],
 
+  ["Pinout vive en la barra lateral secundaria (a la derecha, junto al chat)", async () => {
+    const { contributes } = vscode.extensions.getExtension("pyxpic.pyxpic-ide").packageJSON;
+    assert.ok(contributes.viewsContainers.secondarySidebar.some((c) => c.id === "pyxpic-pinout"));
+    assert.deepEqual(contributes.views["pyxpic-pinout"].map((v) => v.id), ["pyxpic.pinout"]);
+    assert.ok(!contributes.views.pyxpic.some((v) => v.id === "pyxpic.pinout"), "ya no esta en la barra lateral izquierda");
+    await vscode.commands.executeCommand("pyxpic.pinout.focus");
+    await waitFor(() => views.get("pyxpic.pinout"), "la vista Pinout en la barra lateral secundaria");
+  }],
+
   ["la terminal serial vive en el panel inferior y se abre con sus controles", async () => {
     const { contributes } = vscode.extensions.getExtension("pyxpic.pyxpic-ide").packageJSON;
     assert.ok(contributes.viewsContainers.panel.some((c) => c.id === "pyxpic-panel"), "falta el contenedor del panel");

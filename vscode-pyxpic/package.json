@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.40 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.40",
+  "description": "v0.1.41 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.41",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -31,11 +31,16 @@
     ],
     "panel": [
       { "id": "pyxpic-panel", "title": "Terminal serial", "icon": "media/pyxpic.svg" }
+    ],
+    "secondarySidebar": [
+      { "id": "pyxpic-pinout", "title": "Pinout", "icon": "media/pyxpic.svg" }
     ] },
     "views": { "pyxpic": [
       { "id": "pyxpic.actions", "name": "Acciones" },
       { "id": "pyxpic.variables", "name": "Variables", "type": "webview", "when": "pyxpic.basicActive" },
-      { "id": "pyxpic.resources", "name": "Recursos", "type": "webview" },
+      { "id": "pyxpic.resources", "name": "Recursos", "type": "webview" }
+    ],
+    "pyxpic-pinout": [
       { "id": "pyxpic.pinout", "name": "Pinout", "type": "webview" }
     ],
     "pyxpic-panel": [
