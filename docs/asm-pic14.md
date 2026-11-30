@@ -244,3 +244,21 @@ Dos sentencias en la misma dirección son siempre un error, aunque escriban el m
 - Sin el optimizador del ensamblador (pic-as tampoco optimiza: `ASMOPT` se ignora).
 - El orden de los dos `BCF`/`BSF` de `BANKSEL` es RP0 y después RP1; la guía no fija el orden y no se ha comprobado byte a byte con un `pic-as` real
   (el `fcall` sí reproduce el ejemplo de la guía).
+
+## Convertir un programa de MPASM (`--from-mpasm`)
+
+```
+pyxpic asm --from-mpasm programa.asm [-o programa.s] [-mcpu=16F887]
+```
+
+Reescribe un programa **absoluto** de MPASM (`org`, `cblock`, `__CONFIG`) a PIC-AS; no ensambla. El dispositivo sale de `LIST p=`, `PROCESSOR` o
+`#include <p16f887.inc>` (o de `-mcpu`). Ejemplo: `examples/asm/mpasm/blink_rd0.asm`.
+
+Qué traduce: números sin prefijo (hexadecimales en MPASM, salvo `radix dec`/`list r=dec`), `h'FF'`, `d'10'`, `b'..'`, `.10`; `#include <pXXX.inc>` → `<xc.inc>`;
+`__CONFIG _CONFIG1, _WDT_OFF & …` → `CONFIG CONFIG1 = 0x….` (la palabra se calcula como MPASM: lo no nombrado queda en 1; los nombres salen de
+`devices/<pic>/mpasm.json`, generado por `devices/mpasm_from_dfp.py` desde el EDC del DFP); `cblock` → `EQU` con las mismas direcciones; `STATUS,RP0` →
+`STATUS,STATUS_RP0_POSN`; registros de bancos altos → `BANKMASK()`; `movfw`, `clrc`, `setc`, `skpz`, `bz`, `negf`… → instrucciones reales.
+
+Lo que no convierte (programas relocatables con `udata`/`code`/`res`, `lcall`, `de`, `__idlocs`, directivas desconocidas) queda como comentario
+`; MPASM sin convertir:`, se avisa por línea y el código de salida es 1. **Límite**: la equivalencia con la salida de MPASM real no se ha comprobado
+(MPASM no está instalado); se prueba contra un PIC-AS escrito a mano con la misma imagen HEX.

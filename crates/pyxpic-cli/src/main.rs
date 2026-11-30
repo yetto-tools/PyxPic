@@ -10,6 +10,7 @@ mod clean;
 mod debugfile;
 mod memory;
 mod monitor;
+mod mpasm;
 mod project;
 mod report;
 mod workflow;
@@ -286,6 +287,33 @@ fn full_path(file: &str) -> String {
     std::fs::canonicalize(file).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/")).unwrap_or_else(|_| file.to_string())
 }
 
+/// `pyxpic asm --from-mpasm prog.asm [-o prog.s]`: reescribe un programa de MPASM a PIC-AS (no ensambla).
+fn mpasm_cmd(src: &str, file: &str, out_path: Option<&str>, cpu: Option<String>, devices_dir: Option<&str>) -> ExitCode {
+    let Some(name) = cpu.or_else(|| mpasm::declared_device(src)).map(|n| pic_name(&n)) else {
+        eprintln!("no se sabe el dispositivo: usa -mcpu=16F887 o declara LIST p=16F887 en el programa");
+        return ExitCode::from(2);
+    };
+    let pack = match find_pack(&name, devices_dir) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    let conv = mpasm::convert(src, &pack);
+    let out = out_path.map(PathBuf::from).unwrap_or_else(|| Path::new(file).with_extension("s"));
+    if let Err(e) = std::fs::write(&out, conv.text) {
+        eprintln!("no se pudo escribir '{}': {e}", out.display());
+        return ExitCode::from(2);
+    }
+    for w in &conv.warnings {
+        eprintln!("aviso: {w}");
+    }
+    eprintln!("{} -> {} ({} avisos, {} lineas sin convertir)", file, out.display(), conv.warnings.len(), conv.unconverted);
+    if conv.unconverted > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn asm_cmd(args: &[String]) -> ExitCode {
     let mut file = None;
     let mut out_path: Option<String> = None;
@@ -294,10 +322,12 @@ fn asm_cmd(args: &[String]) -> ExitCode {
     let mut cpu: Option<String> = None;
     let mut devices_dir: Option<String> = None;
     let mut link_opts: Vec<String> = Vec::new();
+    let mut from_mpasm = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => out_path = it.next().cloned(),
+            "--from-mpasm" => from_mpasm = true,
             "--listing" => listing = true,
             "--debug" => debug = true,
             "--devices-dir" => devices_dir = it.next().cloned(),
@@ -319,6 +349,9 @@ fn asm_cmd(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if from_mpasm {
+        return mpasm_cmd(&src, &file, out_path.as_deref(), cpu, devices_dir.as_deref());
+    }
     // el dispositivo: -mcpu/--device, o la directiva PROCESSOR del programa
     let name = cpu.or_else(|| pyxpic_pic14::declared_processor(&src)).map(|n| pic_name(&n));
     let mut env = match &name {

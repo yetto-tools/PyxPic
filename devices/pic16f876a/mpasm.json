@@ -1,0 +1,161 @@
+{
+ "source": "Microchip PIC16Fxxx_DFP pypic-pic16fxxx-dfp-1.9.176, edc/PIC16F876A.PIC (LegacyAlias y nombres derivados); Copyright (c) Microchip Technology Inc.",
+ "license": "Apache-2.0",
+ "config": {
+  "_BODEN_OFF": {
+   "word": "CONFIG",
+   "setting": "BOREN",
+   "value": "OFF"
+  },
+  "_BODEN_ON": {
+   "word": "CONFIG",
+   "setting": "BOREN",
+   "value": "ON"
+  },
+  "_BOREN_OFF": {
+   "word": "CONFIG",
+   "setting": "BOREN",
+   "value": "OFF"
+  },
+  "_BOREN_ON": {
+   "word": "CONFIG",
+   "setting": "BOREN",
+   "value": "ON"
+  },
+  "_CPD_OFF": {
+   "word": "CONFIG",
+   "setting": "CPD",
+   "value": "OFF"
+  },
+  "_CPD_ON": {
+   "word": "CONFIG",
+   "setting": "CPD",
+   "value": "ON"
+  },
+  "_CP_ALL": {
+   "word": "CONFIG",
+   "setting": "CP",
+   "value": "ON"
+  },
+  "_CP_OFF": {
+   "word": "CONFIG",
+   "setting": "CP",
+   "value": "OFF"
+  },
+  "_CP_ON": {
+   "word": "CONFIG",
+   "setting": "CP",
+   "value": "ON"
+  },
+  "_DEBUG_OFF": {
+   "word": "CONFIG",
+   "setting": "DEBUG",
+   "value": "OFF"
+  },
+  "_DEBUG_ON": {
+   "word": "CONFIG",
+   "setting": "DEBUG",
+   "value": "ON"
+  },
+  "_FOSC_EXTRC": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "EXTRC"
+  },
+  "_FOSC_HS": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "HS"
+  },
+  "_FOSC_LP": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "LP"
+  },
+  "_FOSC_XT": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "XT"
+  },
+  "_HS_OSC": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "HS"
+  },
+  "_LP_OSC": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "LP"
+  },
+  "_LVP_OFF": {
+   "word": "CONFIG",
+   "setting": "LVP",
+   "value": "OFF"
+  },
+  "_LVP_ON": {
+   "word": "CONFIG",
+   "setting": "LVP",
+   "value": "ON"
+  },
+  "_PWRTE_OFF": {
+   "word": "CONFIG",
+   "setting": "PWRTE",
+   "value": "OFF"
+  },
+  "_PWRTE_ON": {
+   "word": "CONFIG",
+   "setting": "PWRTE",
+   "value": "ON"
+  },
+  "_RC_OSC": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "EXTRC"
+  },
+  "_WDTE_OFF": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDTE_ON": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "ON"
+  },
+  "_WDT_OFF": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDT_ON": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "ON"
+  },
+  "_WRT_1FOURTH": {
+   "word": "CONFIG",
+   "setting": "WRT",
+   "value": "1FOURTH"
+  },
+  "_WRT_256": {
+   "word": "CONFIG",
+   "setting": "WRT",
+   "value": "256"
+  },
+  "_WRT_HALF": {
+   "word": "CONFIG",
+   "setting": "WRT",
+   "value": "HALF"
+  },
+  "_WRT_OFF": {
+   "word": "CONFIG",
+   "setting": "WRT",
+   "value": "OFF"
+  },
+  "_XT_OSC": {
+   "word": "CONFIG",
+   "setting": "FOSC",
+   "value": "XT"
+  }
+ }
+}

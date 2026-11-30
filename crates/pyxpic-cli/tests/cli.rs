@@ -1102,3 +1102,33 @@ fn c_files_are_preprocessed_checked_and_built() {
     let o = pyxpic(&root(), &["check", path, "--format", "json"]);
     assert!(text(&o).contains("\"PYC2001\"") && text(&o).contains("\"ok\": false"), "{}", text(&o));
 }
+
+#[test]
+fn from_mpasm_converts_to_the_same_image_as_the_hand_written_pic_as() {
+    let dir = tmp("from-mpasm");
+    // MPASM: 10 es hexadecimal (0x10), .10 y d'10' son decimales; los nombres de configuracion llevan guion bajo
+    let mpasm = "        LIST p=16F887\n        #include <p16f887.inc>\n        __CONFIG _CONFIG1, _INTRC_OSC_NOCLKOUT & _WDT_OFF & _LVP_OFF\n        __CONFIG _CONFIG2, _WRT_OFF\n        cblock 0x20\n        N\n        endc\n        org 0\n        banksel TRISD\n        bcf TRISD,0\n        bsf STATUS,RP0\n        movlw 10\n        movlw .10\n        movlw d'10'\n        movlw h'FF'\n        movwf N\n        movfw N\n        clrc\n        skpz\n        end\n";
+    let pic_as = "PROCESSOR 16F887\n#include <xc.inc>\nCONFIG CONFIG1 = 0x2FF4\nCONFIG CONFIG2 = 0x3FFF\nN EQU 0x20\nPSECT t,class=CODE,delta=2,abs\n ORG 0\n BANKSEL TRISD\n bcf BANKMASK(TRISD),0\n bsf STATUS,STATUS_RP0_POSN\n movlw 0x10\n movlw 10\n movlw 10\n movlw 0xFF\n movwf N\n movf N,w\n bcf STATUS,STATUS_C_POSN\n btfss STATUS,STATUS_Z_POSN\nEND\n";
+    let (asm, converted, expected) = (dir.join("p.asm"), dir.join("p.s"), dir.join("e.s"));
+    std::fs::write(&asm, mpasm).unwrap();
+    std::fs::write(&expected, pic_as).unwrap();
+    let conv = pyxpic(&root(), &["asm", "--from-mpasm", asm.to_str().unwrap(), "-o", converted.to_str().unwrap()]);
+    assert!(conv.status.success(), "{}", text(&conv));
+    let hex = |s: &Path, name: &str| {
+        let out = dir.join(name);
+        let r = pyxpic(&root(), &["asm", s.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+        assert!(r.status.success(), "{}", text(&r));
+        Image::from_intel_hex(&std::fs::read_to_string(out).unwrap()).unwrap()
+    };
+    assert_eq!(hex(&converted, "a.hex"), hex(&expected, "b.hex"));
+}
+
+#[test]
+fn from_mpasm_reports_what_it_cannot_convert() {
+    let dir = tmp("from-mpasm-warn");
+    let asm = dir.join("r.asm");
+    std::fs::write(&asm, "        LIST p=16F887\n        udata\nx       res 1\n        end\n").unwrap();
+    let out = pyxpic(&root(), &["asm", "--from-mpasm", asm.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(std::fs::read_to_string(dir.join("r.s")).unwrap().contains("; MPASM sin convertir"));
+}

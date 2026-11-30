@@ -1,0 +1,286 @@
+{
+ "source": "Microchip PIC16Fxxx_DFP pypic-pic16fxxx-dfp-1.9.176, edc/PIC16F887.PIC (LegacyAlias y nombres derivados); Copyright (c) Microchip Technology Inc.",
+ "license": "Apache-2.0",
+ "config": {
+  "_BOR21V": {
+   "word": "CONFIG2",
+   "setting": "BOR4V",
+   "value": "BOR21V"
+  },
+  "_BOR40V": {
+   "word": "CONFIG2",
+   "setting": "BOR4V",
+   "value": "BOR40V"
+  },
+  "_BOR4V_BOR21V": {
+   "word": "CONFIG2",
+   "setting": "BOR4V",
+   "value": "BOR21V"
+  },
+  "_BOR4V_BOR40V": {
+   "word": "CONFIG2",
+   "setting": "BOR4V",
+   "value": "BOR40V"
+  },
+  "_BOREN_NSLEEP": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "NSLEEP"
+  },
+  "_BOREN_OFF": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "OFF"
+  },
+  "_BOREN_ON": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "ON"
+  },
+  "_BOREN_SBODEN": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "SBODEN"
+  },
+  "_BOR_NSLEEP": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "NSLEEP"
+  },
+  "_BOR_OFF": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "OFF"
+  },
+  "_BOR_ON": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "ON"
+  },
+  "_BOR_SBODEN": {
+   "word": "CONFIG1",
+   "setting": "BOREN",
+   "value": "SBODEN"
+  },
+  "_CPD_OFF": {
+   "word": "CONFIG1",
+   "setting": "CPD",
+   "value": "OFF"
+  },
+  "_CPD_ON": {
+   "word": "CONFIG1",
+   "setting": "CPD",
+   "value": "ON"
+  },
+  "_CP_OFF": {
+   "word": "CONFIG1",
+   "setting": "CP",
+   "value": "OFF"
+  },
+  "_CP_ON": {
+   "word": "CONFIG1",
+   "setting": "CP",
+   "value": "ON"
+  },
+  "_DEBUG_OFF": {
+   "word": "CONFIG1",
+   "setting": "DEBUG",
+   "value": "OFF"
+  },
+  "_DEBUG_ON": {
+   "word": "CONFIG1",
+   "setting": "DEBUG",
+   "value": "ON"
+  },
+  "_EC_OSC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EC"
+  },
+  "_EXTRC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_CLKOUT"
+  },
+  "_EXTRCIO": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_NOCLKOUT"
+  },
+  "_EXTRC_OSC_CLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_CLKOUT"
+  },
+  "_EXTRC_OSC_NOCLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_NOCLKOUT"
+  },
+  "_FCMEN_OFF": {
+   "word": "CONFIG1",
+   "setting": "FCMEN",
+   "value": "OFF"
+  },
+  "_FCMEN_ON": {
+   "word": "CONFIG1",
+   "setting": "FCMEN",
+   "value": "ON"
+  },
+  "_FOSC_EC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EC"
+  },
+  "_FOSC_EXTRC_CLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_CLKOUT"
+  },
+  "_FOSC_EXTRC_NOCLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "EXTRC_NOCLKOUT"
+  },
+  "_FOSC_HS": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "HS"
+  },
+  "_FOSC_INTRC_CLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_CLKOUT"
+  },
+  "_FOSC_INTRC_NOCLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_NOCLKOUT"
+  },
+  "_FOSC_LP": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "LP"
+  },
+  "_FOSC_XT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "XT"
+  },
+  "_HS_OSC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "HS"
+  },
+  "_IESO_OFF": {
+   "word": "CONFIG1",
+   "setting": "IESO",
+   "value": "OFF"
+  },
+  "_IESO_ON": {
+   "word": "CONFIG1",
+   "setting": "IESO",
+   "value": "ON"
+  },
+  "_INTOSC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_CLKOUT"
+  },
+  "_INTOSCIO": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_NOCLKOUT"
+  },
+  "_INTRC_OSC_CLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_CLKOUT"
+  },
+  "_INTRC_OSC_NOCLKOUT": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "INTRC_NOCLKOUT"
+  },
+  "_LP_OSC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "LP"
+  },
+  "_LVP_OFF": {
+   "word": "CONFIG1",
+   "setting": "LVP",
+   "value": "OFF"
+  },
+  "_LVP_ON": {
+   "word": "CONFIG1",
+   "setting": "LVP",
+   "value": "ON"
+  },
+  "_MCLRE_OFF": {
+   "word": "CONFIG1",
+   "setting": "MCLRE",
+   "value": "OFF"
+  },
+  "_MCLRE_ON": {
+   "word": "CONFIG1",
+   "setting": "MCLRE",
+   "value": "ON"
+  },
+  "_PWRTE_OFF": {
+   "word": "CONFIG1",
+   "setting": "PWRTE",
+   "value": "OFF"
+  },
+  "_PWRTE_ON": {
+   "word": "CONFIG1",
+   "setting": "PWRTE",
+   "value": "ON"
+  },
+  "_WDTE_OFF": {
+   "word": "CONFIG1",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDTE_ON": {
+   "word": "CONFIG1",
+   "setting": "WDTE",
+   "value": "ON"
+  },
+  "_WDT_OFF": {
+   "word": "CONFIG1",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDT_ON": {
+   "word": "CONFIG1",
+   "setting": "WDTE",
+   "value": "ON"
+  },
+  "_WRT_1FOURTH": {
+   "word": "CONFIG2",
+   "setting": "WRT",
+   "value": "1FOURTH"
+  },
+  "_WRT_256": {
+   "word": "CONFIG2",
+   "setting": "WRT",
+   "value": "256"
+  },
+  "_WRT_HALF": {
+   "word": "CONFIG2",
+   "setting": "WRT",
+   "value": "HALF"
+  },
+  "_WRT_OFF": {
+   "word": "CONFIG2",
+   "setting": "WRT",
+   "value": "OFF"
+  },
+  "_XT_OSC": {
+   "word": "CONFIG1",
+   "setting": "FOSC",
+   "value": "XT"
+  }
+ }
+}

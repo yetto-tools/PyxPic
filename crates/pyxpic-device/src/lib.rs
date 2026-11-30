@@ -509,6 +509,8 @@ pub struct DevicePack {
     pub oscillator: Option<Oscillator>,
     /// Los nombres de `<xc.inc>` (`xc_inc.json`, generado desde el DFP de Microchip); opcional: sin el, solo los de `registers.json`.
     pub xc_inc: Option<XcInc>,
+    /// Nombres de configuracion de MPASM (`_WDT_OFF`...) y su ajuste de PIC-AS (`mpasm.json`, del EDC del DFP); opcional, solo lo usa `asm --from-mpasm`.
+    pub mpasm: Option<MpasmNames>,
     /// Los encabezados de C del dispositivo (`include/*.h`, del DFP de Microchip) por nombre de archivo.
     pub c_headers: std::collections::BTreeMap<String, String>,
 }
@@ -521,6 +523,23 @@ pub struct XcInc {
     pub license: String,
     pub symbols: std::collections::BTreeMap<String, i64>,
     pub macros: std::collections::BTreeMap<String, String>,
+}
+
+/// `mpasm.json`: para cada nombre de configuracion de MPASM, la palabra, el ajuste y el valor de PIC-AS (EDC del DFP, Apache 2.0).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MpasmNames {
+    pub source: String,
+    pub license: String,
+    pub config: std::collections::BTreeMap<String, MpasmConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MpasmConfig {
+    pub word: String,
+    pub setting: String,
+    pub value: String,
 }
 
 /// `oscillator.json`: lo que el dispositivo admite como reloj (DS40001291H cap. 4 y tabla 17-1 en el PIC16F887).
@@ -685,6 +704,7 @@ impl DevicePack {
             peripherals: read(dir, "peripherals.json")?,
             oscillator: if dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None },
             xc_inc: if dir.join("xc_inc.json").exists() { Some(read(dir, "xc_inc.json")?) } else { None },
+            mpasm: if dir.join("mpasm.json").exists() { Some(read(dir, "mpasm.json")?) } else { None },
             c_headers: std::fs::read_dir(dir.join("include"))
                 .into_iter()
                 .flatten()
