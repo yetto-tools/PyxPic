@@ -233,6 +233,18 @@ const tests = [
     }
   }],
 
+  ["la terminal serial vive en el panel inferior y se abre con sus controles", async () => {
+    const { contributes } = vscode.extensions.getExtension("pyxpic.pyxpic-ide").packageJSON;
+    assert.ok(contributes.viewsContainers.panel.some((c) => c.id === "pyxpic-panel"), "falta el contenedor del panel");
+    assert.deepEqual(contributes.views["pyxpic-panel"].map((v) => v.id), ["pyxpic.serial"]);
+    assert.ok(!contributes.views.pyxpic.some((v) => v.id === "pyxpic.serial"), "ya no esta en la barra lateral");
+    await vscode.commands.executeCommand("pyxpic.serial.focus");
+    const serial = await waitFor(() => views.get("pyxpic.serial"), "la vista Terminal serial");
+    await waitFor(() => /Baudios/.test(serial.webview.html) && /id="send-form"/.test(serial.webview.html), "los controles de la terminal serial");
+    // sin adaptador no hay puertos: la lista lo dice en vez de quedar vacia
+    assert.match(serial.webview.html, /<select id="port">/);
+  }],
+
   ["asistente de proyecto: cancelar no crea nada y sin Device Packs se explica", async () => {
     const parent = path.join(folder(), "cancelados");
     fs.mkdirSync(parent, { recursive: true });

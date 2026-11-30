@@ -34,4 +34,10 @@ Una línea JSON por evento, con `"version": 1`; agregar campos no sube la versi�
 - `--sim` reproduce lo que el programa envía; no modela un dispositivo conectado al RX.
 - Gráficas, escáner I²C y decodificador de protocolos son entregas posteriores.
 
+## Qué está probado y qué no (#72)
+
+- **Probado:** la CLI (`monitor --list`, `--sim`, formatos, filtro, JSONL) y la vista de VS Code, que vive en el **panel inferior** (pestaña «Terminal serial», extensión 0.1.40): se abre, lista los puertos y muestra los errores de puerto ocupado o desconectado. `npm run test:vscode` la abre en un VS Code real.
+- **No probado:** una sesión con un **puerto físico** (K150 con CP210x u otro adaptador). Hasta que se haga con hardware, el envío y la recepción reales, la desconexión en caliente y el puerto ocupado por otro programa solo están verificados contra el simulador y con procesos de prueba.
+- **No existe:** el depurador de VS Code (paso a paso, registros). La información de depuración y el simulador de chip entero sí (`docs/depuracion.md`, etapas 1 y 2); la interfaz no.
+
 Dependencia: crate `serialport` 4.10 (licencia MPL-2.0).
