@@ -8,6 +8,7 @@ use pyxpic_pic14::{disassemble, Image};
 mod c;
 mod clean;
 mod debugfile;
+mod emitasm;
 mod memory;
 mod monitor;
 mod mpasm;
@@ -18,7 +19,7 @@ mod workflow;
 const USAGE: &str = "uso:
   pyxpic check [archivo.py] [opciones]
   pyxpic ir [archivo.py] [opciones]
-  pyxpic build [archivo.py] [-o salida.hex] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg para depurar
+  pyxpic build [archivo.py] [-o salida.hex] [--emit asm] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg para depurar
   pyxpic memory [archivo] [--details] [--format text|json] [opciones]   memoria usada por el programa (programa, RAM, pila), sin grabar nada
   pyxpic vars <archivo.bas | -> [--format text|json]     variables de un programa BASIC: predefinidas, DIM y SYMBOL, con tipo, linea y uso (- lee la entrada estandar)
   pyxpic monitor --list | --port COM3 [--baud 9600] | --sim programa     terminal serial (ver pyxpic monitor --help)
@@ -546,6 +547,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     let mut out_path: Option<String> = None;
     let mut listing = false;
     let mut debug = false;
+    let mut emit_asm = false;
     let mut details = false;
     let mut timing = false;
     let mut optimize = true;
@@ -565,6 +567,13 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             "--listing" => listing = true,
             "--debug" => debug = true,
             "--details" => details = true,
+            "--emit" => match it.next().map(String::as_str) {
+                Some("asm") => emit_asm = true,
+                _ => {
+                    eprintln!("--emit solo admite 'asm'");
+                    return ExitCode::from(2);
+                }
+            },
             "--timing" => timing = true,
             "--no-opt" => optimize = false,
             "--format" => match it.next().map(String::as_str) {
@@ -806,7 +815,13 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         eprintln!("{file}: error: falta el dispositivo: declaralo en la primera linea del programa ('from pyxpic.device import PIC16F887') o en el perfil de un pyxpic.toml ([target.NOMBRE] device = \"PIC16F887\")");
         return ExitCode::from(1);
     }
-    let module = if debug {
+    if emit_asm && (cmd != "build" || c::is_c_source(&file) || file == "-") {
+        eprintln!("--emit asm solo vale con 'build' de un archivo Python o BASIC");
+        return ExitCode::from(2);
+    }
+    // el listado con lineas del programa necesita la informacion de depuracion (aunque no se escriba el .pyxpicdbg)
+    let want_debug = debug || emit_asm;
+    let module = if want_debug {
         pyxpic_ir::lower_debug(&program, &src, &full_path(&file), optimize)
     } else if optimize {
         pyxpic_ir::lower(&program)
@@ -828,7 +843,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     let opts = match backend_options(&pack, &settings).map(|mut o| {
-        o.debug = debug;
+        o.debug = want_debug;
         o
     }) {
         Ok(o) => o,
@@ -865,6 +880,22 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         if let Err(e) = debugfile::write(&out_path, &pack.device.name, module.clock_hz, &compiled) {
             eprintln!("{e}");
             return ExitCode::from(2);
+        }
+    }
+    if emit_asm {
+        match emitasm::emit(&file, &src, &compiled, &pack) {
+            Ok(text) => {
+                let path = Path::new(&out_path).with_extension("s");
+                if let Err(e) = std::fs::write(&path, text) {
+                    eprintln!("no se pudo escribir '{}': {e}", path.display());
+                    return ExitCode::from(2);
+                }
+                println!("Ensamblador:     {}", path.display());
+            }
+            Err(e) => {
+                eprintln!("{file}: {e}");
+                return ExitCode::from(70);
+            }
         }
     }
     if listing {

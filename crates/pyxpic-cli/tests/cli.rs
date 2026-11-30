@@ -1132,3 +1132,67 @@ fn from_mpasm_reports_what_it_cannot_convert() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(std::fs::read_to_string(dir.join("r.s")).unwrap().contains("; MPASM sin convertir"));
 }
+
+#[test]
+fn build_emit_asm_exports_a_readable_listing_that_assembles_to_the_same_hex() {
+    let dir = tmp("emit-asm");
+    let hex = dir.join("blink.hex");
+    let build = pyxpic(&root(), &["build", "examples/python/gpio/blink.py", "--emit", "asm", "-o", hex.to_str().unwrap()]);
+    assert!(build.status.success(), "{}", text(&build));
+    let listing = std::fs::read_to_string(dir.join("blink.s")).unwrap();
+    for needle in ["#include <xc.inc>", "CONFIG ", "main:", "BANKMASK(TRISD)", "STATUS_RP0_POSN", "; blink.py:17  RD0.toggle()", "XORWF PORTD,F"] {
+        assert!(listing.contains(needle), "falta '{needle}' en:\n{listing}");
+    }
+    let again = dir.join("again.hex");
+    let asm = pyxpic(&root(), &["asm", dir.join("blink.s").to_str().unwrap(), "-o", again.to_str().unwrap()]);
+    assert!(asm.status.success(), "{}", text(&asm));
+    let read = |p: &Path| Image::from_intel_hex(&std::fs::read_to_string(p).unwrap()).unwrap();
+    assert_eq!(read(&hex), read(&again));
+}
+
+#[test]
+fn every_python_example_exports_assembly_that_reassembles_identically() {
+    // `--emit asm` ya reensambla y compara por dentro: un fallo sale con el codigo 70
+    let dir = tmp("emit-asm-all");
+    let mut checked = 0;
+    for entry in walk(&root().join("examples/python")) {
+        let out = dir.join(format!("e{checked}.hex"));
+        let r = pyxpic(&root(), &["build", entry.to_str().unwrap(), "--emit", "asm", "-o", out.to_str().unwrap()]);
+        assert_ne!(r.status.code(), Some(70), "{}: {}", entry.display(), text(&r));
+        if r.status.success() {
+            checked += 1;
+        }
+    }
+    assert!(checked > 20, "solo {checked} ejemplos comprobados");
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else if p.extension().is_some_and(|x| x == "py") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn build_emit_asm_matches_pic_as_when_xc8_and_dfp_are_configured() {
+    let (Ok(pic_as), Ok(dfp)) = (std::env::var("PYXPIC_TEST_PIC_AS"), std::env::var("PYXPIC_TEST_XC8_DFP")) else {
+        eprintln!("comparación XC8 omitida: configurar PYXPIC_TEST_PIC_AS y PYXPIC_TEST_XC8_DFP");
+        return;
+    };
+    let dir = tmp("emit-asm-xc8");
+    let hex = dir.join("blink.hex");
+    let build = pyxpic(&root(), &["build", "examples/python/gpio/blink.py", "--emit", "asm", "-o", hex.to_str().unwrap()]);
+    assert!(build.status.success(), "{}", text(&build));
+    let official = dir.join("official.hex");
+    let xc8 = Command::new(pic_as).current_dir(&dir).arg("-mcpu=16F887").arg(format!("-mdfp={dfp}")).args(["-xassembler-with-cpp", "blink.s", "-o"]).arg(&official).output().unwrap();
+    assert!(xc8.status.success(), "{}", text(&xc8));
+    let read = |p: &Path| Image::from_intel_hex(&std::fs::read_to_string(p).unwrap()).unwrap();
+    assert_eq!(read(&hex), read(&official));
+}

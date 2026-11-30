@@ -262,3 +262,19 @@ Qué traduce: números sin prefijo (hexadecimales en MPASM, salvo `radix dec`/`l
 Lo que no convierte (programas relocatables con `udata`/`code`/`res`, `lcall`, `de`, `__idlocs`, directivas desconocidas) queda como comentario
 `; MPASM sin convertir:`, se avisa por línea y el código de salida es 1. **Límite**: la equivalencia con la salida de MPASM real no se ha comprobado
 (MPASM no está instalado); se prueba contra un PIC-AS escrito a mano con la misma imagen HEX.
+
+## Exportar el ensamblador de un programa (`build --emit asm`)
+
+```
+pyxpic build programa.py --emit asm [-o salida.hex]     # escribe salida.hex y salida.s
+```
+
+El `.s` es el programa compilado en sintaxis PIC-AS: `PROCESSOR`, `#include <xc.inc>`, `CONFIG` con los nombres del Device Pack, los datos globales como `EQU`,
+etiquetas (el nombre de cada función y `L_xxxx` en los saltos), registros y bits por nombre (`PORTD`, `BANKMASK(TRISD)`, `STATUS_RP0_POSN`) y, antes de cada
+grupo de instrucciones, la línea del programa que lo produjo. Sirve para ver qué decidió el compilador y como puente al ensamblador real.
+
+Antes de escribirlo, `pyxpic` lo ensambla y comprueba que da **la misma imagen**; si no, falla con el código 70 y no entrega un `.s` que mienta. Las pruebas lo
+repiten con los 46 ejemplos de `examples/python` y, con `PYXPIC_TEST_PIC_AS` y `PYXPIC_TEST_XC8_DFP`, con PIC-AS 4.00 real (probado con `blink.py`).
+
+Límites: los temporales y locales (RAM compartida) salen con la dirección numérica, sin nombre; los `CALL`/`GOTO` de más allá de la página 0 (0x800) llevan la
+dirección numérica en vez de etiqueta; el código de alto nivel no garantiza una secuencia ni ciclos fijos, lo que manda es el listado.
