@@ -86,6 +86,11 @@ fn includes(o: &Options) -> Includes {
         ("stdbool.h", include_str!("../include/stdbool.h")),
         ("stddef.h", include_str!("../include/stddef.h")),
         ("xc.h", include_str!("../include/xc.h")),
+        ("string.h", include_str!("../include/string.h")),
+        ("stdlib.h", include_str!("../include/stdlib.h")),
+        ("ctype.h", include_str!("../include/ctype.h")),
+        ("limits.h", include_str!("../include/limits.h")),
+        ("stdio.h", include_str!("../include/stdio.h")),
     ]
     .into_iter()
     .map(|(n, t)| (n.to_string(), t.to_string()))
@@ -183,6 +188,53 @@ pub fn compile(name: &str, source: &str, options: &Options) -> Compilation {
     }
     result.diagnostics = diagnostics;
     result
+}
+
+/// Compila un archivo a un objeto relocalizable (`pyxpic build -c`), o dice por que no se pudo.
+pub fn compile_object(name: &str, source: &str, options: &Options) -> Result<pyxpic_ir::object::Object, String> {
+    let mut options = options.clone();
+    options.object = true;
+    let c = compile(name, source, &options);
+    if let Some(e) = c.diagnostics.iter().find(|d| !d.warning) {
+        return Err(e.to_string());
+    }
+    let (Some(module), Some(info)) = (c.module, c.info) else { return Err(format!("{name}: no se pudo compilar")) };
+    Ok(pyxpic_ir::object::Object {
+        format: pyxpic_ir::object::FORMAT.to_string(),
+        version: pyxpic_ir::object::VERSION,
+        name: name.to_string(),
+        device: options.device.clone(),
+        config: c.config,
+        module,
+        exports: info.exports,
+        imports: info.imports,
+        texts: info.texts,
+    })
+}
+
+/// Los fuentes de la biblioteca de C de PyxPic (`crates/pyxpic-c/lib`): se compilan con el propio compilador y se enlazan solos cuando el
+/// programa usa algo que definen.
+const LIBRARY: &[(&str, &str)] = &[
+    ("<biblioteca>/string.c", include_str!("../lib/string.c")),
+    ("<biblioteca>/stdlib.c", include_str!("../lib/stdlib.c")),
+    ("<biblioteca>/ctype.c", include_str!("../lib/ctype.c")),
+    ("<biblioteca>/stdio.c", include_str!("../lib/stdio.c")),
+];
+
+/// Los objetos de la biblioteca que definen alguno de los simbolos `unresolved` (y los que esos necesiten ya los pide quien llama, con el
+/// resto sin definir). `have` son los nombres de los que ya se agregaron.
+pub fn library_objects(unresolved: &std::collections::BTreeSet<String>, have: &std::collections::BTreeSet<String>, options: &Options) -> Result<Vec<pyxpic_ir::object::Object>, String> {
+    let mut out = Vec::new();
+    for (name, source) in LIBRARY {
+        if have.contains(*name) {
+            continue;
+        }
+        let object = compile_object(name, source, options)?;
+        if object.exports.iter().any(|s| unresolved.contains(&s.name)) {
+            out.push(object);
+        }
+    }
+    Ok(out)
 }
 
 /// Las comprobaciones de un programa completo (que `check_program` hacia al bajar un solo archivo): hay `main`, no hay recursion, la

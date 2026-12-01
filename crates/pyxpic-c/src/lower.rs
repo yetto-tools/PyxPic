@@ -725,6 +725,142 @@ impl Lower<'_> {
         Ok(())
     }
 
+    // ---- biblioteca estandar ---------------------------------------------------------------------------
+
+    /// Donde esta la cadena que da `e`: `r` en la memoria de programa (un literal, `const char *`) o `m` en RAM (`char *`, un arreglo).
+    fn str_space(&self, e: &Expr) -> Option<char> {
+        match self.static_type(e) {
+            CType::Text { .. } => Some('r'),
+            CType::Ptr { .. } => Some('m'),
+            _ => None,
+        }
+    }
+
+    /// `strlen`, `strcmp`, `printf`... Las funciones de cadenas existen en dos variantes (RAM y memoria de programa) y el compilador elige la que
+    /// toca; `printf` y `sprintf` se expanden en llamadas a las piezas de la biblioteca (no hay `...`). `None` si `name` no es de la biblioteca.
+    fn library_call(&mut self, name: &str, args: &[Expr]) -> Result<Option<Value>> {
+        let line = self.line;
+        let call = |n: &str, a: Vec<Expr>| Expr { kind: ExprKind::Call(n.to_string(), a), line };
+        let int = |v: i128| Expr { kind: ExprKind::Int { value: v, ty: INT }, line };
+        let alias = match (name, args.len()) {
+            ("strlen" | "atoi" | "atol" | "puts", 1) => self.str_space(&args[0]).map(|a| format!("__{name}_{a}")),
+            ("strcpy" | "strcat", 2) | ("strncpy", 3) => (self.str_space(&args[0]) == Some('m')).then(|| self.str_space(&args[1])).flatten().map(|b| format!("__{name}_{b}")),
+            ("strcmp", 2) | ("strncmp", 3) => match (self.str_space(&args[0]), self.str_space(&args[1])) {
+                (Some(a), Some(b)) => Some(format!("__{name}_{a}{b}")),
+                _ => None,
+            },
+            ("strchr", 2) => (self.str_space(&args[0]) == Some('m')).then(|| "__strchr_m".to_string()),
+            _ => None,
+        };
+        if let Some(a) = alias {
+            if !self.functions.contains_key(&a) {
+                return self.error("PYC2006", format!("'{name}' necesita su encabezado (#include <string.h>, <stdlib.h> o <stdio.h>)"));
+            }
+            return Ok(Some(self.call(&a, args)?));
+        }
+        match name {
+            "putchar" if self.functions.contains_key("putch") => Ok(Some(self.call("putch", args)?)),
+            "printf" | "sprintf" => {
+                if !self.functions.contains_key("__obegin") {
+                    return self.error("PYC2006", format!("'{name}' necesita #include <stdio.h>"));
+                }
+                let at = usize::from(name == "sprintf");
+                if args.len() <= at {
+                    return self.error("PYC2016", format!("'{name}' necesita un formato"));
+                }
+                let ExprKind::Str(fmt) = &args[at].kind else { return self.error("PYC2024", format!("el formato de '{name}' tiene que ser una cadena literal (no hay `...` en estos PIC)")) };
+                let fmt = fmt.clone();
+                let begin = if at == 1 { args[0].clone() } else { int(0) };
+                self.expression(&call("__obegin", vec![begin]))?;
+                let mut lit: Vec<u8> = Vec::new();
+                let mut next = at + 1;
+                let mut i = 0;
+                while i < fmt.len() {
+                    if fmt[i] != b'%' {
+                        lit.push(fmt[i]);
+                        i += 1;
+                        continue;
+                    }
+                    i += 1;
+                    if fmt.get(i) == Some(&b'%') {
+                        lit.push(b'%');
+                        i += 1;
+                        continue;
+                    }
+                    self.flush_text(&mut lit, line)?;
+                    let (mut flags, mut width, mut long) = (0i128, 0i128, false);
+                    while let Some(&c) = fmt.get(i) {
+                        match c {
+                            b'-' => flags |= 8,
+                            b'0' => flags |= 4,
+                            _ => break,
+                        }
+                        i += 1;
+                    }
+                    while let Some(&c) = fmt.get(i).filter(|c| c.is_ascii_digit()) {
+                        width = width * 10 + i128::from(c - b'0');
+                        i += 1;
+                    }
+                    if fmt.get(i) == Some(&b'l') {
+                        long = true;
+                        i += 1;
+                    }
+                    let Some(&conv) = fmt.get(i) else { return self.error("PYC2024", format!("el formato de '{name}' termina en un '%'")) };
+                    i += 1;
+                    let Some(arg) = args.get(next) else { return self.error("PYC2016", format!("'{name}': faltan argumentos para el formato")) };
+                    next += 1;
+                    let cast = |t: CType| Expr { kind: ExprKind::Cast(t, Box::new(arg.clone())), line };
+                    match conv {
+                        b'd' | b'i' => {
+                            let a = cast(if long { LONG } else { INT });
+                            self.expression(&call("__pr_num", vec![a, int(flags | 1), int(width)]))?;
+                        }
+                        b'u' | b'x' | b'X' => {
+                            let a = cast(if long { ULONG } else { UINT });
+                            let f = flags | if conv == b'u' { 0 } else { 16 } | if conv == b'X' { 2 } else { 0 };
+                            self.expression(&call("__pr_num", vec![a, int(f), int(width)]))?;
+                        }
+                        b'c' => {
+                            self.expression(&call("__out", vec![arg.clone()]))?;
+                        }
+                        b's' => {
+                            let f = match self.str_space(arg) {
+                                Some('r') => "__pr_str_r",
+                                Some(_) => "__pr_str_m",
+                                None => return self.error("PYC2024", format!("'{name}': %s espera una cadena (char * o const char *)")),
+                            };
+                            self.expression(&call(f, vec![arg.clone()]))?;
+                        }
+                        b'f' | b'e' | b'g' => return self.unsupported("%f en printf (float en ejecucion)"),
+                        other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %%)", other as char)),
+                    }
+                }
+                self.flush_text(&mut lit, line)?;
+                if next < args.len() {
+                    return self.error("PYC2016", format!("'{name}': sobran argumentos para el formato"));
+                }
+                Ok(Some(self.expression(&call("__oend", Vec::new()))?))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Saca el texto acumulado de un `printf`: un caracter con `__out`, varios con `__pr_str_r`.
+    fn flush_text(&mut self, lit: &mut Vec<u8>, line: u32) -> Result<()> {
+        let call = |n: &str, a: Vec<Expr>| Expr { kind: ExprKind::Call(n.to_string(), a), line };
+        match lit.len() {
+            0 => {}
+            1 => {
+                self.expression(&call("__out", vec![Expr { kind: ExprKind::Int { value: i128::from(lit[0]), ty: INT }, line }]))?;
+            }
+            _ => {
+                self.expression(&call("__pr_str_r", vec![Expr { kind: ExprKind::Str(lit.clone()), line }]))?;
+            }
+        }
+        lit.clear();
+        Ok(())
+    }
+
     // ---- punteros a funcion --------------------------------------------------------------------------
 
     /// La firma de un puntero a funcion, sin repetir.
@@ -2354,6 +2490,12 @@ impl Lower<'_> {
         let line = self.line;
         if let Some(Symbol::Var(place, CType::FnPtr { sig })) = self.lookup(name).cloned() {
             return self.call_indirect(Operand::Place(place), sig, args);
+        }
+        // la biblioteca estandar: strlen, printf... (lo que el programa no define por su cuenta)
+        if !self.functions.contains_key(name) && self.lookup(name).is_none() {
+            if let Some(v) = self.library_call(name, args)? {
+                return Ok(v);
+            }
         }
         if !self.functions.contains_key(name) {
             match (name, args) {

@@ -123,13 +123,17 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
             errors.push(format!("{} es para {} y los demas para {}", o.name, o.device.as_deref().unwrap_or("?"), device.as_deref().unwrap_or("?")));
         }
     }
-    if objects.iter().filter(|o| o.texts.is_some()).count() > 1 {
-        let who: Vec<&str> = objects.iter().filter(|o| o.texts.is_some()).map(|o| o.name.as_str()).collect();
+    // la tabla de textos: solo un objeto puede aportar cadenas; los demas (la biblioteca) solo la leen por puntero y comparten la del dueño
+    let owns = |o: &Object| o.texts.is_some_and(|t| !o.module.roms[t].1.is_empty());
+    if objects.iter().filter(|o| owns(o)).count() > 1 {
+        let who: Vec<&str> = objects.iter().filter(|o| owns(o)).map(|o| o.name.as_str()).collect();
         errors.push(format!("varios archivos usan cadenas o tablas por puntero ({}): de momento solo uno puede, porque esos punteros son posiciones en una unica tabla de textos", who.join(", ")));
     }
 
     // fase A: los indices nuevos
     let mut maps: Vec<Maps> = Vec::new();
+    let mut shared: Option<usize> = None;
+    let mut skip_rom: Vec<(usize, usize)> = Vec::new();
     let (mut nf, mut ng, mut na, mut nr, mut nfile) = (0, 0, 0, 0, 0u16);
     for o in objects {
         let m = &o.module;
@@ -148,11 +152,31 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
         let funcs = next(m.functions.len(), SymKind::Function, &mut nf);
         let globals = next(m.globals.len(), SymKind::Global, &mut ng);
         let arrays = next(m.arrays.len(), SymKind::Array, &mut na);
-        let roms = (0..m.roms.len()).map(|_| { nr += 1; nr - 1 }).collect();
+        // la tabla de textos de un objeto sin cadenas propias se une a la de quien las tiene (o a la primera que haya)
+        let any_owner = objects.iter().any(owns);
+        let mine = !owns(o);
+        let roms = (0..m.roms.len())
+            .map(|i| {
+                if o.texts == Some(i) && mine && (shared.is_some() || any_owner) {
+                    skip_rom.push((maps.len(), i));
+                    usize::MAX
+                } else {
+                    nr += 1;
+                    if o.texts == Some(i) {
+                        shared = Some(nr - 1);
+                    }
+                    nr - 1
+                }
+            })
+            .collect();
         maps.push(Maps { funcs, globals, arrays, roms, file_base: nfile });
         nfile += m.files.len() as u16;
     }
 
+    let placeholders: HashSet<(usize, usize)> = skip_rom.iter().copied().collect();
+    for (k, i) in skip_rom {
+        maps[k].roms[i] = shared.expect("hay una tabla de textos con dueño");
+    }
     // los simbolos exportados, por nombre: (indice nuevo, objeto, indice original)
     let mut table: HashMap<String, (SymKind, usize, usize, usize)> = HashMap::new();
     for (k, o) in objects.iter().enumerate() {
@@ -261,7 +285,12 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
             };
             out.init_funcs.push(crate::ir::InitFunc { target, offset: r.offset, func: map.funcs[r.func].expect("funcion sin resolver") });
         }
-        out.roms.extend(m.roms.iter().cloned());
+        for (i, r) in m.roms.iter().enumerate() {
+            // las tablas de textos de quienes solo las leen no se copian: usan la compartida
+            if !placeholders.contains(&(k, i)) {
+                out.roms.push(r.clone());
+            }
+        }
         out.files.extend(m.files.iter().cloned());
         for (name, value) in &o.config {
             match config.get(name) {

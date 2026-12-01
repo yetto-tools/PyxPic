@@ -233,7 +233,7 @@ fn compile_object(file: &str, args: CArgs) -> ExitCode {
 }
 
 /// `pyxpic build a.c b.c ...`: compila cada archivo a un objeto y los enlaza.
-fn build_many(file: &str, args: CArgs) -> ExitCode {
+fn build_many(file: &str, args: CArgs, check: bool) -> ExitCode {
     let mut files = vec![file.to_string()];
     files.extend(args.extra.iter().cloned());
     let mut objects = Vec::new();
@@ -259,6 +259,8 @@ fn build_many(file: &str, args: CArgs) -> ExitCode {
             emit_elf: args.emit_elf,
             optimize: args.optimize,
             settings: args.settings.clone(),
+            single: args.extra.is_empty(),
+            check_only: check.then(|| file.to_string()),
         },
     )
 }
@@ -282,7 +284,11 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
         if cmd != "build" {
             return fail("varios archivos solo valen con build".into());
         }
-        return build_many(file, args);
+        return build_many(file, args, false);
+    }
+    // un solo archivo: tambien pasa por el enlace, que le agrega la biblioteca de C si la usa
+    if cmd == "build" || (cmd == "check" && !args.json) {
+        return build_many(file, args, cmd == "check");
     }
     let Front { source, pack, name: _, result, mut found } = match front(file, &args, false) {
         Ok(f) => f,

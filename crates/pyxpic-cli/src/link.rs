@@ -15,12 +15,16 @@ pub struct LinkArgs {
     pub emit_elf: bool,
     pub optimize: bool,
     pub settings: Vec<(String, String)>,
+    /// Un solo archivo: el resumen dice "Compilacion completada" en vez de "Enlace completado".
+    pub single: bool,
+    /// `check`: compila y enlaza todo pero no escribe nada; `Some` lleva el nombre del archivo para el mensaje.
+    pub check_only: Option<String>,
 }
 
 /// `pyxpic link`.
 pub fn link_cmd(args: &[String]) -> ExitCode {
     let (mut files, mut out, mut mcpu, mut device_dir, mut devices_dir) = (Vec::new(), None::<String>, None::<String>, None::<String>, None::<String>);
-    let mut link = LinkArgs { out_path: String::new(), listing: false, timing: false, debug: false, emit_elf: false, optimize: true, settings: Vec::new() };
+    let mut link = LinkArgs { out_path: String::new(), listing: false, timing: false, debug: false, emit_elf: false, optimize: true, settings: Vec::new(), single: false, check_only: None };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -101,6 +105,32 @@ pub fn link_cmd(args: &[String]) -> ExitCode {
 
 /// Une los objetos y escribe el `.hex` (y lo que se pida).
 pub fn emit(objects: &[Object], pack: DevicePack, args: LinkArgs) -> ExitCode {
+    // lo que ningun objeto define se busca en la biblioteca de C de PyxPic (string.h, stdlib.h, ctype.h, stdio.h)
+    let mut all: Vec<Object> = objects.to_vec();
+    loop {
+        let defined: std::collections::BTreeSet<String> = all.iter().flat_map(|o| o.exports.iter().map(|s| s.name.clone())).collect();
+        let unresolved: std::collections::BTreeSet<String> = all.iter().flat_map(|o| o.imports.iter().map(|s| s.name.clone())).filter(|n| !defined.contains(n)).collect();
+        if unresolved.is_empty() {
+            break;
+        }
+        let have = all.iter().map(|o| o.name.clone()).collect();
+        let options = pyxpic_c::Options {
+            device: Some(pack.device.name.clone()),
+            device_headers: pack.c_headers.clone(),
+            eeprom_bytes: pack.memory.eeprom.bytes,
+            program_words: pack.memory.program.words,
+            ..Default::default()
+        };
+        match pyxpic_c::library_objects(&unresolved, &have, &options) {
+            Ok(libs) if !libs.is_empty() => all.extend(libs),
+            Ok(_) => break,
+            Err(e) => {
+                eprintln!("biblioteca de C: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    let objects: &[Object] = &all;
     let mut module = match object::link(objects) {
         Ok(m) => m,
         Err(errors) => {
@@ -155,6 +185,10 @@ pub fn emit(objects: &[Object], pack: DevicePack, args: LinkArgs) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if let Some(label) = &args.check_only {
+        println!("{label}: ok");
+        return ExitCode::SUCCESS;
+    }
     let out_path = args.out_path;
     if let Err(e) = std::fs::write(&out_path, compiled.image.to_intel_hex(16)) {
         eprintln!("no se pudo escribir '{out_path}': {e}");
@@ -182,7 +216,11 @@ pub fn emit(objects: &[Object], pack: DevicePack, args: LinkArgs) -> ExitCode {
         crate::print_timing(&compiled.timing);
     }
     let words: Vec<String> = pack.config.words.iter().zip(&config).map(|(w, (_, v))| format!("{}={v:#06X}", w.name)).collect();
-    println!("Enlace completado ({} objetos):", objects.len());
+    if args.single {
+        println!("Compilacion completada:");
+    } else {
+        println!("Enlace completado ({} objetos):", objects.len());
+    }
     println!("  Archivo:       {out_path}");
     println!("  Dispositivo:   {}", pack.device.name);
     println!("  Programa:      {} palabras", compiled.flash_words);

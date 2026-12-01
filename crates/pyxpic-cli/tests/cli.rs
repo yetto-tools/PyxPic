@@ -1339,3 +1339,58 @@ fn function_pointers_work_across_linked_files() {
     // dbl(10) = 20 y twice_inc(10) = 12
     assert_eq!(run_until_idle(&dir.join("x.hex")), 32);
 }
+
+/// Corre el `.hex` y devuelve los bytes que `putch` saco (puerto D, con RC0 como estroboscopio) hasta tener `want` o agotar el limite.
+fn run_putch(hex: &Path, want: usize) -> String {
+    let image = Image::from_intel_hex(&std::fs::read_to_string(hex).unwrap()).unwrap();
+    let mut s = pyxpic_pic14::sim::Sim::new(&image);
+    let (mut out, mut strobe) = (String::new(), 0u8);
+    for _ in 0..6_000_000 {
+        s.step();
+        let c = s.read(0x07) & 1;
+        if c != strobe {
+            strobe = c;
+            if s.read(0x87) & 1 == 0 {
+                out.push(s.read(0x08) as char);
+                if out.len() >= want {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// La biblioteca de C (string.h, stdlib.h, ctype.h, stdio.h) se enlaza sola y hace lo que dice C; printf y sprintf se expanden al compilar.
+#[test]
+fn the_c_library_links_itself_and_behaves() {
+    let dir = tmp("stdlib");
+    std::fs::write(
+        dir.join("main.c"),
+        r#"// PIC: 16F887
+#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF
+#include <xc.h>
+#include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
+#include <stdio.h>
+void putch(char c) { PORTD = c; PORTC ^= 1; }
+void main(void) {
+    char buf[20];
+    TRISC = 0; TRISD = 0; PORTC = 0; ANSEL = 0; ANSELH = 0;
+    printf("n=%d x=%02X s=%s|%5u|%-4d|%ld\n", -42, 0xAB, "ok", 123, 7, 100000L);
+    strcpy(buf, "abc"); strcat(buf, "de");
+    printf("%d %d\n", strlen(buf), strcmp(buf, "abd"));
+    sprintf(buf, "%u-%c", 7, 'z'); puts(buf);
+    printf("%d %d %c\n", atoi("-77"), abs(-5), toupper('q'));
+    itoa(buf, 255, 16); printf("%s\n", buf);
+    for (;;) {}
+}
+"#,
+    )
+    .unwrap();
+    let out = linkrun(&dir, &["build", "main.c", "-o", "x.hex"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let want = "n=-42 x=AB s=ok|  123|7   |100000\n5 -1\n7-z\n-77 5 Q\nff\n";
+    assert_eq!(run_putch(&dir.join("x.hex"), want.len()), want);
+}
