@@ -1310,3 +1310,20 @@ fn objdump_lists_symbols_and_pretty_objects_still_link() {
     let linked = linkrun(&dir, &["link", "main.o", "lib.o", "-o", "x.hex"]);
     assert!(linked.status.success(), "{}", text(&linked));
 }
+
+/// Un `pyxpic.toml` con `sources` compila y enlaza todos los `.c` del programa, se pida el principal o cualquiera de los otros.
+#[test]
+fn project_sources_build_a_multi_file_c_program() {
+    let dir = tmp("project-sources");
+    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    std::fs::write(dir.join("pyxpic.toml"), "[project]\nmain = \"main.c\"\nsources = [\"*.c\"]\n").unwrap();
+    for (i, args) in [vec!["build", "-o", "a.hex"], vec!["build", "main.c", "-o", "b.hex"], vec!["build", "lib.c", "-o", "c.hex"]].into_iter().enumerate() {
+        let out = linkrun(&dir, &args);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        assert!(text(&out).contains("Programa:"), "{}", text(&out));
+        let hex = dir.join(["a.hex", "b.hex", "c.hex"][i]);
+        assert_eq!(run_until_idle(&hex), 19, "{args:?}");
+    }
+}

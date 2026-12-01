@@ -687,6 +687,20 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         }
     }
     if c::is_c_source(&file) {
+        // un proyecto con `sources`: los demas .c se compilan y enlazan con el principal
+        if let Some(p) = &project {
+            let same = |a: &Path, b: &str| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y);
+            let sources = p.source_files();
+            if p.main.as_deref().is_some_and(|m| same(m, &file)) || sources.iter().any(|s| same(s, &file)) {
+                let mut all: Vec<String> = p.main.iter().chain(&sources).map(|f| f.to_string_lossy().into_owned()).filter(|f| c::is_c_source(f)).collect();
+                all.retain(|f| !same(Path::new(f), &file));
+                for f in all {
+                    if !c_args.extra.contains(&f) {
+                        c_args.extra.push(f);
+                    }
+                }
+            }
+        }
         c_args.device_dir = device_dir;
         c_args.devices_dir = devices_dir;
         c_args.profile_device = profile.as_ref().and_then(|(_, t)| t.device.clone());

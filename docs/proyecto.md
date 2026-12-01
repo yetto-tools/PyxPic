@@ -6,6 +6,7 @@
 [project]
 name = "parpadeo"                  # opcional
 main = "main.py"                   # programa por defecto: `pyxpic build` sin archivo
+sources = ["lib.c", "util/*.c"]   # solo C: los demás archivos del programa (con `*.c`, todos los de esa carpeta); se compilan y enlazan con `main` (docs/enlazador.md)
 devices_dir = "../../devices"      # carpeta de Device Packs (relativa a este archivo)
 default_target = "interna"         # perfil por defecto (o el único, si solo hay uno)
 

@@ -485,6 +485,8 @@ function activate(context) {
     return Boolean(document && document.uri.scheme === "file" && !SOURCE_LANGUAGES.includes(document.languageId) && xc8.kindOf(document.uri.fsPath));
   }
 
+  /** Los documentos que tienen errores de la ultima compilacion nativa (para limpiarlos en la siguiente). */
+  const nativeDiagnosed = new Set();
   const deviceKey = (file) => `pyxpic.device:${file}`;
 
   /** El PIC de un archivo: el que declara o el que se eligió antes. */
@@ -534,7 +536,15 @@ function activate(context) {
       const devicesArgs = env.tools.devices ? ["--devices-dir", env.tools.devices] : [];
       result = await native.build({ file, text: document.getText(), device, extra: [...devicesArgs, ...(config.get("nativeOptions", []) || [])] }, (args, cwd) => cli(env.tools, args, cwd));
       result.warnings = [];
-      diagnostics.set(document.uri, native.diagnostics(result.output, file).map(toDiagnostic));
+      // un proyecto de varios .c da errores en cada archivo: cada uno en su propio documento
+      for (const uri of nativeDiagnosed) diagnostics.delete(uri);
+      nativeDiagnosed.clear();
+      diagnostics.delete(document.uri);
+      for (const [other, items] of native.diagnosticsByFile(result.output, path.dirname(file))) {
+        const uri = vscode.Uri.file(other);
+        diagnostics.set(uri, items.map(toDiagnostic));
+        nativeDiagnosed.add(uri);
+      }
     }
     output.append(result.output);
     if (!result.ok) {
