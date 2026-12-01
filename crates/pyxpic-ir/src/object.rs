@@ -95,6 +95,7 @@ fn remap(inst: &mut Inst, m: &Maps) {
             AddrTarget::Array(a) => *a = m.arrays[*a].expect("arreglo sin resolver"),
             AddrTarget::Local(_) => {}
         },
+        Inst::FuncAddr { func, .. } => *func = m.funcs[*func].expect("funcion sin resolver"),
         Inst::RomGet { rom, .. } => *rom = m.roms[*rom],
         Inst::Line { file, .. } => *file += m.file_base,
         _ => {}
@@ -251,6 +252,14 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
                 out.arrays.push(a.clone());
                 out.array_inits.push(m.array_inits.get(i).cloned().unwrap_or_default());
             }
+        }
+        for r in &m.init_funcs {
+            let target = match r.target {
+                AddrTarget::Global(g) => AddrTarget::Global(map.globals[g as usize].expect("variable sin resolver") as u32),
+                AddrTarget::Array(a) => AddrTarget::Array(map.arrays[a].expect("arreglo sin resolver")),
+                AddrTarget::Local(l) => AddrTarget::Local(l),
+            };
+            out.init_funcs.push(crate::ir::InitFunc { target, offset: r.offset, func: map.funcs[r.func].expect("funcion sin resolver") });
         }
         out.roms.extend(m.roms.iter().cloned());
         out.files.extend(m.files.iter().cloned());

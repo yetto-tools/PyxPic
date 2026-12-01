@@ -396,6 +396,7 @@ impl<'m> Machine<'m> {
                     CvrefOp::Stop => self.cvref = None,
                 },
             },
+            Inst::FuncAddr { .. } | Inst::CallIndirect { .. } => return Err(Trap::Pointer("punteros a funcion sin resolver (indirect::resolve)".into())),
             Inst::AddrOf { dst, target } => {
                 let found = self.objects.iter().find(|(_, _, t)| t == target).map(|o| o.0);
                 let Some(base) = found else { return Err(Trap::Pointer("la direccion de una local no existe en el modelo de referencia".into())) };

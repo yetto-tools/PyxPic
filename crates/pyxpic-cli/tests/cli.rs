@@ -1327,3 +1327,15 @@ fn project_sources_build_a_multi_file_c_program() {
         assert_eq!(run_until_idle(&hex), 19, "{args:?}");
     }
 }
+
+/// Un puntero a una funcion de otro archivo: el numero lo asigna el enlace, y la tabla de `lib.c` apunta a funciones de `main.c`.
+#[test]
+fn function_pointers_work_across_linked_files() {
+    let dir = tmp("link-fnptr");
+    std::fs::write(dir.join("lib.c"), "// PIC: 16F887\n#include <xc.h>\ntypedef unsigned char (*op_t)(unsigned char);\nextern unsigned char dbl(unsigned char);\nunsigned char twice_inc(unsigned char);\nop_t ops[2] = { dbl, twice_inc };\nunsigned char twice_inc(unsigned char v) { return v + 2; }\nunsigned char run(unsigned char which, unsigned char v) { return ops[which](v); }\n").unwrap();
+    std::fs::write(dir.join("main.c"), "// PIC: 16F887\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#include <xc.h>\nextern unsigned char run(unsigned char, unsigned char);\nunsigned char dbl(unsigned char v) { return v * 2; }\nvoid main(void) { TRISD = 0; PORTD = run(0, 10) + run(1, 10); for (;;) {} }\n").unwrap();
+    let out = linkrun(&dir, &["build", "main.c", "lib.c", "-o", "x.hex"]);
+    assert!(out.status.success(), "{}", text(&out));
+    // dbl(10) = 20 y twice_inc(10) = 12
+    assert_eq!(run_until_idle(&dir.join("x.hex")), 32);
+}

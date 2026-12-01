@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyxpic_ir::ir::AsmBlock;
-use pyxpic_ir::ir::{AddrTarget, BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
+use pyxpic_ir::ir::{AddrTarget, InitFunc, BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
 
 use crate::ast::*;
 use crate::decls::DeviceSymbols;
@@ -25,7 +25,7 @@ fn ir_type(t: CType) -> Type {
         CType::Text { .. } => Type::Int { bits: 8, signed: false },
         CType::Ptr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
         // un struct nunca llega a la IR como valor: se guarda como un arreglo de bytes
-        CType::Struct { .. } => Type::Int { bits: 8, signed: false },
+        CType::Struct { .. } | CType::FnPtr { .. } => Type::Int { bits: 8, signed: false },
     }
 }
 
@@ -163,6 +163,9 @@ struct Lower<'a> {
     pending_intrinsics: Vec<Function>,
     asm_counter: usize,
     structs: Vec<StructDef>,
+    /// Las firmas de los punteros a funcion (las del fuente y las de las funciones usadas como valor) y la de cada funcion por nombre.
+    sigs: Vec<FnSig>,
+    fn_sig_of: BTreeMap<String, u16>,
     /// Compilando un objeto para enlazar (`-c`).
     object: bool,
     imports: Vec<pyxpic_ir::object::Symbol>,
@@ -207,6 +210,8 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         pending_intrinsics: Vec::new(),
         asm_counter: 0,
         structs: unit.structs.clone(),
+        sigs: unit.fn_sigs.clone(),
+        fn_sig_of: BTreeMap::new(),
         object,
         imports: Vec::new(),
         extern_decl: BTreeSet::new(),
@@ -253,6 +258,8 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
                 l.functions.insert(f.name.clone(), Signature { index: usize::MAX, ret: f.ret, params, is_interrupt: f.is_interrupt, defined: f.body.is_some(), line: f.line });
             }
         }
+        let sig = l.sig_id(f.ret, &f.params.iter().map(|p| p.1).collect::<Vec<_>>());
+        l.fn_sig_of.insert(f.name.clone(), sig);
         if f.body.is_some() {
             order.push(f);
         }
@@ -275,6 +282,10 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
     let extra = std::mem::take(&mut l.pending_intrinsics);
     l.module.functions.extend(extra);
     if !object {
+        // los punteros a funcion se resuelven con el programa completo; despues, el grafo de llamadas ya los ve
+        if let Err(message) = pyxpic_ir::indirect::resolve(&mut l.module) {
+            return l.error("PYC2025", message);
+        }
         l.check_program()?;
     }
     // los simbolos que otro archivo puede usar: todo lo que no es `static`
@@ -582,6 +593,15 @@ impl Lower<'_> {
         if let Some(size) = &v.array {
             return self.array(v, name, size.as_deref());
         }
+        if let (CType::FnPtr { .. }, Some(Initializer::Expr(e))) = (v.ty, &v.init) {
+            if let Some(n) = self.func_name_of(e) {
+                let func = self.func_index(&n)?;
+                let place = self.new_global(name, v.ty, 0);
+                let Place::Global(g) = place else { unreachable!() };
+                self.module.init_funcs.push(InitFunc { target: AddrTarget::Global(g), offset: 0, func });
+                return Ok(Symbol::Var(place, v.ty));
+            }
+        }
         if matches!(v.ty, CType::Text { .. }) {
             let init = match &v.init {
                 None => 0,
@@ -611,11 +631,17 @@ impl Lower<'_> {
         if v.ty.bits() > 8 {
             return self.unsupported("arreglos de elementos de mas de un byte");
         }
+        let mut relocs: Vec<(usize, usize)> = Vec::new();
         let values: Option<Vec<u8>> = match &v.init {
             None => None,
             Some(Initializer::List(list)) => {
                 let mut out = Vec::new();
                 for e in list {
+                    if let Some(n) = self.func_name_of(e) {
+                        relocs.push((out.len(), self.func_index(&n)?));
+                        out.push(0);
+                        continue;
+                    }
                     match self.evaluate(e)? {
                         Some(x) => out.push(self.constant_as(x, v.ty) as u8),
                         None => return self.error("PYC2007", format!("los valores de '{}' tienen que ser constantes", v.name)),
@@ -656,13 +682,20 @@ impl Lower<'_> {
         if let Some(values) = &mut values {
             values.resize(len, 0);
         }
+        if v.is_const && !relocs.is_empty() {
+            return self.unsupported("tablas const de punteros a funcion (quita el const)");
+        }
         if v.is_const {
             self.module.roms.push((name, values.unwrap_or_else(|| vec![0; len])));
             Ok(Symbol::Rom { index: self.module.roms.len() - 1, elem: v.ty, len })
         } else {
             self.module.arrays.push((name, len));
             self.module.array_inits.push(values.unwrap_or_default());
-            Ok(Symbol::Array { index: self.module.arrays.len() - 1, elem: v.ty, len })
+            let index = self.module.arrays.len() - 1;
+            for (offset, func) in relocs {
+                self.module.init_funcs.push(InitFunc { target: AddrTarget::Array(index), offset, func });
+            }
+            Ok(Symbol::Array { index, elem: v.ty, len })
         }
     }
 
@@ -690,6 +723,88 @@ impl Lower<'_> {
         }
         self.globals.insert(v.name.clone(), symbol);
         Ok(())
+    }
+
+    // ---- punteros a funcion --------------------------------------------------------------------------
+
+    /// La firma de un puntero a funcion, sin repetir.
+    fn sig_id(&mut self, ret: CType, params: &[CType]) -> u16 {
+        let sig = FnSig { ret, params: params.to_vec() };
+        match self.sigs.iter().position(|s| *s == sig) {
+            Some(i) => i as u16,
+            None => {
+                self.sigs.push(sig);
+                (self.sigs.len() - 1) as u16
+            }
+        }
+    }
+
+    /// `name` es una funcion (y no una variable que la oculta).
+    fn is_fn_name(&self, name: &str) -> bool {
+        self.lookup(name).is_none() && self.fn_sig_of.contains_key(name)
+    }
+
+    /// `f` o `&f`, con `f` una funcion: su nombre.
+    fn func_name_of(&self, e: &Expr) -> Option<String> {
+        match &e.kind {
+            ExprKind::Ident(n) if self.is_fn_name(n) => Some(n.clone()),
+            ExprKind::Unary(UnaryKind::AddrOf, a) => self.func_name_of(a),
+            _ => None,
+        }
+    }
+
+    /// La posicion en la IR de la funcion que se toma como valor (un marcador si la define otro archivo).
+    fn func_index(&mut self, name: &str) -> Result<usize> {
+        let s = &self.functions[name];
+        let (defined, index, ret, params, interrupt) = (s.defined, s.index, s.ret, s.params.clone(), s.is_interrupt);
+        if interrupt {
+            return self.error("PYC2009", format!("'{name}' es la interrupcion: no se puede tomar su direccion"));
+        }
+        if defined {
+            Ok(index)
+        } else if self.object {
+            Ok(self.extern_function(name, ret, &params))
+        } else {
+            self.error("PYC2006", format!("la funcion '{name}' esta declarada pero no definida"))
+        }
+    }
+
+    fn func_addr(&mut self, name: &str) -> Result<Value> {
+        let func = self.func_index(name)?;
+        let ty = CType::FnPtr { sig: self.fn_sig_of[name] };
+        let dst = self.temp(ty);
+        self.emit(Inst::FuncAddr { dst, func });
+        Ok(Value::Op(Operand::Place(dst), ty))
+    }
+
+    /// Una llamada por un puntero a funcion de firma `sig`.
+    fn call_indirect(&mut self, ptr: Operand, sig: u16, args: &[Expr]) -> Result<Value> {
+        let line = self.line;
+        let FnSig { ret, params } = self.sigs[sig as usize].clone();
+        if args.len() != params.len() {
+            return self.error("PYC2016", format!("el puntero a funcion espera {} argumentos y recibe {}", params.len(), args.len()));
+        }
+        let mut operands = Vec::new();
+        for (a, &t) in args.iter().zip(&params) {
+            let v = self.expression_as(a, t)?;
+            let o = self.operand(v, t)?;
+            let held = match o {
+                Operand::Place(Place::Global(_)) => {
+                    let copy = self.temp(t);
+                    self.emit(Inst::Copy { dst: copy, src: o });
+                    Operand::Place(copy)
+                }
+                o => o,
+            };
+            operands.push(held);
+        }
+        self.line = line;
+        let dst = (ret != CType::Void).then(|| self.temp(ret));
+        self.emit(Inst::CallIndirect { dst, ptr, args: operands, ret: ir_type(ret), params: params.iter().map(|t| ir_type(*t)).collect() });
+        Ok(match dst {
+            Some(p) => Value::Op(Operand::Place(p), ret),
+            None => Value::Void,
+        })
     }
 
     /// Una variable que define otro archivo: un marcador con su tipo que el enlace reemplaza por la definicion.
@@ -996,6 +1111,9 @@ impl Lower<'_> {
     /// `&x`: la direccion de una variable, de un elemento de arreglo, de un registro o de lo que apunta un puntero.
     fn address_of(&mut self, e: &Expr) -> Result<Value> {
         self.line = e.line;
+        if let Some(n) = self.func_name_of(e) {
+            return self.func_addr(&n);
+        }
         let to_ptr = |t: CType| match t {
             CType::Int { bits, signed } => Some(CType::Ptr { bits, signed }),
             _ => None,
@@ -1376,8 +1494,13 @@ impl Lower<'_> {
             return self.error("PYC2008", format!("'{}' tiene mas valores que miembros", v.name));
         }
         let mut bytes = vec![0u8; total as usize];
+        let mut relocs: Vec<(usize, usize)> = Vec::new();
         if !local {
             for ((at, ty, bits), e) in slots.iter().zip(&list) {
+                if let Some(n) = self.func_name_of(e) {
+                    relocs.push((*at as usize, self.func_index(&n)?));
+                    continue;
+                }
                 let Some(x) = self.evaluate(e)? else { return self.error("PYC2007", format!("los valores de '{}' tienen que ser constantes", v.name)) };
                 let raw = self.constant_as(x, *ty);
                 match bits {
@@ -1393,6 +1516,9 @@ impl Lower<'_> {
         self.module.arrays.push((name, total as usize));
         self.module.array_inits.push(if local || list.is_empty() { Vec::new() } else { bytes });
         let array = self.module.arrays.len() - 1;
+        for (offset, func) in relocs {
+            self.module.init_funcs.push(InitFunc { target: AddrTarget::Array(array), offset, func });
+        }
         if local && !list.is_empty() {
             for k in 0..total {
                 self.emit(Inst::ArrSet { arr: array, index: Operand::Const { value: i128::from(k), ty: ir_type(UCHAR) }, value: Operand::Const { value: 0, ty: ir_type(UCHAR) } });
@@ -1868,6 +1994,11 @@ impl Lower<'_> {
         if let Some(id) = self.struct_id_of(e) {
             return CType::Struct { id, size: self.struct_size(id) as u16 };
         }
+        if self.func_name_of(e).is_some() {
+            if let Some(n) = self.func_name_of(e) {
+                return CType::FnPtr { sig: self.fn_sig_of[&n] };
+            }
+        }
         match &e.kind {
             ExprKind::Int { ty, .. } => *ty,
             ExprKind::Str(_) => CType::Text { signed: false },
@@ -1892,7 +2023,24 @@ impl Lower<'_> {
                     _ => INT,
                 },
             },
-            ExprKind::Call(name, _) => self.functions.get(name).map_or(INT, |s| s.ret),
+            ExprKind::Call(name, _) => match self.lookup(name) {
+                Some(Symbol::Var(_, CType::FnPtr { sig })) => self.sigs[*sig as usize].ret,
+                _ => self.functions.get(name).map_or(INT, |s| s.ret),
+            },
+            ExprKind::CallPtr(callee, _) => {
+                let mut c: &Expr = callee;
+                while let ExprKind::Index(inner, _) = &c.kind {
+                    if matches!(self.static_type(inner), CType::FnPtr { .. }) {
+                        c = inner;
+                    } else {
+                        break;
+                    }
+                }
+                match self.static_type(c) {
+                    CType::FnPtr { sig } => self.sigs[sig as usize].ret,
+                    _ => INT,
+                }
+            }
             ExprKind::Member(base, field) => match self.struct_id_of(base).and_then(|id| self.find_member(id, field)) {
                 Some(m) if m.bits.is_some() => UCHAR,
                 Some(m) if m.len.is_some() => self.ptr_type_of(m.ty).unwrap_or(UCHAR),
@@ -1936,6 +2084,7 @@ impl Lower<'_> {
         }
         Ok(match &e.kind {
             ExprKind::Str(_) => return self.unsupported("cadenas fuera del inicializador de un arreglo (son punteros)"),
+            ExprKind::Ident(name) if self.is_fn_name(name) => self.func_addr(name)?,
             ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Rom { .. })) => return self.unsupported("usar una tabla const sin indice como valor (solo vale como puntero a texto)"),
             ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. })) => {
                 let Some(Symbol::Array { index, elem, .. }) = self.lookup(name).cloned() else { unreachable!() };
@@ -1945,6 +2094,21 @@ impl Lower<'_> {
                 Value::Op(Operand::Place(dst), pt)
             }
             ExprKind::Unary(UnaryKind::AddrOf, a) => self.address_of(a)?,
+            ExprKind::CallPtr(callee, args) => {
+                let mut c: &Expr = callee;
+                // `(*fp)(x)`: el `*` es un `Index(fp, 0)`
+                while let ExprKind::Index(inner, idx) = &c.kind {
+                    if matches!(self.static_type(inner), CType::FnPtr { .. }) && matches!(self.evaluate(idx)?, Some(Value::Const(0, _))) {
+                        c = inner;
+                    } else {
+                        break;
+                    }
+                }
+                let CType::FnPtr { sig } = self.static_type(c) else { return self.error("PYC2024", "se llama a algo que no es una funcion ni un puntero a funcion") };
+                let v = self.expression(c)?;
+                let ptr = self.operand(v, CType::FnPtr { sig })?;
+                self.call_indirect(ptr, sig, args)?
+            }
             ExprKind::Member(base, field) if self.member_array(base, field).is_some() => {
                 let m = self.member_array(base, field).expect("comprobado");
                 let (loc, _) = self.struct_place(base)?.expect("es un struct");
@@ -2188,6 +2352,9 @@ impl Lower<'_> {
 
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Value> {
         let line = self.line;
+        if let Some(Symbol::Var(place, CType::FnPtr { sig })) = self.lookup(name).cloned() {
+            return self.call_indirect(Operand::Place(place), sig, args);
+        }
         if !self.functions.contains_key(name) {
             match (name, args) {
                 ("_delay", [cycles]) => {

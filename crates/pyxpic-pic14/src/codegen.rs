@@ -1436,6 +1436,7 @@ impl<'a> Gen<'a> {
             I::Spi { call, dst, arg } => self.spi(call, *dst, arg.as_ref()),
             I::Uart { call, dst, arg } => self.uart(call, *dst, arg.as_ref()),
             I::RomGet { dst, rom, index } => self.rom_get(*dst, *rom, index),
+            I::FuncAddr { .. } | I::CallIndirect { .. } => return unsupported("un puntero a funcion sin resolver (falta indirect::resolve antes del backend)"),
             I::AddrOf { dst, target } => self.addr_of(*dst, *target),
             I::Load { dst, ptr } => self.load_ptr(*dst, ptr),
             I::Store { ptr, value } => self.store_ptr(ptr, value),

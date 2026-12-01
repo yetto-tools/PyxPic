@@ -404,9 +404,13 @@ impl Parser<'_> {
                     continue;
                 }
                 loop {
-                    let ty = self.pointer(base, s.is_const)?;
-                    let name = if self.text() == ":" { String::new() } else { self.declarator_name()? };
-                    let len = if self.eat("[") {
+                    let (ty, name, pre) = if self.text() == ":" { (self.pointer(base, s.is_const)?, String::new(), None) } else { self.declarator(base, s.is_const)? };
+                    let len = if let Some(Some(e)) = &pre {
+                        match self.const_value(e) {
+                            Some(n) if (1..=255).contains(&n) => Some(n as u32),
+                            _ => return self.error("el largo de un arreglo dentro de un struct tiene que ser una constante de 1 a 255"),
+                        }
+                    } else if pre.is_none() && self.eat("[") {
                         let e = self.conditional()?;
                         self.expect("]")?;
                         match self.const_value(&e) {
@@ -478,6 +482,86 @@ impl Parser<'_> {
         }
         let size = self.unit.structs[id as usize].size;
         Ok(CType::Struct { id, size: size as u16 })
+    }
+
+    /// Una firma de puntero a funcion, sin repetir.
+    fn intern_sig(&mut self, ret: CType, params: Vec<CType>) -> u16 {
+        let sig = FnSig { ret, params };
+        match self.unit.fn_sigs.iter().position(|s| *s == sig) {
+            Some(i) => i as u16,
+            None => {
+                self.unit.fn_sigs.push(sig);
+                (self.unit.fn_sigs.len() - 1) as u16
+            }
+        }
+    }
+
+    /// `( parametros )` de una funcion o de un puntero a funcion: (nombre, tipo) de cada uno.
+    fn param_list(&mut self) -> Result<Vec<(String, CType)>> {
+        self.expect("(")?;
+        let mut params = Vec::new();
+        if self.text() == "void" && self.at(1) == ")" {
+            self.i += 1;
+        }
+        while !self.eat(")") {
+            if self.text() == "..." {
+                return self.unsupported("funciones con argumentos variables");
+            }
+            let (s, ty) = self.specifiers()?;
+            let (ty, pname, pre) = self.declarator(ty, s.is_const)?;
+            let ty = if pre.is_none() && self.eat("[") {
+                // `uint8_t buf[]` o `buf[8]` como parametro es un puntero
+                while !matches!(self.text(), "]" | "") {
+                    self.i += 1;
+                }
+                self.expect("]")?;
+                self.pointer_to(ty, s.is_const)?
+            } else {
+                ty
+            };
+            params.push((pname, ty));
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        Ok(params)
+    }
+
+    /// El `*`, el nombre y lo que sigue: un puntero a funcion `ret (*nombre)(parametros)` (con `[N]` si es un arreglo) o un nombre simple.
+    /// El nombre puede faltar en un parametro (`void (*)(void)`). El ultimo valor es el tamano de arreglo ya leido.
+    fn declarator(&mut self, base: CType, is_const: bool) -> Result<(CType, String, Option<Option<Box<Expr>>>)> {
+        let declared = self.pointer(base, is_const)?;
+        if self.text() == "(" && self.at(1) == "*" {
+            self.i += 2;
+            while matches!(self.text(), "const" | "volatile") {
+                self.i += 1;
+            }
+            let name = if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) {
+                let n = self.text().to_string();
+                self.i += 1;
+                n
+            } else {
+                String::new()
+            };
+            let array = if self.eat("[") {
+                let e = if self.text() == "]" { None } else { Some(Box::new(self.conditional()?)) };
+                self.expect("]")?;
+                Some(e)
+            } else {
+                None
+            };
+            self.expect(")")?;
+            if self.text() != "(" {
+                return self.unsupported("punteros a punteros o a arreglos");
+            }
+            let params: Vec<CType> = self.param_list()?.into_iter().map(|p| p.1).collect();
+            let sig = self.intern_sig(declared, params);
+            return Ok((CType::FnPtr { sig }, name, array));
+        }
+        // un parametro puede no tener nombre (`uint8_t f(uint8_t);`)
+        let name = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
+        Ok((declared, name, None))
     }
 
     fn declarator_name(&mut self) -> Result<String> {
@@ -555,8 +639,7 @@ impl Parser<'_> {
                     self.skip_group();
                 }
             }
-            let declared = self.pointer(ty, s.is_const)?;
-            let name = self.declarator_name()?;
+            let (declared, name, pre) = self.declarator(ty, s.is_const)?;
             if self.text() == "(" {
                 if declared != ty && !matches!(declared, CType::Ptr { .. } | CType::StructPtr { .. }) {
                     return self.unsupported("funciones que devuelven un puntero a la memoria de programa");
@@ -566,7 +649,7 @@ impl Parser<'_> {
                 }
                 return self.function(name, declared, s, line);
             }
-            let mut decl = self.variable(name, declared, s, line)?;
+            let mut decl = self.variable(name, declared, s, line, pre)?;
             // en `const char *p` lo constante es el texto, no la variable `p`
             if matches!(declared, CType::Text { .. }) {
                 if decl.array.is_some() {
@@ -588,9 +671,9 @@ impl Parser<'_> {
         }
     }
 
-    fn variable(&mut self, name: String, ty: CType, s: Specifiers, line: u32) -> Result<VarDecl> {
-        let mut array = None;
-        if self.eat("[") {
+    fn variable(&mut self, name: String, ty: CType, s: Specifiers, line: u32, pre: Option<Option<Box<Expr>>>) -> Result<VarDecl> {
+        let mut array = pre;
+        if array.is_none() && self.eat("[") {
             array = Some(if self.text() == "]" { None } else { Some(Box::new(self.conditional()?)) });
             self.expect("]")?;
             if self.text() == "[" {
@@ -634,34 +717,7 @@ impl Parser<'_> {
     }
 
     fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
-        self.expect("(")?;
-        let mut params = Vec::new();
-        if self.text() == "void" && self.at(1) == ")" {
-            self.i += 1;
-        }
-        while !self.eat(")") {
-            if self.text() == "..." {
-                return self.unsupported("funciones con argumentos variables");
-            }
-            let (s, ty) = self.specifiers()?;
-            let ty = self.pointer(ty, s.is_const)?;
-            let pname = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
-            let ty = if self.eat("[") {
-                // `uint8_t buf[]` o `buf[8]` como parametro es un puntero
-                while !matches!(self.text(), "]" | "") {
-                    self.i += 1;
-                }
-                self.expect("]")?;
-                self.pointer_to(ty, s.is_const)?
-            } else {
-                ty
-            };
-            params.push((pname, ty));
-            if !self.eat(",") {
-                self.expect(")")?;
-                break;
-            }
-        }
+        let params = self.param_list()?;
         let body = if self.eat(";") {
             None
         } else {
@@ -821,12 +877,11 @@ impl Parser<'_> {
             return Ok(out);
         }
         loop {
-            let declared = self.pointer(ty, s.is_const)?;
-            let name = self.declarator_name()?;
+            let (declared, name, pre) = self.declarator(ty, s.is_const)?;
             if self.text() == "(" {
                 return self.unsupported("prototipos dentro de una funcion");
             }
-            let mut decl = self.variable(name, declared, s, line)?;
+            let mut decl = self.variable(name, declared, s, line, pre)?;
             if matches!(declared, CType::Text { .. }) {
                 if decl.array.is_some() {
                     return self.unsupported("arreglos de punteros");
@@ -1001,8 +1056,7 @@ impl Parser<'_> {
             let line = self.line();
             match self.text() {
                 "(" => {
-                    let ExprKind::Ident(name) = &e.kind else { return self.unsupported("llamar a algo que no es el nombre de una funcion") };
-                    let name = name.clone();
+                    let callee = e;
                     self.i += 1;
                     let mut args = Vec::new();
                     while !self.eat(")") {
@@ -1012,7 +1066,10 @@ impl Parser<'_> {
                             break;
                         }
                     }
-                    e = Expr { kind: ExprKind::Call(name, args), line };
+                    e = match callee.kind {
+                        ExprKind::Ident(name) => Expr { kind: ExprKind::Call(name, args), line },
+                        _ => Expr { kind: ExprKind::CallPtr(Box::new(callee), args), line },
+                    };
                 }
                 "[" => {
                     self.i += 1;

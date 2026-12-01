@@ -3,6 +3,7 @@
 //! Frontend (`Program` tipado) -> `lower` -> `Module` -> `verify` -> backends.
 
 pub mod eval;
+pub mod indirect;
 pub mod interp;
 pub mod ir;
 pub mod lower;

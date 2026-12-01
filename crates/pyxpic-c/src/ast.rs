@@ -28,6 +28,17 @@ pub enum CType {
         id: u16,
         size: u16,
     },
+    /// Un puntero a funcion: un numero de 8 bits (0 = ninguna) que asigna el enlace (`pyxpic_ir::indirect`). `sig` es la firma, en `Unit::fn_sigs`.
+    FnPtr {
+        sig: u16,
+    },
+}
+
+/// La firma de un tipo puntero a funcion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FnSig {
+    pub ret: CType,
+    pub params: Vec<CType>,
 }
 
 /// Un miembro de un `struct`/`union`: su tipo (un entero, un puntero, un `struct` anidado), su posicion en bytes y, si es un arreglo, su largo.
@@ -67,6 +78,7 @@ impl CType {
             CType::Text { .. } => 8,
             CType::Ptr { .. } | CType::StructPtr { .. } => 16,
             CType::Struct { .. } => 0,
+            CType::FnPtr { .. } => 8,
         }
     }
     /// Un puntero a RAM (a un entero o a un `struct`).
@@ -93,6 +105,7 @@ impl CType {
             CType::Text { .. } => 2,
             CType::Ptr { .. } | CType::StructPtr { .. } => 2,
             CType::Struct { size, .. } => u32::from(size),
+            CType::FnPtr { .. } => 1,
         }
     }
     /// El valor llevado al rango del tipo (aritmetica modular).
@@ -103,6 +116,7 @@ impl CType {
             CType::Text { .. } => v.rem_euclid(256),
             CType::Ptr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
             CType::Struct { .. } => v,
+            CType::FnPtr { .. } => v.rem_euclid(256),
             CType::Int { bits, signed } => {
                 let m = 1i128 << bits;
                 let r = v.rem_euclid(m);
@@ -189,6 +203,8 @@ pub enum ExprKind {
     SizeofType(CType),
     Sizeof(Box<Expr>),
     Call(String, Vec<Expr>),
+    /// Una llamada por un puntero a funcion: `fp(x)`, `(*fp)(x)`, `tabla[i](x)`, `s.cb(x)`.
+    CallPtr(Box<Expr>, Vec<Expr>),
     /// `PORTBbits.RB0`
     Member(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
@@ -264,6 +280,8 @@ pub struct Unit {
     pub items: Vec<Item>,
     /// Los `struct` y `union` definidos, por numero.
     pub structs: Vec<StructDef>,
+    /// Las firmas de los punteros a funcion, por numero.
+    pub fn_sigs: Vec<FnSig>,
     /// `enum`: nombre -> valor.
     pub enumerators: Vec<(String, Expr)>,
     /// `#pragma config NOMBRE = VALOR`, con su linea.

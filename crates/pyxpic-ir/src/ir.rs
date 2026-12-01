@@ -139,6 +139,21 @@ pub enum Inst {
         rom: usize,
         index: Operand,
     },
+    /// `dst = &funcion`: el numero (u8, desde 1; 0 es "ninguna") de una funcion cuya direccion se toma. Lo asigna `indirect::resolve` al final
+    /// del enlace, cuando se sabe que funciones tienen la direccion tomada en todo el programa.
+    FuncAddr {
+        dst: Place,
+        func: usize,
+    },
+    /// Llamada por un puntero a funcion: `ptr` (u8) es un numero de `FuncAddr`. `indirect::resolve` la cambia por una cadena de comparaciones y
+    /// llamadas directas a las funciones con la misma firma (`ret`, `params`); un numero que no es de ninguna deja `dst` en 0.
+    CallIndirect {
+        dst: Option<Place>,
+        ptr: Operand,
+        args: Vec<Operand>,
+        ret: Type,
+        params: Vec<Type>,
+    },
     /// `dst = &objeto`: la direccion de datos (9 bits, en un u16) de una variable o arreglo. Una local cuya direccion se toma no comparte RAM
     /// con otras (el reparto la trata como siempre viva) y el optimizador no la sigue.
     AddrOf {
@@ -275,6 +290,14 @@ pub struct Global {
     pub is_const: bool,
 }
 
+/// Una funcion cuya direccion es el valor inicial de `target` (una variable, o un byte de un arreglo en `offset`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InitFunc {
+    pub target: AddrTarget,
+    pub offset: usize,
+    pub func: usize,
+}
+
 /// Pin de E/S usado por el programa (importado de `pyxpic.periph.gpio`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pin {
@@ -298,6 +321,8 @@ pub struct Module {
     pub arrays: Vec<(String, usize)>,
     /// Los valores iniciales de cada arreglo; vacio si empieza en cero.
     pub array_inits: Vec<Vec<u8>>,
+    /// Valores iniciales que son la direccion de una funcion (`void (*f)(void) = g;`): `indirect::resolve` los escribe en la variable o arreglo.
+    pub init_funcs: Vec<InitFunc>,
     pub functions: Vec<Function>,
     pub pins: Vec<Pin>,
     /// Dispositivo declarado en el programa (`from pyxpic.device import PIC16F887`).

@@ -34,6 +34,37 @@ const PRELUDE: &str = r#"
 /// (nombre, programa, bytes esperados)
 const PROGRAMS: &[(&str, &str, &[u8])] = &[
     (
+        "punteros a funcion",
+        r#"
+typedef uint8_t (*op_t)(uint8_t);
+typedef void (*cb_t)(uint8_t);
+uint8_t dbl(uint8_t x) { return x * 2; }
+uint8_t inc(uint8_t x) { return x + 1; }
+uint8_t neg(uint8_t x) { return (uint8_t)-x; }
+op_t table[3] = { dbl, inc, neg };
+struct Handler { cb_t cb; uint8_t arg; };
+volatile uint8_t sink;
+void store(uint8_t v) { sink = v; }
+void twice(uint8_t v) { sink = v + v; }
+struct Handler h = { store, 7 };
+uint8_t apply(op_t f, uint8_t v) { if (f) return f(v); return 99; }
+op_t chosen = inc;
+void main(void) {
+    INIT();
+    OUT(table[0](5)); OUT(table[1](5)); OUT(table[2](1));  // 10 6 255
+    OUT(apply(dbl, 8)); OUT(apply(0, 8));                  // 16 99
+    OUT(chosen(1));                                        // 2
+    chosen = dbl; OUT(chosen(1)); OUT((*chosen)(4));       // 2 8
+    h.cb(h.arg); OUT(sink);                                // 7
+    h.cb = twice; h.cb(21); OUT(sink);                     // 42
+    op_t p = &neg; OUT(p == neg); OUT(p == inc);           // 1 0
+    for (uint8_t i = 0; i < 3; i++) OUT(table[i](10));     // 20 11 246
+    FIN();
+}
+"#,
+        &[10, 6, 255, 16, 99, 2, 2, 8, 7, 42, 1, 0, 20, 11, 246],
+    ),
+    (
         "struct, union, campos de bits y ->",
         r#"
 struct P { uint8_t x; uint8_t y; };

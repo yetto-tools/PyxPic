@@ -73,6 +73,7 @@ fn verifier_rejects_ill_typed_ir() {
         roms: vec![],
         arrays: vec![],
         array_inits: vec![],
+        init_funcs: vec![],
         functions: vec![f],
         pins: vec![],
         device: None,

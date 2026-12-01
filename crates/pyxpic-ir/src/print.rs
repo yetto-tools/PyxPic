@@ -103,6 +103,11 @@ pub fn print(m: &Module) -> String {
                     }
                     Inst::Comp { call, dst } => format!("{}comp {:?}", dst.map(|d| format!("{} = ", place(m, f, d))).unwrap_or_default(), call),
                     Inst::Adc { call, dst } => format!("{}adc {:?}", dst.map(|d| format!("{} = ", place(m, f, d))).unwrap_or_default(), call.op),
+                    Inst::FuncAddr { dst, func } => format!("{} = &{}", place(m, f, *dst), m.functions[*func].name),
+                    Inst::CallIndirect { dst, ptr, args, .. } => {
+                        let a: Vec<String> = args.iter().map(|a| operand(m, f, a)).collect();
+                        format!("{}call *{}({})", dst.map(|d| format!("{} = ", place(m, f, d))).unwrap_or_default(), operand(m, f, ptr), a.join(", "))
+                    }
                     Inst::AddrOf { dst, target } => format!(
                         "{} = &{}",
                         place(m, f, *dst),

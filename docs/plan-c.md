@@ -65,7 +65,9 @@ También se compararon 296 programas de expresiones aleatorias: 293 iguales. En 
 
 **Varios archivos (hecho):** `pyxpic build -c`, `pyxpic link` y `pyxpic build a.c b.c`, con `extern`, prototipos y `static` por archivo (`docs/enlazador.md`).
 
-**Todavía no** (error con su línea): punteros a punteros, a funciones o devueltos por una función, a funciones o devueltos por una función, `struct`/`union` propias, arreglos de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long`, varios archivos, la biblioteca de C y las funciones de EEPROM. Tampoco `pyxpic memory` con `.c`.
+**Punteros a función (hecho):** `void (*fp)(void)`, `typedef uint8_t (*op_t)(uint8_t)`, arreglos (`op_t tabla[3] = {a, b, c}`), miembros de struct, parámetros, `fp = f` / `fp = &f` / `fp = 0`, `fp == f`, `if (fp)`, `fp(x)`, `(*fp)(x)`, `tabla[i](x)`, `s.cb(x)` y también entre archivos. Un puntero es un número de 8 bits (0 = ninguna) que se asigna al enlazar a las funciones cuya dirección se toma; una llamada por puntero se convierte (`pyxpic_ir::indirect`) en una cadena de comparaciones y llamadas directas a las funciones con esa firma. Así el backend no cambia, el reparto de RAM por grafo de llamadas sigue valiendo (ve todas las llamadas posibles) y la recursión por puntero se detecta. Cuesta una comparación por función candidata; hasta 255 funciones con la dirección tomada. **No** admite: tomar la dirección de la interrupción, tablas `const` de punteros a función (quita el `const`), funciones que devuelven un puntero a función, ni conversiones `(void (*)(void))x`.
+
+**Todavía no** (error con su línea): punteros a punteros o a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, `float` en ejecución, enteros de 24 bits y `long long` y la biblioteca de C. Tampoco `pyxpic memory` con `.c`.
 
 **`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 2312 palabras y 114 bytes de RAM; XC8, 1613 y 121.
 

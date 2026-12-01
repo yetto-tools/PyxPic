@@ -110,6 +110,10 @@ pub fn emit(objects: &[Object], pack: DevicePack, args: LinkArgs) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if let Err(e) = pyxpic_ir::indirect::resolve(&mut module) {
+        eprintln!("link: error[PYC2025]: {e}");
+        return ExitCode::from(1);
+    }
     if let Err(d) = pyxpic_c::check_linked(&module) {
         eprintln!("link: error[{}]: {}", d.code, d.message);
         return ExitCode::from(1);

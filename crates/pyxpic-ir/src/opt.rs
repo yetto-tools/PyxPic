@@ -87,6 +87,8 @@ fn operands_mut(inst: &mut Inst) -> Vec<&mut Operand> {
         Inst::Eeprom { addr, val, .. } => addr.iter_mut().chain(val.iter_mut()).collect(),
         Inst::Bits { src, .. } => src.iter_mut().collect(),
         Inst::RomGet { index, .. } | Inst::ArrGet { index, .. } => vec![index],
+        Inst::CallIndirect { ptr, args, .. } => std::iter::once(ptr).chain(args.iter_mut()).collect(),
+        Inst::FuncAddr { .. } => vec![],
         Inst::Load { ptr, .. } => vec![ptr],
         Inst::Store { ptr, value } => vec![ptr, value],
         Inst::AddrOf { .. } => vec![],
@@ -109,8 +111,10 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
         | Inst::RomGet { dst, .. }
         | Inst::ArrGet { dst, .. }
         | Inst::AddrOf { dst, .. }
+        | Inst::FuncAddr { dst, .. }
         | Inst::Load { dst, .. } => vec![dst],
         Inst::Call { dst, .. }
+        | Inst::CallIndirect { dst, .. }
         | Inst::Timer { dst, .. }
         | Inst::Reg { dst, .. }
         | Inst::Bits { dst, .. }
