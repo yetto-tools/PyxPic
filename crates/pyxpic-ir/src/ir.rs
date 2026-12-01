@@ -323,6 +323,9 @@ pub struct Module {
     pub array_inits: Vec<Vec<u8>>,
     /// Valores iniciales que son la direccion de una funcion (`void (*f)(void) = g;`): `indirect::resolve` los escribe en la variable o arreglo.
     pub init_funcs: Vec<InitFunc>,
+    /// Variables y arreglos `__persistent`: el arranque no los pone a cero ni les da su valor inicial (conservan lo que tengan tras un reinicio).
+    #[serde(default)]
+    pub persistent: Vec<AddrTarget>,
     pub functions: Vec<Function>,
     pub pins: Vec<Pin>,
     /// Dispositivo declarado en el programa (`from pyxpic.device import PIC16F887`).

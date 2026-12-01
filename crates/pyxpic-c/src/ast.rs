@@ -229,6 +229,8 @@ pub struct VarDecl {
     pub is_static: bool,
     pub is_const: bool,
     pub is_extern: bool,
+    /// `__persistent`: el arranque no la borra (si tiene valor inicial, XC8 ignora el calificador).
+    pub is_persistent: bool,
     /// `Some(None)` es `x[]`: el tamaño sale del inicializador.
     pub array: Option<Option<Box<Expr>>>,
     pub init: Option<Initializer>,

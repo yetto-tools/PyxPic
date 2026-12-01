@@ -561,3 +561,55 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         assert!(found.line >= 1 || *code == "PYC2018", "{body}: {found}");
     }
 }
+
+/// `__persistent`: tras un reinicio (el simulador conserva la RAM al reiniciarse) el arranque no borra esas variables y si las demas.
+#[test]
+fn persistent_variables_survive_a_reset() {
+    let source = source_of(
+        r#"
+__persistent uint8_t kept;
+__persistent uint8_t table[3];
+uint8_t plain = 0;
+uint8_t plain_table[3];
+void main(void) {
+    INIT();
+    OUT(kept); OUT(table[1]); OUT(plain); OUT(plain_table[2]);
+    kept++; table[1] += 2; plain = 9; plain_table[2] = 9;
+    FIN();
+}
+"#,
+    );
+    let compiled = build("persistent", &source);
+    let first = run(&compiled.image, "persistent");
+    assert_eq!(first, [0, 0, 0, 0]);
+    // segunda vez: se reinicia sin borrar la RAM (como un MCLR o un reinicio del perro guardian)
+    let mut s = Sim::new(&compiled.image);
+    let (mut out, mut strobe) = (Vec::new(), 0u8);
+    for pass in 0..2 {
+        for _ in 0..3_000_000 {
+            s.step();
+            let c = s.read(0x07);
+            if (c ^ strobe) & 1 != 0 {
+                if s.read(0x87) & 1 == 0 {
+                    out.push(s.read(0x08));
+                }
+                strobe = c;
+            }
+            if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+                break;
+            }
+        }
+        if pass == 0 {
+            out.clear();
+            // un reinicio que no corta la alimentacion: la RAM de datos se conserva y los registros vuelven a su valor de reset
+            let saved: Vec<(usize, u8)> = [0x20usize..0x80, 0xA0..0xF0, 0x110..0x170, 0x190..0x1F0].into_iter().flatten().map(|a| (a, s.read(a))).collect();
+            s.reset();
+            for (a, v) in saved {
+                s.write(a, v);
+            }
+            strobe = 0;
+        }
+    }
+    // la segunda pasada ve lo que dejo la primera: kept = 1 y table[1] = 2; las demas, a cero otra vez
+    assert_eq!(out, [1, 2, 0, 0]);
+}

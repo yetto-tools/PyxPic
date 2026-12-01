@@ -737,6 +737,7 @@ impl Lower<'_> {
             return self.error("PYC2003", format!("'{}' ya esta declarado", v.name));
         }
         let symbol = self.static_symbol(v, v.name.clone())?;
+        self.mark_persistent(v, &symbol);
         self.extern_decl.remove(&v.name);
         if v.is_static {
             self.static_names.insert(v.name.clone());
@@ -974,6 +975,19 @@ impl Lower<'_> {
             Some(p) => Value::Op(Operand::Place(p), ret),
             None => Value::Void,
         })
+    }
+
+    /// `__persistent` sin valor inicial: el arranque no la toca.
+    fn mark_persistent(&mut self, v: &VarDecl, symbol: &Symbol) {
+        if !v.is_persistent || v.init.is_some() {
+            return;
+        }
+        match symbol {
+            Symbol::Var(Place::Global(i), _) => self.module.persistent.push(AddrTarget::Global(*i)),
+            Symbol::Array { index, .. } => self.module.persistent.push(AddrTarget::Array(*index)),
+            Symbol::Struct { array, .. } => self.module.persistent.push(AddrTarget::Array(*array)),
+            _ => {}
+        }
     }
 
     /// Una variable que define otro archivo: un marcador con su tipo que el enlace reemplaza por la definicion.
@@ -2713,7 +2727,9 @@ impl Lower<'_> {
             };
             if constant || v.is_static {
                 let name = format!("{}.{}", self.body.name, v.name);
-                self.static_symbol(v, name)?
+                let symbol = self.static_symbol(v, name)?;
+                self.mark_persistent(v, &symbol);
+                symbol
             } else {
                 return self.local_variable(v);
             }

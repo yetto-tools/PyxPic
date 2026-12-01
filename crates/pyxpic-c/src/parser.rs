@@ -26,6 +26,7 @@ struct Specifiers {
     is_extern: bool,
     is_typedef: bool,
     is_interrupt: bool,
+    is_persistent: bool,
 }
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -71,6 +72,18 @@ const KEYWORDS: &[&str] = &[
     "__uint24",
     "__interrupt",
     "__at",
+    "__persistent",
+    "__near",
+    "__far",
+    "__bank",
+    "__section",
+    "__attribute__",
+    "__ram",
+    "__rom",
+    "__eeprom",
+    "__reentrant",
+    "__nonreentrant",
+    "__pack",
     "asm",
     "__asm",
 ];
@@ -189,6 +202,16 @@ impl Parser<'_> {
                 | "__uint24"
                 | "inline"
                 | "__interrupt"
+                | "__persistent"
+                | "__near"
+                | "__far"
+                | "__bank"
+                | "__section"
+                | "__attribute__"
+                | "__ram"
+                | "__rom"
+                | "__reentrant"
+                | "__nonreentrant"
         ) || self.typedefs.contains_key(self.text())
     }
 
@@ -202,7 +225,16 @@ impl Parser<'_> {
                 "extern" => s.is_extern = true,
                 "typedef" => s.is_typedef = true,
                 "const" => s.is_const = true,
-                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__persistent" => {}
+                "__persistent" => s.is_persistent = true,
+                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__far" | "__ram" | "__rom" | "__reentrant" | "__nonreentrant" | "__pack" => {}
+                // con `-maddrqual=ignore` (el valor por omision de XC8) estos calificadores no tienen efecto y no dan error ni aviso
+                "__bank" | "__section" | "__attribute__" => {
+                    self.i += 1;
+                    if self.text() == "(" {
+                        self.skip_group();
+                    }
+                    continue;
+                }
                 "__interrupt" => {
                     s.is_interrupt = true;
                     self.i += 1;
@@ -225,7 +257,6 @@ impl Parser<'_> {
                     named = Some(self.struct_specifier()?);
                     continue;
                 }
-                "__bank" => return self.unsupported("__bank()"),
                 "__eeprom" => return self.unsupported("__eeprom"),
                 "enum" => {
                     named = Some(self.enum_specifier()?);
@@ -248,9 +279,8 @@ impl Parser<'_> {
             } else {
                 UCHAR
             }
-        } else if longs > 1 {
-            return self.unsupported("long long");
-        } else if longs == 1 {
+        } else if longs >= 1 {
+            // `long long` mide 32 bits en estos PIC (XC8 lo limita igual fuera de PIC18 y gama media mejorada)
             if unsigned {
                 ULONG
             } else {
@@ -562,7 +592,16 @@ impl Parser<'_> {
         }
         // un parametro puede no tener nombre (`uint8_t f(uint8_t);`)
         let name = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
+        self.skip_attributes();
         Ok((declared, name, None))
+    }
+
+    /// `__attribute__((...))` o `__section("...")` tras un declarador: sin efecto.
+    fn skip_attributes(&mut self) {
+        while matches!(self.text(), "__attribute__" | "__section" | "__bank") && self.at(1) == "(" {
+            self.i += 1;
+            self.skip_group();
+        }
     }
 
     fn declarator_name(&mut self) -> Result<String> {
@@ -695,7 +734,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, array, init })
+        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, is_persistent: s.is_persistent, array, init })
     }
 
     /// Los valores de una lista `{...}` ya abierta, hasta su `}`; las listas anidadas se aplanan (C permite omitir esas llaves).
@@ -719,6 +758,7 @@ impl Parser<'_> {
 
     fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
         let params = self.param_list()?;
+        self.skip_attributes();
         let body = if self.eat(";") {
             None
         } else {

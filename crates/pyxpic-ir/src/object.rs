@@ -277,6 +277,14 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
                 out.array_inits.push(m.array_inits.get(i).cloned().unwrap_or_default());
             }
         }
+        for t in &m.persistent {
+            let target = match *t {
+                AddrTarget::Global(g) => AddrTarget::Global(map.globals[g as usize].expect("variable sin resolver") as u32),
+                AddrTarget::Array(a) => AddrTarget::Array(map.arrays[a].expect("arreglo sin resolver")),
+                AddrTarget::Local(l) => AddrTarget::Local(l),
+            };
+            out.persistent.push(target);
+        }
         for r in &m.init_funcs {
             let target = match r.target {
                 AddrTarget::Global(g) => AddrTarget::Global(map.globals[g as usize].expect("variable sin resolver") as u32),

@@ -1795,7 +1795,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         g.asm.i(Bcf(STATUS, BIT_RP0));
     }
     for (i, gl) in m.globals.iter().enumerate() {
-        if gl.is_const {
+        if gl.is_const || m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Global(i as u32)) {
             continue;
         }
         let n = size(gl.ty)?;
@@ -1813,6 +1813,9 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     }
     // los arreglos de RAM empiezan en cero (o con su inicializador): hasta 4 elementos con CLRF; mas, un bucle con FSR (sin contador)
     for (ai, (_, n)) in m.arrays.iter().enumerate() {
+        if m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Array(ai)) {
+            continue;
+        }
         let base = g.al.arrays[ai];
         if let Some(init) = m.array_inits.get(ai).filter(|v| !v.is_empty()) {
             // con valores iniciales: MOVLW/MOVWF por cada elemento distinto de cero (CLRF para los ceros)
