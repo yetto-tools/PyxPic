@@ -90,6 +90,7 @@ fn includes(o: &Options) -> Includes {
         ("stdlib.h", include_str!("../include/stdlib.h")),
         ("ctype.h", include_str!("../include/ctype.h")),
         ("limits.h", include_str!("../include/limits.h")),
+        ("math.h", include_str!("../include/math.h")),
         ("stdio.h", include_str!("../include/stdio.h")),
     ]
     .into_iter()
@@ -219,6 +220,8 @@ const LIBRARY: &[(&str, &str)] = &[
     ("<biblioteca>/stdlib.c", include_str!("../lib/stdlib.c")),
     ("<biblioteca>/ctype.c", include_str!("../lib/ctype.c")),
     ("<biblioteca>/stdio.c", include_str!("../lib/stdio.c")),
+    ("<biblioteca>/float.c", include_str!("../lib/float.c")),
+    ("<biblioteca>/math.c", include_str!("../lib/math.c")),
 ];
 
 /// Los objetos de la biblioteca que definen alguno de los simbolos `unresolved` (y los que esos necesiten ya los pide quien llama, con el

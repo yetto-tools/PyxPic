@@ -67,9 +67,9 @@ También se compararon 296 programas de expresiones aleatorias: 293 iguales. En 
 
 **Punteros a función (hecho):** `void (*fp)(void)`, `typedef uint8_t (*op_t)(uint8_t)`, arreglos (`op_t tabla[3] = {a, b, c}`), miembros de struct, parámetros, `fp = f` / `fp = &f` / `fp = 0`, `fp == f`, `if (fp)`, `fp(x)`, `(*fp)(x)`, `tabla[i](x)`, `s.cb(x)` y también entre archivos. Un puntero es un número de 8 bits (0 = ninguna) que se asigna al enlazar a las funciones cuya dirección se toma; una llamada por puntero se convierte (`pyxpic_ir::indirect`) en una cadena de comparaciones y llamadas directas a las funciones con esa firma. Así el backend no cambia, el reparto de RAM por grafo de llamadas sigue valiendo (ve todas las llamadas posibles) y la recursión por puntero se detecta. Cuesta una comparación por función candidata; hasta 255 funciones con la dirección tomada. **No** admite: tomar la dirección de la interrupción, tablas `const` de punteros a función (quita el `const`), funciones que devuelven un puntero a función, ni conversiones `(void (*)(void))x`.
 
-**Biblioteca estándar (hecha, sin `float`):** `<string.h>`, `<stdlib.h>`, `<ctype.h>`, `<stdio.h>` (`printf`/`sprintf` expandidos al compilar, salida por `putch`) y `<limits.h>`; ver `docs/biblioteca-c.md`.
+**Biblioteca estándar y `float` (hechos):** `<string.h>`, `<stdlib.h>`, `<ctype.h>`, `<stdio.h>` (`printf`/`sprintf` expandidos al compilar, salida por `putch`, con `%f`), `<limits.h>`, `<math.h>` y `float`/`double` de 32 bits por software; ver `docs/biblioteca-c.md`.
 
-**Todavía no** (error con su línea): punteros a punteros o a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, `float` en ejecución (y `%f`, `<math.h>`), enteros de 24 bits y `long long`. Tampoco `pyxpic memory` con `.c`.
+**Todavía no** (error con su línea): punteros a punteros o a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, punteros y arreglos de `float`, enteros de 24 bits y `long long`. Tampoco `pyxpic memory` con `.c`.
 
 **`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 2312 palabras y 114 bytes de RAM; XC8, 1613 y 121.
 

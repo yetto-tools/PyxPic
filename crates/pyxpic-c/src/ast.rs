@@ -28,6 +28,8 @@ pub enum CType {
         id: u16,
         size: u16,
     },
+    /// `float` y `double` (32 bits IEEE-754, por software: `lib/float.c`). Un valor viaja como sus 32 bits.
+    Float,
     /// Un puntero a funcion: un numero de 8 bits (0 = ninguna) que asigna el enlace (`pyxpic_ir::indirect`). `sig` es la firma, en `Unit::fn_sigs`.
     FnPtr {
         sig: u16,
@@ -79,6 +81,7 @@ impl CType {
             CType::Ptr { .. } | CType::StructPtr { .. } => 16,
             CType::Struct { .. } => 0,
             CType::FnPtr { .. } => 8,
+            CType::Float => 32,
         }
     }
     /// Un puntero a RAM (a un entero o a un `struct`).
@@ -106,6 +109,7 @@ impl CType {
             CType::Ptr { .. } | CType::StructPtr { .. } => 2,
             CType::Struct { size, .. } => u32::from(size),
             CType::FnPtr { .. } => 1,
+            CType::Float => 4,
         }
     }
     /// El valor llevado al rango del tipo (aritmetica modular).
@@ -117,6 +121,7 @@ impl CType {
             CType::Ptr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
             CType::Struct { .. } => v,
             CType::FnPtr { .. } => v.rem_euclid(256),
+            CType::Float => v.rem_euclid(1 << 32),
             CType::Int { bits, signed } => {
                 let m = 1i128 << bits;
                 let r = v.rem_euclid(m);

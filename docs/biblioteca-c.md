@@ -7,7 +7,8 @@
 | `<string.h>` | `strlen strcpy strncpy strcat strcmp strncmp strchr memcpy memmove memset memcmp` |
 | `<stdlib.h>` | `abs labs atoi atol rand srand itoa utoa ltoa ultoa` (no hay `malloc`: no hay memoria dinámica) |
 | `<ctype.h>` | `isdigit isxdigit isalpha isalnum isupper islower isspace ispunct isprint iscntrl toupper tolower` (ASCII) |
-| `<stdio.h>` | `printf sprintf puts putchar` |
+| `<stdio.h>` | `printf sprintf puts putchar` (con `%f`) |
+| `<math.h>` | `fabs floor ceil fmod sqrt exp log log10 pow sin cos tan atan atan2`, `M_PI` (precisión ~1e-5) |
 | `<limits.h>` | `CHAR_BIT INT_MAX LONG_MAX UINT_MAX ...` para char de 8 bits sin signo, int de 16 y long de 32 |
 
 ## Cadenas en RAM y en la memoria de programa
@@ -19,7 +20,7 @@ En un PIC16 una cadena puede estar en RAM (`char buf[16]`, `char *`) o en la mem
 No hay `...` en estos PIC, así que `printf` y `sprintf` **se expanden al compilar**: el formato tiene que ser una cadena literal.
 
 - Admite `%d %i %u %x %X %c %s %%`, el modificador `l` (`%ld`, `%lu`), el ancho y el relleno (`%5d`, `%02X`, `%-4d`).
-- `%f` (decimales) todavía no.
+- `%f` imprime un `float` (`%.2f` fija las cifras decimales; por omisión 6). `%e` y `%g` no existen.
 - Como en XC8, la salida de `printf`, `puts` y `putchar` va a **`putch`, que escribe el programa** (por ejemplo, a la UART): `void putch(char c) { while (!TXIF) {} TXREG = c; }`. Si no la define, el enlace dice «símbolo sin definir 'putch'».
 - `sprintf(buf, ...)` escribe en `buf` (con el 0 final) y devuelve cuántos caracteres puso.
 - No es reentrante: no uses `printf` a la vez desde `main` y desde la interrupción.
@@ -27,3 +28,11 @@ No hay `...` en estos PIC, así que `printf` y `sprintf` **se expanden al compil
 ## Costo
 
 Es código C normal compilado por PyxPic: ocupa más flash que la biblioteca de XC8 (un programa con todo lo anterior usa unas 2900 palabras). El enlace solo incluye los archivos de la biblioteca que se usan (`string.c`, `stdlib.c`, `ctype.c`, `stdio.c`), no la biblioteca entera.
+
+## `float` y `double`
+
+`float` y `double` son lo mismo: **IEEE‑754 de 32 bits por software** (`crates/pyxpic-c/lib/float.c`, escrito en C). El compilador convierte cada `+ - * /`, comparación y conversión en una llamada a esa biblioteca, que se enlaza sola (no hace falta incluir nada para usar `float`; `<math.h>` solo para `sqrt`, `sin`...).
+
+- Se comprobó **bit a bit contra el `f32` del anfitrión** (miles de sumas, restas, productos, divisiones y conversiones con redondeo al par más cercano) y `<math.h>` contra `f64` (error < 2e‑5).
+- Límites: los subnormales se tratan como cero y un desborde da infinito; `%e` y `%g` no existen; no hay punteros a `float` (`float *`), ni arreglos de `float` (usa un `struct` o variables sueltas); `atof` no está.
+- **Costo:** es mucho código. Una suma ocupa ~1500 palabras, un producto ~1300, una división ~1000, y `printf("%f")` arrastra todo (~7300 de las 8192 palabras del PIC16F887). Úsalo con moderación; para decimales fijos hay `docs/punto-fijo.md`. El backend reordena las funciones por tamaño dentro de las páginas de 2048 palabras para perder menos flash.

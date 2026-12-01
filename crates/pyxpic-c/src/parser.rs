@@ -219,7 +219,7 @@ impl Parser<'_> {
                 "long" => longs += 1,
                 "signed" => signed = true,
                 "unsigned" => unsigned = true,
-                "float" | "double" => return self.unsupported("variables de punto flotante (float, double)"),
+                "float" | "double" => named = Some(CType::Float),
                 "__int24" | "__uint24" => return self.unsupported("los enteros de 24 bits"),
                 "struct" | "union" => {
                     named = Some(self.struct_specifier()?);
@@ -326,6 +326,7 @@ impl Parser<'_> {
             CType::Int { bits, signed } => CType::Ptr { bits, signed },
             CType::Void => CType::Ptr { bits: 8, signed: false },
             CType::Struct { id, size } => CType::StructPtr { id, size },
+            CType::Float => return self.unsupported("punteros a float"),
             _ => return self.unsupported("punteros a _Bool"),
         })
     }

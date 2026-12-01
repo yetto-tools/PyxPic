@@ -553,6 +553,65 @@ fn place_overlay(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Op
     Ok(graph.items.iter().zip(address).zip(sizes).map(|((&item, a), n)| (item, a.unwrap_or(0), n)).collect())
 }
 
+/// Con varias paginas una funcion no puede cruzar el limite de 2048 palabras, y colocarlas en el orden en que salen deja relleno en cada
+/// pagina. Dentro de cada tramo de funciones seguidas se elige, para el hueco que queda en la pagina, la mas grande que cabe (y si ninguna
+/// cabe, la mas grande en la pagina siguiente). Las funciones no dependen de su posicion: todas las llamadas llevan su `PageSet`.
+fn reorder_functions(items: &mut Vec<Item>) {
+    let words = |it: &Item| match it {
+        Item::Inst(_) | Item::Goto(_) | Item::Call(_) | Item::HighOf(_) | Item::Data(..) => 1u32,
+        Item::PageSet(_) | Item::PageHere => 2,
+        _ => 0,
+    };
+    let n = items.len();
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+    let mut pc = 0u32;
+    let mut i = 0;
+    while i < n {
+        if !matches!(items[i], Item::FuncStart(_)) {
+            match items[i] {
+                Item::Org(a) => pc = a,
+                Item::RomPad(k) => {
+                    let first = pc + 1;
+                    if (first & 0xFF) + k > 256 {
+                        pc = first | 0xFF;
+                    }
+                }
+                ref other => pc += words(other),
+            }
+            order.push(i);
+            i += 1;
+            continue;
+        }
+        // un tramo de funciones seguidas: (inicio, fin sin incluir, palabras)
+        let mut blocks: Vec<(usize, usize, u32)> = Vec::new();
+        let mut j = i;
+        while j < n && matches!(items[j], Item::FuncStart(_)) {
+            let start = j;
+            let mut size = 0;
+            while j < n && !matches!(items[j], Item::FuncEnd) {
+                size += words(&items[j]);
+                j += 1;
+            }
+            j += 1;
+            blocks.push((start, j.min(n), size));
+        }
+        while !blocks.is_empty() {
+            let room = 0x800 - (pc & 0x7FF);
+            let fitting = blocks.iter().enumerate().filter(|(_, b)| b.2 <= room).max_by_key(|(_, b)| b.2).map(|(k, _)| k);
+            let k = fitting.unwrap_or_else(|| blocks.iter().enumerate().max_by_key(|(_, b)| b.2).map(|(k, _)| k).expect("hay bloques"));
+            let (start, end, size) = blocks.remove(k);
+            if (pc & 0x7FF) + size > 0x800 {
+                pc = (pc + 0x7FF) & !0x7FF;
+            }
+            pc += size;
+            order.extend(start..end);
+        }
+        i = j;
+    }
+    let old: Vec<Item> = std::mem::take(items);
+    *items = order.into_iter().map(|k| old[k]).collect();
+}
+
 // ---- grafo de llamadas -----------------------------------------------------------------------
 fn callees(f: &Function) -> HashSet<usize> {
     f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let pyxpic_ir::ir::Inst::Call { func, .. } = i { Some(*func) } else { None }).collect()
@@ -1622,14 +1681,20 @@ impl<'a> Gen<'a> {
 
 /// Compila un modulo de IR a una imagen de memoria de programa lista para escribir como HEX.
 pub fn compile(m: &Module, opts: &Options) -> Result<Compiled, CodegenError> {
-    match compile_mode(m, opts, false) {
+    match compile_mode(m, opts, 0) {
         // no cabe en una pagina de 2048 palabras: se vuelve a generar cargando PCLATH en cada llamada
-        Err(CodegenError::TooLarge { .. }) if opts.program_words as usize > PAGE_WORDS => compile_mode(m, opts, true),
+        Err(CodegenError::TooLarge { .. }) if opts.program_words as usize > PAGE_WORDS => match compile_mode(m, opts, 1) {
+            // y si aun no cabe, con las funciones reordenadas por tamano para perder menos flash en el relleno entre paginas
+            Err(CodegenError::TooLarge { .. }) => compile_mode(m, opts, 2),
+            other => other,
+        },
         other => other,
     }
 }
 
-fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, CodegenError> {
+/// `mode`: 0 una sola pagina, 1 varias paginas, 2 varias paginas con las funciones reordenadas por tamano.
+fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, CodegenError> {
+    let multi = mode > 0;
     if !SUPPORTED_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(&opts.device)) {
         return Err(CodegenError::Device(format!("el backend PIC14 aun no soporta '{}' (soportados: {}): falta su mapa de registros (#22)", opts.device, SUPPORTED_DEVICES.join(", "))));
     }
@@ -1813,6 +1878,9 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     g.emit_runtime();
 
     lower_banks(&mut g.asm)?;
+    if mode == 2 {
+        reorder_functions(&mut g.asm.items);
+    }
 
     // ---- ensamblado: direcciones y etiquetas ----
     let mut addr_of = vec![None::<u32>; g.asm.names.len()];

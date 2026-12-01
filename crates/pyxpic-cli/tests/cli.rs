@@ -1094,7 +1094,7 @@ fn c_files_are_preprocessed_checked_and_built() {
     // la configuracion como en XC8: lo que no se pide queda en 1
     assert_eq!(image.get(0x2007), Some(0x2FF4));
     // un error de C sale con su linea, en texto y en JSON, y no se escribe nada
-    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    float f;\n}\n").unwrap();
+    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    long long f;\n}\n").unwrap();
     let broken = dir.join("broken.hex");
     let o = pyxpic(&root(), &["build", path, "-o", broken.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
@@ -1393,4 +1393,29 @@ void main(void) {
     assert!(out.status.success(), "{}", text(&out));
     let want = "n=-42 x=AB s=ok|  123|7   |100000\n5 -1\n7-z\n-77 5 Q\nff\n";
     assert_eq!(run_putch(&dir.join("x.hex"), want.len()), want);
+}
+
+/// `printf("%f")` en el simulador (arrastra la biblioteca de float completa: unas 7300 palabras de las 8192 del 16F887).
+#[test]
+fn printf_prints_floats() {
+    let dir = tmp("float-printf");
+    std::fs::write(
+        dir.join("main.c"),
+        r#"// PIC: 16F887
+#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF
+#include <xc.h>
+#include <stdio.h>
+void putch(char c) { PORTD = c; PORTC ^= 1; }
+float b = 2.5f;
+void main(void) {
+    TRISC = 0; TRISD = 0; PORTC = 0; ANSEL = 0; ANSELH = 0;
+    printf("%.2f", b + 1);
+    for (;;) {}
+}
+"#,
+    )
+    .unwrap();
+    let out = linkrun(&dir, &["build", "main.c", "-o", "x.hex"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(run_putch(&dir.join("x.hex"), 4), "3.50");
 }

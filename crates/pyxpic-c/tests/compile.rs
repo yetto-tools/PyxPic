@@ -521,7 +521,7 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
     let cases: &[(&str, &str)] = &[
         ("uint8_t **p;", "PYC2001"),
         ("struct a { int x; }; void f(struct a v) {} void main(void) {}", "PYC2001"),
-        ("float f; void main(void) {}", "PYC2001"),
+        ("long long f; void main(void) {}", "PYC2001"),
         ("void main(void) { goto fin; }", "PYC2017"),
         ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
         ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),
@@ -530,8 +530,7 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         ("const char *f(void); void main(void) {}", "PYC2001"),
         ("uint16_t t[4]; void main(void) {}", "PYC2001"),
         ("void main(void) { asm(5); }", "PYC2001"),
-        ("uint8_t x; void main(void) { x = x * 1.5; }", "PYC2001"),
-        ("uint8_t x; void main(void) { x += 1.5; }", "PYC2001"),
+        ("uint8_t x; void main(void) { x = x % 1.5; }", "PYC2004"),
         ("void main(void) { x = 1; }", "PYC2006"),
         ("void main(void) { printf(\"hola\"); }", "PYC2006"),
         ("const uint8_t k = 1; void main(void) { k = 2; }", "PYC2011"),

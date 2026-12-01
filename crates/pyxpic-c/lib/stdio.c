@@ -50,3 +50,29 @@ void __pr_num(unsigned long v, unsigned char flags, unsigned char width) {
     while (n) { n--; __out(buf[n]); }
     if (flags & F_LEFT) { while (pad) { __out(' '); pad--; } }
 }
+
+/* %f: `decimals` cifras decimales, redondeadas */
+void __pr_float(float v, unsigned char decimals) {
+    uint32_t ip;
+    float frac;
+    float scale = 0.5f;
+    uint8_t i;
+    uint8_t d;
+    if (v != v) { __out('n'); __out('a'); __out('n'); return; }
+    if (v < 0) { __out('-'); v = -v; }
+    if (v >= 4294967040.0f) { __out('i'); __out('n'); __out('f'); return; }
+    for (i = 0; i < decimals; i++) scale = scale / 10.0f;
+    v = v + scale;
+    ip = (uint32_t)v;
+    __pr_num(ip, 0, 0);
+    if (decimals) {
+        __out('.');
+        frac = v - (float)ip;
+        for (i = 0; i < decimals; i++) {
+            frac = frac * 10.0f;
+            d = (uint8_t)frac;
+            __out('0' + d);
+            frac = frac - (float)d;
+        }
+    }
+}

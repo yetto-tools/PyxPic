@@ -26,6 +26,7 @@ fn ir_type(t: CType) -> Type {
         CType::Ptr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
         // un struct nunca llega a la IR como valor: se guarda como un arreglo de bytes
         CType::Struct { .. } | CType::FnPtr { .. } => Type::Int { bits: 8, signed: false },
+        CType::Float => Type::Int { bits: 32, signed: false },
     }
 }
 
@@ -40,6 +41,10 @@ fn promote(t: CType) -> CType {
 
 /// Conversiones aritmeticas usuales (C99 6.3.1.8) entre dos tipos ya promovidos.
 fn common(a: CType, b: CType) -> CType {
+    // con un float, todo se calcula en float
+    if a == CType::Float || b == CType::Float {
+        return CType::Float;
+    }
     // `c ? "si" : "no"` es un puntero: no se promueve como un entero
     if let CType::Text { .. } = a {
         return a;
@@ -331,12 +336,15 @@ impl Lower<'_> {
             ExprKind::Int { value, ty } => Some(Value::Const(*value, *ty)),
             ExprKind::Float(v) => Some(Value::Float(*v)),
             ExprKind::Ident(name) => match self.lookup(name) {
+                Some(Symbol::Const(v, CType::Float)) => Some(Value::Float(f64::from(f32::from_bits(*v as u32)))),
                 Some(Symbol::Const(v, t)) => Some(Value::Const(*v, *t)),
                 _ => None,
             },
             ExprKind::SizeofType(t) => Some(Value::Const(i128::from(self.type_size(*t)), UINT)),
             ExprKind::Sizeof(inner) => Some(Value::Const(i128::from(self.size_of(inner)?), UINT)),
             ExprKind::Cast(t, inner) => match self.evaluate(inner)? {
+                // un float constante sigue siendo un decimal exacto de 32 bits
+                Some(v) if *t == CType::Float => Some(Value::Float(f64::from(f32::from_bits(self.constant_as(v, *t) as u32)))),
                 Some(v) if *t != CType::Void => Some(Value::Const(self.constant_as(v, *t), *t)),
                 _ => None,
             },
@@ -374,6 +382,18 @@ impl Lower<'_> {
 
     fn constant_as(&self, v: Value, t: CType) -> i128 {
         match v {
+            // un float en tiempo de ejecucion ya convertido: sus 32 bits
+            Value::Const(bits, CType::Float) if t != CType::Float => {
+                let f = f32::from_bits(bits as u32);
+                if t == CType::Bool {
+                    i128::from(f != 0.0)
+                } else {
+                    t.wrap(f as i128)
+                }
+            }
+            Value::Const(bits, CType::Float) => bits,
+            Value::Const(v, _) if t == CType::Float => i128::from((v as f32).to_bits()),
+            Value::Float(f) if t == CType::Float => i128::from((f as f32).to_bits()),
             Value::Const(v, _) => t.wrap(v),
             Value::Float(f) => {
                 if t == CType::Bool {
@@ -801,6 +821,15 @@ impl Lower<'_> {
                         width = width * 10 + i128::from(c - b'0');
                         i += 1;
                     }
+                    let mut precision = 6i128;
+                    if fmt.get(i) == Some(&b'.') {
+                        i += 1;
+                        precision = 0;
+                        while let Some(&c) = fmt.get(i).filter(|c| c.is_ascii_digit()) {
+                            precision = precision * 10 + i128::from(c - b'0');
+                            i += 1;
+                        }
+                    }
                     if fmt.get(i) == Some(&b'l') {
                         long = true;
                         i += 1;
@@ -831,8 +860,12 @@ impl Lower<'_> {
                             };
                             self.expression(&call(f, vec![arg.clone()]))?;
                         }
-                        b'f' | b'e' | b'g' => return self.unsupported("%f en printf (float en ejecucion)"),
-                        other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %%)", other as char)),
+                        b'f' => {
+                            let a = cast(CType::Float);
+                            self.expression(&call("__pr_float", vec![a, int(precision)]))?;
+                        }
+                        b'e' | b'g' => return self.unsupported("%e y %g en printf (usa %f)"),
+                        other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %f %%)", other as char)),
                     }
                 }
                 self.flush_text(&mut lit, line)?;
@@ -1089,7 +1122,46 @@ impl Lower<'_> {
 
     // ---- conversiones -------------------------------------------------------------------------------
 
+    /// Llama a una rutina de `lib/float.c` (sin cabecera: el enlace la agrega sola).
+    fn rt_call(&mut self, name: &str, ret: CType, params: &[CType], args: Vec<Operand>) -> Value {
+        let func = self.extern_function(name, ret, params);
+        let dst = self.temp(ret);
+        self.emit(Inst::Call { dst: Some(dst), func, args });
+        Value::Op(Operand::Place(dst), ret)
+    }
+
     fn convert(&mut self, v: Value, to: CType) -> Result<Value> {
+        // hacia float: una constante se convierte al compilar; un entero, con __itof o __utof
+        if to == CType::Float {
+            return match v {
+                Value::Const(..) | Value::Float(_) => Ok(Value::Const(self.constant_as(v, to), to)),
+                Value::Op(_, CType::Float) => Ok(v),
+                Value::Op(_, t) if t.is_ptr() || matches!(t, CType::Text { .. } | CType::Struct { .. }) => self.error("PYC2024", "un puntero no se convierte a float"),
+                Value::Op(src, from) => {
+                    let (name, wide) = if from.signed() { ("__itof", LONG) } else { ("__utof", ULONG) };
+                    let arg = self.operand(Value::Op(src, from), wide)?;
+                    Ok(self.rt_call(name, CType::Float, &[wide], vec![arg]))
+                }
+                Value::Void => self.error("PYC2010", "se usa el valor de una funcion void"),
+            };
+        }
+        // desde un float en ejecucion: a bool compara con 0; a un entero trunca hacia cero
+        if let Value::Op(src, CType::Float) = v {
+            if to == CType::Bool {
+                let zero = Operand::Const { value: 0, ty: ir_type(CType::Float) };
+                let r = self.rt_call("__fne", UCHAR, &[CType::Float, CType::Float], vec![src, zero]);
+                return self.convert(r, CType::Bool);
+            }
+            if matches!(to, CType::Int { .. }) {
+                let (name, wide) = if !to.signed() && to.bits() == 32 { ("__ftou", ULONG) } else { ("__ftoi", LONG) };
+                let r = self.rt_call(name, wide, &[CType::Float], vec![src]);
+                return self.convert(r, to);
+            }
+            if to == CType::Void {
+                return Ok(Value::Void);
+            }
+            return self.error("PYC2024", "un float no se convierte a un puntero");
+        }
         Ok(match v {
             _ if to == CType::Void => Value::Void,
             Value::Const(_, CType::Ptr { .. }) | Value::Op(_, CType::Ptr { .. }) if matches!(to, CType::Text { .. }) => {
@@ -1123,7 +1195,7 @@ impl Lower<'_> {
     fn type_of_value(&self, v: Value) -> Result<CType> {
         match v {
             Value::Const(_, t) | Value::Op(_, t) => Ok(t),
-            Value::Float(_) => self.unsupported("calculos de punto flotante en ejecucion"),
+            Value::Float(_) => Ok(CType::Float),
             Value::Void => self.error("PYC2010", "se usa el valor de una funcion void"),
         }
     }
@@ -1516,6 +1588,9 @@ impl Lower<'_> {
                         Some(a) => self.binary_into(BinOp::BitOr, a, piece, ut),
                     });
                 }
+                if ty == CType::Float {
+                    return Ok(Value::Op(acc.expect("al menos un byte"), CType::Float));
+                }
                 self.convert(Value::Op(acc.expect("al menos un byte"), ut), ty)
             }
         }
@@ -1528,7 +1603,7 @@ impl Lower<'_> {
             Loc::Arr { array, .. } => {
                 let n = self.type_size(ty).max(1);
                 let ut = self.uint_of(n)?;
-                let wide = self.operand(Self::val(o, ty), ut)?;
+                let wide = if ty == CType::Float { o } else { self.operand(Self::val(o, ty), ut)? };
                 for k in 0..n {
                     let part = if k == 0 { wide } else { self.binary_into(BinOp::Shr, wide, Operand::Const { value: i128::from(8 * k), ty: ir_type(UCHAR) }, ut) };
                     let byte = self.operand(Self::val(part, ut), UCHAR)?;
@@ -1893,7 +1968,7 @@ impl Lower<'_> {
         }
         // solo si el destino no es mas ancho que el tipo de C de la expresion (`uint32 = uint16 + uint16` desborda a 16 bits) y sin decimales
         // dentro (`a * 1.5` no es `a * 1`)
-        if matches!(target, CType::Int { .. }) && target.bits() <= self.static_type(e).bits() && !has_float(e) {
+        if matches!(target, CType::Int { .. }) && target.bits() <= self.static_type(e).bits() && !has_float(e) && self.static_type(e) != CType::Float {
             match &e.kind {
                 ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor), a, b) => {
                     let a = self.expression_as(a, target)?;
@@ -1966,6 +2041,13 @@ impl Lower<'_> {
         }
         let one = Expr { kind: ExprKind::Int { value: 1, ty: INT }, line: self.line };
         let value = value.unwrap_or(&one);
+        // con un float de por medio todo se calcula en float y se convierte al guardar (`x += 1.5` con x entero tambien)
+        if ty == CType::Float || has_float(value) || self.static_type(value) == CType::Float {
+            let old = self.load(lv)?;
+            let rhs = self.expression(value)?;
+            let result = self.arithmetic(op, old, rhs)?;
+            return self.store(lv, result);
+        }
         // se calcula en el ancho del destino cuando el resultado truncado es el mismo
         if matches!(ty, CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) {
             if !matches!(op, Add | Sub) {
@@ -1997,6 +2079,17 @@ impl Lower<'_> {
     fn arithmetic(&mut self, op: BinaryOp, a: Value, b: Value) -> Result<Value> {
         use BinaryOp::*;
         let (ta, tb) = (self.type_of_value(a)?, self.type_of_value(b)?);
+        if ta == CType::Float || tb == CType::Float {
+            let name = match op {
+                Add => "__fadd",
+                Sub => "__fsub",
+                Mul => "__fmul",
+                Div => "__fdiv",
+                _ => return self.error("PYC2004", "con un float solo valen + - * / y las comparaciones"),
+            };
+            let (x, y) = (self.operand(a, CType::Float)?, self.operand(b, CType::Float)?);
+            return Ok(self.rt_call(name, CType::Float, &[CType::Float, CType::Float], vec![x, y]));
+        }
         if ta.is_ptr() || tb.is_ptr() {
             let size = if ta.is_ptr() { self.pointee_size(ta) } else { self.pointee_size(tb) };
             return match (ta, tb, op) {
@@ -2062,6 +2155,19 @@ impl Lower<'_> {
         let a = self.expression(a)?;
         let b = self.expression(b)?;
         let (ta, tb) = (self.type_of_value(a)?, self.type_of_value(b)?);
+        if ta == CType::Float || tb == CType::Float {
+            let (x, y) = (self.operand(a, CType::Float)?, self.operand(b, CType::Float)?);
+            let (name, l, r) = match op {
+                BinaryOp::Eq => ("__feq", x, y),
+                BinaryOp::Ne => ("__fne", x, y),
+                BinaryOp::Lt => ("__flt", x, y),
+                BinaryOp::Le => ("__fle", x, y),
+                BinaryOp::Gt => ("__flt", y, x),
+                _ => ("__fle", y, x),
+            };
+            let v = self.rt_call(name, UCHAR, &[CType::Float, CType::Float], vec![l, r]);
+            return self.operand(v, CType::Bool);
+        }
         // dos bytes sin signo (o con signo) se comparan igual en 8 bits que promovidos a int
         let fits = |v: Value, t: CType, as_: CType| match v {
             Value::Const(v, _) => as_.wrap(v) == v,
@@ -2137,6 +2243,7 @@ impl Lower<'_> {
         }
         match &e.kind {
             ExprKind::Int { ty, .. } => *ty,
+            ExprKind::Float(_) => CType::Float,
             ExprKind::Str(_) => CType::Text { signed: false },
             ExprKind::Cast(t, _) => *t,
             ExprKind::Ident(name) => match self.lookup(name) {
@@ -2321,6 +2428,15 @@ impl Lower<'_> {
                 }
                 UnaryKind::Neg | UnaryKind::Invert => {
                     let v = self.expression(a)?;
+                    if self.type_of_value(v)? == CType::Float {
+                        if *op == UnaryKind::Invert {
+                            return self.error("PYC2004", "~ no vale con un float");
+                        }
+                        // cambiar el signo es invertir el bit 31
+                        let src = self.operand(v, CType::Float)?;
+                        let flipped = self.binary_into(BinOp::BitXor, src, Operand::Const { value: 0x8000_0000, ty: ir_type(CType::Float) }, CType::Float);
+                        return Ok(Value::Op(flipped, CType::Float));
+                    }
                     let t = promote(self.type_of_value(v)?);
                     let src = self.operand(v, t)?;
                     if *op == UnaryKind::Neg && !t.signed() {
@@ -2385,7 +2501,7 @@ impl Lower<'_> {
                         CType::Text { .. } => Operand::Const { value: 1, ty: ir_type(UCHAR) },
                         _ => one,
                     };
-                    if ty.is_ptr() {
+                    if ty.is_ptr() || ty == CType::Float {
                         let moved = self.arithmetic(op, Value::Op(Operand::Place(copy), ty), Value::Const(1, INT))?;
                         self.store(&lv, moved)?;
                     } else {
