@@ -34,6 +34,105 @@ const PRELUDE: &str = r#"
 /// (nombre, programa, bytes esperados)
 const PROGRAMS: &[(&str, &str, &[u8])] = &[
     (
+        "struct, union, campos de bits y ->",
+        r#"
+struct P { uint8_t x; uint8_t y; };
+typedef struct { uint8_t a; uint16_t b; int8_t c; } T;
+struct N { uint8_t v; struct N *next; };
+struct F { unsigned a:1; unsigned b:3; unsigned c:4; };
+union U { uint16_t w; uint8_t b[2]; };
+struct Q { uint8_t id; char name[4]; uint16_t vals[2]; };
+struct P pa = {7, 8};
+T t = {1, 0x1234, -2};
+struct N n1, n2, n3;
+struct F f;
+union U u;
+struct P arr[3];
+struct Q q;
+void clr(struct P *p) { p->x = 0; p->y = 0; }
+uint8_t sumn(struct N *p) { uint8_t s = 0; while (p) { s += p->v; p = p->next; } return s; }
+void main(void) {
+    INIT();
+    OUT(pa.x); OUT(pa.y);                                   // 7 8
+    OUT16(t.b); OUT(t.a); OUT(t.c);                         // 34 12 1 254
+    t.b += 0x0101; OUT16(t.b);                              // 35 13
+    n1.v = 1; n2.v = 2; n3.v = 3; n1.next = &n2; n2.next = &n3; n3.next = 0;
+    OUT(sumn(&n1));                                         // 6
+    OUT(n1.next->next->v);                                  // 3
+    f.a = 1; f.b = 5; f.c = 9; OUT(f.a); OUT(f.b); OUT(f.c); // 1 5 9
+    f.b = 2; OUT(f.a); OUT(f.b); OUT(f.c);                  // 1 2 9
+    u.w = 0x1234; OUT(u.b[0]); OUT(u.b[1]);                 // 34 12
+    for (uint8_t i = 0; i < 3; i++) { arr[i].x = i; arr[i].y = i * 2 + 1; }
+    OUT(arr[2].x); OUT(arr[1].y);                           // 2 3
+    struct P *pp = &arr[1]; pp->y = 50; OUT(arr[1].y); pp++; OUT(pp->x); // 50 2
+    clr(&pa); OUT(pa.x + pa.y);                             // 0
+    struct P loc = {4, 5}; pa = loc; OUT(pa.y);             // 5
+    OUT(sizeof(struct P)); OUT(sizeof(T));                  // 2 4
+    q.id = 9; q.name[0] = 'h'; q.name[3] = 'i'; q.vals[1] = 0xBEEF;
+    OUT(q.name[3]); OUT16(q.vals[1]); OUT(sizeof(q));       // 105 EF BE 9
+    struct Q *qp = &q; qp->vals[0] = 0x0102; OUT16(q.vals[0]); OUT(qp->name[0]); // 02 01 104
+    FIN();
+}
+"#,
+        &[7, 8, 0x34, 0x12, 1, 254, 0x35, 0x13, 6, 3, 1, 5, 9, 1, 2, 9, 0x34, 0x12, 2, 3, 50, 2, 0, 5, 2, 4, 105, 0xEF, 0xBE, 9, 0x02, 0x01, 104],
+    ),
+    (
+        "punteros a RAM",
+        r#"
+uint8_t buf[8];
+uint8_t a0[60], a1[60], a2[60], a3[60];
+uint16_t gw;
+void put(uint8_t *p, uint8_t v) { *p = v; }
+void swap(uint8_t *a, uint8_t *b) { uint8_t t = *a; *a = *b; *b = t; }
+uint8_t sum(uint8_t *p, uint8_t n) { uint8_t s = 0; while (n--) s += *p++; return s; }
+void set16(uint16_t *p, uint16_t v) { *p = v; }
+void fill(uint8_t *p, uint8_t v) { p[59] = v; }
+void main(void) {
+    INIT();
+    for (uint8_t i = 0; i < 8; i++) buf[i] = i * 3;
+    OUT(sum(buf, 8));                                       // 84
+    put(&buf[2], 99); OUT(buf[2]);                          // 99
+    uint8_t x = 5, y = 9; swap(&x, &y); OUT(x); OUT(y);     // 9 5
+    uint8_t *p = buf + 3; OUT(*p); OUT(p[2]); OUT(*(p + 1)); // 9 15 12
+    OUT(p - buf);                                           // 3
+    p--; OUT(*p--); OUT(*p);                                // 99 3
+    set16(&gw, 0x1234); OUT16(gw);                          // 34 12
+    uint16_t loc = 0; set16(&loc, 0xABCD); OUT16(loc);      // CD AB
+    p = 0; OUT(p == 0); OUT(p != buf);                      // 1 1
+    fill(a0, 1); fill(a1, 2); fill(a2, 3); fill(a3, 4);
+    OUT(a0[59]); OUT(a1[59]); OUT(a2[59]); OUT(a3[59]);     // 1 2 3 4
+    *(a3 + 10) = 77; OUT(a3[10]);                           // 77
+    FIN();
+}
+"#,
+        &[84, 99, 9, 5, 9, 15, 12, 3, 99, 3, 0x34, 0x12, 0xCD, 0xAB, 1, 1, 1, 2, 3, 4, 77],
+    ),
+    (
+        "goto, asm y EEPROM",
+        r#"
+volatile uint8_t k = 0;
+void main(void) {
+    INIT();
+    uint8_t n = 0;
+otra:
+    n++;
+    if (n < 5) goto otra;
+    OUT(n);                                                 // 5
+    asm("nop");
+    asm("clrwdt");
+    eeprom_write(3, 0x5A);
+    eeprom_write(4, n + 1);
+    OUT(eeprom_read(3)); OUT(eeprom_read(4));              // 0x5A 6
+    if (k) goto fuera;
+    OUT(7);
+fuera:
+    OUT(8);
+    FIN();
+}
+"#,
+        &[5, 0x5A, 6, 7, 8],
+    ),
+    (
         "promociones y truncado",
         r#"
 volatile uint8_t a = 200, b = 100;
@@ -389,19 +488,17 @@ fn delays_take_exactly_the_requested_cycles() {
 #[test]
 fn unsupported_and_wrong_code_is_reported_with_its_line() {
     let cases: &[(&str, &str)] = &[
-        ("uint8_t *p;", "PYC2001"),
-        ("void f(char *s) {} void main(void) {}", "PYC2001"),
-        ("struct a { int x; }; void main(void) {}", "PYC2001"),
+        ("uint8_t **p;", "PYC2001"),
+        ("struct a { int x; }; void f(struct a v) {} void main(void) {}", "PYC2001"),
         ("float f; void main(void) {}", "PYC2001"),
-        ("void main(void) { goto fin; fin: ; }", "PYC2001"),
+        ("void main(void) { goto fin; }", "PYC2017"),
         ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
         ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),
         ("void main(void) { const char *p = \"a\"; p = p * 2; }", "PYC2024"),
         ("const char **p; void main(void) {}", "PYC2001"),
-        ("uint16_t *f(void); void main(void) {}", "PYC2001"),
+        ("const char *f(void); void main(void) {}", "PYC2001"),
         ("uint16_t t[4]; void main(void) {}", "PYC2001"),
-        ("uint8_t x; void main(void) { uint8_t v = *&x; }", "PYC2001"),
-        ("void main(void) { asm(\"nop\"); }", "PYC2001"),
+        ("void main(void) { asm(5); }", "PYC2001"),
         ("uint8_t x; void main(void) { x = x * 1.5; }", "PYC2001"),
         ("uint8_t x; void main(void) { x += 1.5; }", "PYC2001"),
         ("void main(void) { x = 1; }", "PYC2006"),

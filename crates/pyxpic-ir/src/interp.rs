@@ -17,6 +17,8 @@ pub enum Trap {
     Timer(String),
     /// Se leyo la UART sin ningun byte recibido: el modelo de referencia no puede esperar (en el chip `read` se quedaria sondeando).
     UartEmpty,
+    /// Un puntero a una local o a una direccion que no es de un objeto: el modelo de referencia solo apunta a globales y arreglos.
+    Pointer(String),
 }
 
 pub struct Machine<'m> {
@@ -62,6 +64,8 @@ pub struct Machine<'m> {
     /// La EEPROM de datos (256 bytes, borrada = 0xFF): el modelo de referencia escribe al instante y nunca esta ocupada.
     pub eeprom: [u8; 256],
     pub array_oob: Vec<String>,
+    /// El mapa de direcciones virtuales de los punteros: (base, bytes, objeto), por orden de base.
+    objects: Vec<(u16, usize, AddrTarget)>,
 }
 
 struct Frame {
@@ -98,7 +102,62 @@ impl<'m> Machine<'m> {
             pwm_duty: [0; 2],
             pwm_on: [false; 2],
             eeprom: [0xFF; 256],
+            objects: Self::layout(module),
         }
+    }
+
+    fn type_bytes(t: Type) -> usize {
+        match t {
+            Type::Int { bits, .. } => usize::from(bits) / 8,
+            _ => 1,
+        }
+    }
+
+    /// Cada global y cada arreglo recibe una direccion virtual (desde 0x0100), en bloques consecutivos.
+    fn layout(module: &Module) -> Vec<(u16, usize, AddrTarget)> {
+        let mut at = 0x0100u16;
+        let mut out = Vec::new();
+        for (i, g) in module.globals.iter().enumerate() {
+            let n = Self::type_bytes(g.ty);
+            out.push((at, n, AddrTarget::Global(i as u32)));
+            at = at.wrapping_add(n as u16);
+        }
+        for (i, (_, n)) in module.arrays.iter().enumerate() {
+            out.push((at, *n, AddrTarget::Array(i)));
+            at = at.wrapping_add(*n as u16);
+        }
+        out
+    }
+
+    fn object_at(&self, addr: u16) -> Result<(AddrTarget, usize), Trap> {
+        self.objects
+            .iter()
+            .find(|(base, n, _)| *n > 0 && addr >= *base && ((addr - *base) as usize) < *n)
+            .map(|(base, _, t)| (*t, (addr - *base) as usize))
+            .ok_or_else(|| Trap::Pointer(format!("direccion {addr:#06X} fuera de todo objeto")))
+    }
+
+    fn read_byte(&self, addr: u16) -> Result<u8, Trap> {
+        Ok(match self.object_at(addr)? {
+            (AddrTarget::Array(a), off) => self.arrays[a][off],
+            (AddrTarget::Global(g), off) => (self.globals[g as usize] >> (8 * off)) as u8,
+            (AddrTarget::Local(_), _) => return Err(Trap::Pointer("local".into())),
+        })
+    }
+
+    fn write_byte(&mut self, addr: u16, v: u8) -> Result<(), Trap> {
+        match self.object_at(addr)? {
+            (AddrTarget::Array(a), off) => self.arrays[a][off] = v,
+            (AddrTarget::Global(g), off) => {
+                let ty = self.module.globals[g as usize].ty;
+                let n = Self::type_bytes(ty);
+                let mut raw = crate::eval::stored(Type::Int { bits: (n * 8) as u8, signed: false }, self.globals[g as usize]);
+                raw = (raw & !(0xFFi128 << (8 * off))) | (i128::from(v) << (8 * off));
+                self.globals[g as usize] = crate::eval::stored(ty, raw);
+            }
+            (AddrTarget::Local(_), _) => return Err(Trap::Pointer("local".into())),
+        }
+        Ok(())
     }
 
     /// El indice efectivo de un acceso a un arreglo: saturado a la ultima posicion, anotando el acceso fuera de rango.
@@ -337,6 +396,28 @@ impl<'m> Machine<'m> {
                     CvrefOp::Stop => self.cvref = None,
                 },
             },
+            Inst::AddrOf { dst, target } => {
+                let found = self.objects.iter().find(|(_, _, t)| t == target).map(|o| o.0);
+                let Some(base) = found else { return Err(Trap::Pointer("la direccion de una local no existe en el modelo de referencia".into())) };
+                self.write(f, fr, *dst, i128::from(base));
+            }
+            Inst::Load { dst, ptr } => {
+                let a = self.read(fr, ptr) as u16;
+                let n = Self::type_bytes(self.module.place_ty(f, *dst));
+                let mut v = 0i128;
+                for k in 0..n {
+                    v |= i128::from(self.read_byte(a.wrapping_add(k as u16))?) << (8 * k);
+                }
+                self.write(f, fr, *dst, v);
+            }
+            Inst::Store { ptr, value } => {
+                let a = self.read(fr, ptr) as u16;
+                let n = Self::type_bytes(self.module.operand_ty(f, value));
+                let v = self.read(fr, value);
+                for k in 0..n {
+                    self.write_byte(a.wrapping_add(k as u16), (v >> (8 * k)) as u8)?;
+                }
+            }
             Inst::ArrGet { dst, arr, index } => {
                 let i = self.array_index(*arr, self.read(fr, index));
                 let v = self.arrays[*arr][i];

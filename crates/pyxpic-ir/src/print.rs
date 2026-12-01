@@ -103,6 +103,17 @@ pub fn print(m: &Module) -> String {
                     }
                     Inst::Comp { call, dst } => format!("{}comp {:?}", dst.map(|d| format!("{} = ", place(m, f, d))).unwrap_or_default(), call),
                     Inst::Adc { call, dst } => format!("{}adc {:?}", dst.map(|d| format!("{} = ", place(m, f, d))).unwrap_or_default(), call.op),
+                    Inst::AddrOf { dst, target } => format!(
+                        "{} = &{}",
+                        place(m, f, *dst),
+                        match target {
+                            AddrTarget::Local(i) => f.locals[*i as usize].name.clone(),
+                            AddrTarget::Global(i) => m.globals[*i as usize].name.clone(),
+                            AddrTarget::Array(i) => m.arrays[*i].0.clone(),
+                        }
+                    ),
+                    Inst::Load { dst, ptr } => format!("{} = *{}", place(m, f, *dst), operand(m, f, ptr)),
+                    Inst::Store { ptr, value } => format!("*{} = {}", operand(m, f, ptr), operand(m, f, value)),
                     Inst::ArrGet { dst, arr, index } => format!("{} = array {}[{}]", place(m, f, *dst), m.arrays[*arr].0, operand(m, f, index)),
                     Inst::ArrSet { arr, index, value } => format!("array {}[{}] = {}", m.arrays[*arr].0, operand(m, f, index), operand(m, f, value)),
                     Inst::RomGet { dst, rom, index } => format!("{} = rom {}[{}]", place(m, f, *dst), m.roms[*rom].0, operand(m, f, index)),

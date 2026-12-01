@@ -92,6 +92,15 @@ pub struct CArgs {
     pub optimize: bool,
     pub json: bool,
     pub debug: bool,
+    /// `--emit elf`: escribe tambien el objeto `.elf` (activa la informacion de depuracion y la borra si no se pidio `--debug`).
+    pub emit_elf: bool,
+    pub keep_debug: bool,
+    /// `-c`: compilar un objeto (`.o`) para enlazarlo despues.
+    pub object: bool,
+    /// `--pretty`: el objeto con sangria (por defecto, compacto).
+    pub pretty: bool,
+    /// Los demas archivos `.c` de `build a.c b.c`.
+    pub extra: Vec<String>,
 }
 
 /// El comentario `// PIC: 16F887` (la convencion de la extension de VS Code).
@@ -115,6 +124,7 @@ fn options_for(pack: &DevicePack, args: &CArgs) -> pyxpic_c::Options {
         include_dirs: args.include_dirs.clone(),
         defines: args.defines.clone(),
         debug: args.debug,
+        object: false,
     }
 }
 
@@ -135,6 +145,124 @@ fn diagnostics(file: &str, source: &str, items: &[pyxpic_c::Diagnostic]) -> pyxp
     out
 }
 
+struct Front {
+    source: String,
+    pack: DevicePack,
+    name: String,
+    result: pyxpic_c::Compilation,
+    found: pyxpic_frontend::Diagnostics,
+}
+
+/// Lee, localiza el PIC, preprocesa, analiza y baja `file` a la IR.
+fn front(file: &str, args: &CArgs, object: bool) -> Result<Front, ExitCode> {
+    let fail = |message: String| {
+        eprintln!("{file}: error: {message}");
+        ExitCode::from(1)
+    };
+    let source = match std::fs::read(file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            eprintln!("no se pudo leer '{file}': {e}");
+            return Err(ExitCode::from(2));
+        }
+    };
+    let pack = match &args.device_dir {
+        Some(dir) => workflow::load_pack_text(dir),
+        None => {
+            let Some(chip) = args.mcpu.clone().or_else(|| declared_device(&source)).or_else(|| args.profile_device.clone()) else {
+                return Err(fail("falta el PIC: indicalo con -mcpu=16F887, con un comentario '// PIC: 16F887' o en pyxpic.toml".into()));
+            };
+            workflow::locate_pack(&normalize(&chip), args.devices_dir.as_deref())
+        }
+    };
+    let pack = match pack {
+        Ok(p) => p,
+        Err((message, code)) => {
+            eprintln!("{message}");
+            return Err(ExitCode::from(code));
+        }
+    };
+    let name = if args.debug { crate::full_path(file) } else { file.replace('\\', "/") };
+    let mut options = options_for(&pack, args);
+    options.object = object;
+    let result = pyxpic_c::compile(&name, &source, &options);
+    let found = diagnostics(&name, &source, &result.diagnostics);
+    Ok(Front { source, pack, name, result, found })
+}
+
+/// Compila `file` a un objeto (sin escribirlo): para `build -c` y para `build a.c b.c`.
+fn object_of(file: &str, args: &CArgs) -> Result<(pyxpic_ir::object::Object, DevicePack), ExitCode> {
+    let Front { source, pack, name, result, mut found } = front(file, args, true)?;
+    // los ajustes de configuracion se comprueban ya, contra el PIC de este archivo
+    let mut words = pack.config.build_words();
+    for (setting, value) in &result.config {
+        if let Err(e) = pack.config.apply(&mut words, setting, value) {
+            found.error("PYC2023", pyxpic_frontend::Span::new(0, 0), format!("#pragma config {setting} = {value}: {e}"));
+        }
+    }
+    print!("{}", found.render(&source, file));
+    let (Some(module), Some(info), false) = (result.module, result.info, found.has_errors()) else { return Err(ExitCode::from(1)) };
+    let object = pyxpic_ir::object::Object {
+        format: pyxpic_ir::object::FORMAT.to_string(),
+        version: pyxpic_ir::object::VERSION,
+        name,
+        device: Some(pack.device.name.clone()),
+        config: result.config,
+        module,
+        exports: info.exports,
+        imports: info.imports,
+        texts: info.texts,
+    };
+    Ok((object, pack))
+}
+
+/// `pyxpic build -c x.c [-o x.o]`.
+fn compile_object(file: &str, args: CArgs) -> ExitCode {
+    let (object, _) = match object_of(file, &args) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let out = args.out_path.clone().unwrap_or_else(|| std::path::Path::new(file).with_extension("o").to_string_lossy().into_owned());
+    let text = if args.pretty { serde_json::to_string_pretty(&object) } else { serde_json::to_string(&object) }.expect("el objeto es JSON valido");
+    if let Err(e) = std::fs::write(&out, text) {
+        eprintln!("no se pudo escribir '{out}': {e}");
+        return ExitCode::from(2);
+    }
+    println!("{out}: objeto de {} ({} funciones, {} variables; exporta {}, importa {})", object.device.as_deref().unwrap_or("?"), object.module.functions.iter().filter(|f| !f.blocks.is_empty() || f.asm.is_some()).count(), object.module.globals.len() + object.module.arrays.len(), object.exports.len(), object.imports.len());
+    ExitCode::SUCCESS
+}
+
+/// `pyxpic build a.c b.c ...`: compila cada archivo a un objeto y los enlaza.
+fn build_many(file: &str, args: CArgs) -> ExitCode {
+    let mut files = vec![file.to_string()];
+    files.extend(args.extra.iter().cloned());
+    let mut objects = Vec::new();
+    let mut pack = None;
+    for f in &files {
+        match object_of(f, &args) {
+            Ok((o, p)) => {
+                objects.push(o);
+                pack.get_or_insert(p);
+            }
+            Err(code) => return code,
+        }
+    }
+    let out = args.out_path.clone().unwrap_or_else(|| std::path::Path::new(file).with_extension("hex").to_string_lossy().into_owned());
+    crate::link::emit(
+        &objects,
+        pack.expect("hay al menos un archivo"),
+        crate::link::LinkArgs {
+            out_path: out,
+            listing: args.listing,
+            timing: args.timing,
+            debug: args.keep_debug,
+            emit_elf: args.emit_elf,
+            optimize: args.optimize,
+            settings: args.settings.clone(),
+        },
+    )
+}
+
 /// `build`, `check` e `ir` de un `.c`.
 pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
     let fail = |message: String| {
@@ -144,32 +272,22 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
     if cmd == "memory" {
         return fail("'pyxpic memory' todavia no admite C: build informa la memoria usada".into());
     }
-    let source = match std::fs::read(file) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(e) => {
-            eprintln!("no se pudo leer '{file}': {e}");
-            return ExitCode::from(2);
+    if args.object {
+        if cmd != "build" {
+            return fail("-c solo vale con build".into());
         }
-    };
-    let pack = match &args.device_dir {
-        Some(dir) => workflow::load_pack_text(dir),
-        None => {
-            let Some(chip) = args.mcpu.clone().or_else(|| declared_device(&source)).or_else(|| args.profile_device.clone()) else {
-                return fail("falta el PIC: indicalo con -mcpu=16F887, con un comentario '// PIC: 16F887' o en pyxpic.toml".into());
-            };
-            workflow::locate_pack(&normalize(&chip), args.devices_dir.as_deref())
+        return compile_object(file, args);
+    }
+    if !args.extra.is_empty() {
+        if cmd != "build" {
+            return fail("varios archivos solo valen con build".into());
         }
+        return build_many(file, args);
+    }
+    let Front { source, pack, name: _, result, mut found } = match front(file, &args, false) {
+        Ok(f) => f,
+        Err(code) => return code,
     };
-    let pack = match pack {
-        Ok(p) => p,
-        Err((message, code)) => {
-            eprintln!("{message}");
-            return ExitCode::from(code);
-        }
-    };
-    let name = if args.debug { crate::full_path(file) } else { file.replace('\\', "/") };
-    let result = pyxpic_c::compile(&name, &source, &options_for(&pack, &args));
-    let mut found = diagnostics(&name, &source, &result.diagnostics);
 
     // la configuracion como XC8: cada bit que no se pide queda borrado (en 1)
     let mut config = pack.config.build_words();
@@ -233,6 +351,15 @@ pub fn compile(cmd: &str, file: &str, args: CArgs) -> ExitCode {
         if let Err(e) = crate::debugfile::write(&out_path, &pack.device.name, module.clock_hz, &compiled) {
             eprintln!("{e}");
             return ExitCode::from(2);
+        }
+    }
+    if args.emit_elf {
+        match crate::elf::write_for(&out_path, args.keep_debug) {
+            Ok(path) => println!("{path}: objeto ELF"),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
         }
     }
     if args.listing {

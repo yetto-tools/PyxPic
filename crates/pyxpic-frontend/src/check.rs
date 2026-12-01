@@ -76,7 +76,7 @@ pub struct FuncInfo {
 }
 
 /// Unidad de una espera (`pyxpic.system.time`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DelayUnit {
     /// Ciclos de instruccion: la unidad minima del hardware.
     Cycles,

@@ -177,8 +177,9 @@ pub fn graph(m: &Module, live: &[usize], isr: &HashSet<usize>) -> Graph {
                 g.link(at(p), at(other));
             }
         }
-        // una local leida antes de escribirse (o un temporal, que no deberia): se queda con su byte
-        let early: Vec<Place> = entry[0].iter().copied().filter(|p| !params.contains(p)).collect();
+        // una local leida antes de escribirse (o un temporal, que no deberia): se queda con su byte; y una cuya direccion se toma, tambien
+        let escaped = pyxpic_ir::opt::escaped(f);
+        let early: Vec<Place> = entry[0].iter().copied().filter(|p| !params.contains(p)).chain(escaped).collect();
         for p in early {
             let a = at(p);
             for b in 0..g.items.len() {

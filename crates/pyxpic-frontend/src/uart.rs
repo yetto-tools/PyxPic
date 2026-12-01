@@ -21,7 +21,7 @@
 use crate::ast::{FKind, FSpec};
 
 /// El generador de baudios resuelto: el valor pedido, los bits de modo y `n`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UartBrg {
     pub baud: u32,
     pub brgh: bool,
@@ -83,7 +83,7 @@ pub fn solve_with(fosc_hz: u32, baud: u32, has_brg16: bool) -> Option<UartBrg> {
     best.map(|(_, c)| c)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UartStart {
     pub baud: u32,
     /// `bits=9`: caracteres de 9 bits (TX9/RX9); solo valen `write9`/`send9`/`read9`/`recv9`.
@@ -92,7 +92,7 @@ pub struct UartStart {
     pub brg: Option<UartBrg>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UartOp {
     /// `UART.start(baud=N)`: BAUDCTL, SPBRGH:SPBRG, TXSTA (TXEN) y RCSTA (SPEN, CREN).
     Start(UartStart),
@@ -152,7 +152,7 @@ impl UartOp {
 }
 
 /// Una parte de `write_text(f"...")` ya resuelta por el checker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FmtPart {
     /// Texto constante (tambien los campos de valor constante, ya formateados): indice de la `Rom` que lo guarda.
     Lit(usize),
@@ -223,7 +223,7 @@ pub fn decode_text(raw: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UartCall {
     pub op: UartOp,
 }

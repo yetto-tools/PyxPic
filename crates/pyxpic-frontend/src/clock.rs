@@ -17,7 +17,7 @@
 //! 125 kHz con HFINTOSC y 31 kHz con LFINTOSC, segun IRCF<2:0>.
 
 /// De donde viene el reloj del sistema.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ClockKind {
     /// Oscilador interno (HFINTOSC / LFINTOSC).
     Internal,
@@ -58,7 +58,7 @@ impl ClockKind {
 }
 
 /// Un modo del oscilador externo del dispositivo (`LP`, `XT`, `HS`, `EC`, `RC`...).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OscillatorMode {
     pub source: ClockKind,
     pub mode: String,
@@ -71,7 +71,7 @@ pub struct OscillatorMode {
 }
 
 /// Lo que un dispositivo admite como reloj.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OscillatorProfile {
     /// `(Hz, IRCF)` de las frecuencias que el oscilador interno puede configurar por registro.
     pub internal: Vec<(u32, u8)>,
@@ -94,7 +94,7 @@ pub struct OscillatorProfile {
 }
 
 /// La PLL de un dispositivo: multiplicadores con los ajustes que los producen y la fuente y el rango de entrada que admite.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PllProfile {
     pub multipliers: Vec<(u32, Vec<(String, String)>)>,
     pub sources: Vec<ClockKind>,
@@ -103,7 +103,7 @@ pub struct PllProfile {
 }
 
 /// Salida de reloj de un modo: el `FOSC` sin ella, con ella y el pin que ocupa.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClockOutput {
     pub mode: String,
     pub off: String,
@@ -112,14 +112,14 @@ pub struct ClockOutput {
 }
 
 /// Un bit de configuracion que habilita una funcion del oscilador y los modos donde aplica.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SwitchProfile {
     pub setting: String,
     pub modes: Vec<String>,
 }
 
 /// `PLL: Off`, `PLL: On` o `PLL: 4`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Toggle {
     Off,
     On,
@@ -127,7 +127,7 @@ pub enum Toggle {
 }
 
 /// Los ajustes complementarios del reloj declarados junto a `CLOCK` (todos opcionales).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClockSettings {
     pub pll: Option<Toggle>,
     /// `CLOCK_DIVIDER: 2`: `FOSC = SOURCE_FREQ * PLL / CLOCK_DIVIDER`.
@@ -167,7 +167,7 @@ impl OscillatorProfile {
 }
 
 /// El reloj resuelto: lo que el compilador pone en la palabra de configuracion y en OSCCON.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClockSource {
     pub kind: ClockKind,
     /// Frecuencia de la fuente (`SOURCE_FREQ`).

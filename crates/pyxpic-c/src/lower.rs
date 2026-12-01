@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyxpic_ir::ir::AsmBlock;
-use pyxpic_ir::ir::{BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
+use pyxpic_ir::ir::{AddrTarget, BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
 
 use crate::ast::*;
 use crate::decls::DeviceSymbols;
@@ -23,6 +23,9 @@ fn ir_type(t: CType) -> Type {
         CType::Bool => Type::Bool,
         CType::Int { bits, signed } => Type::Int { bits, signed },
         CType::Text { .. } => Type::Int { bits: 8, signed: false },
+        CType::Ptr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
+        // un struct nunca llega a la IR como valor: se guarda como un arreglo de bytes
+        CType::Struct { .. } => Type::Int { bits: 8, signed: false },
     }
 }
 
@@ -78,6 +81,12 @@ enum Symbol {
         elem: CType,
         len: usize,
     },
+    /// Un `struct` o `union` (o un arreglo de ellos): vive en un arreglo de bytes de la IR.
+    Struct {
+        array: usize,
+        id: u16,
+        count: Option<usize>,
+    },
     /// Tabla `const` en la memoria de programa.
     Rom {
         index: usize,
@@ -92,12 +101,26 @@ enum LValue {
     Register { name: String, address: u16, ty: CType },
     Field { name: String, address: u16, bit: u8, width: u8 },
     Element { array: usize, index: Operand, elem: CType },
+    /// `*p`, `p[i]`: la direccion ya calculada (u16) y el tipo del dato.
+    Deref { ptr: Operand, elem: CType },
+    /// Un miembro de un `struct` (de un entero o puntero), en un arreglo de bytes o detras de un puntero.
+    Mem { loc: Loc, ty: CType },
+    /// Un campo de bits de un `struct`.
+    MemBits { loc: Loc, bit: u8, width: u8 },
+}
+
+/// Donde esta un dato: un byte de un arreglo de la IR (con su indice, que puede ser variable) o una direccion de RAM (u16).
+#[derive(Clone, Copy)]
+enum Loc {
+    Arr { array: usize, index: Operand },
+    Ptr(Operand),
 }
 
 impl LValue {
     fn ty(&self) -> CType {
         match self {
-            LValue::Var(_, t) | LValue::Register { ty: t, .. } | LValue::Element { elem: t, .. } => *t,
+            LValue::Var(_, t) | LValue::Register { ty: t, .. } | LValue::Element { elem: t, .. } | LValue::Deref { elem: t, .. } | LValue::Mem { ty: t, .. } => *t,
+            LValue::MemBits { .. } => UCHAR,
             // un campo de bits se lee como `unsigned char`
             LValue::Field { .. } => UCHAR,
         }
@@ -125,6 +148,8 @@ struct Body {
     cases: Vec<std::collections::VecDeque<usize>>,
     ret: CType,
     name: String,
+    /// Etiquetas de `goto`: nombre -> (bloque, definida, linea del primer uso).
+    labels: BTreeMap<String, (usize, bool, u32)>,
 }
 
 struct Lower<'a> {
@@ -136,6 +161,15 @@ struct Lower<'a> {
     /// Funciones auxiliares de intrinsecos (`CLRWDT`, `SLEEP`) ya creadas.
     intrinsics: BTreeMap<&'static str, usize>,
     pending_intrinsics: Vec<Function>,
+    asm_counter: usize,
+    structs: Vec<StructDef>,
+    /// Compilando un objeto para enlazar (`-c`).
+    object: bool,
+    imports: Vec<pyxpic_ir::object::Symbol>,
+    /// Nombres declarados `extern` (sin definicion todavia en este archivo).
+    extern_decl: BTreeSet<String>,
+    static_names: BTreeSet<String>,
+    extern_funcs: BTreeMap<String, usize>,
     body: Body,
     line: u32,
     /// Poner `Inst::Line` al principio de cada sentencia.
@@ -156,12 +190,13 @@ impl Body {
             cases: Vec::new(),
             ret: CType::Void,
             name: String::new(),
+            labels: BTreeMap::new(),
         }
     }
 }
 
 /// Baja la unidad de traduccion a un modulo de IR. `symbols` son los registros del dispositivo.
-pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool) -> Result<Module> {
+pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, object: bool) -> Result<(Module, pyxpic_ir::object::Info)> {
     let mut l = Lower {
         file,
         symbols,
@@ -170,6 +205,13 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool) -> R
         functions: BTreeMap::new(),
         intrinsics: BTreeMap::new(),
         pending_intrinsics: Vec::new(),
+        asm_counter: 0,
+        structs: unit.structs.clone(),
+        object,
+        imports: Vec::new(),
+        extern_decl: BTreeSet::new(),
+        static_names: BTreeSet::new(),
+        extern_funcs: BTreeMap::new(),
         body: Body::empty(),
         line: 0,
         debug,
@@ -190,6 +232,9 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool) -> R
         let Item::Function(f) = item else { continue };
         l.line = f.line;
         let params: Vec<CType> = f.params.iter().map(|p| p.1).collect();
+        if params.iter().chain(std::iter::once(&f.ret)).any(|t| matches!(t, CType::Struct { .. })) {
+            return l.unsupported("pasar o devolver un struct por valor (usa un puntero)");
+        }
         if params.contains(&CType::Void) {
             return l.error("PYC2002", format!("parametro void en '{}'", f.name));
         }
@@ -229,8 +274,30 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool) -> R
     l.module.functions = built;
     let extra = std::mem::take(&mut l.pending_intrinsics);
     l.module.functions.extend(extra);
-    l.check_program()?;
-    Ok(l.module)
+    if !object {
+        l.check_program()?;
+    }
+    // los simbolos que otro archivo puede usar: todo lo que no es `static`
+    use pyxpic_ir::object::{Info, SymKind, Symbol as ObjSymbol};
+    let mut exports = Vec::new();
+    for (name, symbol) in &l.globals {
+        if l.static_names.contains(name) || l.extern_decl.contains(name) {
+            continue;
+        }
+        match symbol {
+            Symbol::Var(Place::Global(i), _) => exports.push(ObjSymbol { name: name.clone(), kind: SymKind::Global, index: *i as usize }),
+            Symbol::Array { index, .. } => exports.push(ObjSymbol { name: name.clone(), kind: SymKind::Array, index: *index }),
+            Symbol::Struct { array, .. } => exports.push(ObjSymbol { name: name.clone(), kind: SymKind::Array, index: *array }),
+            _ => {}
+        }
+    }
+    for (k, f) in order.iter().enumerate() {
+        if !f.is_static && !f.is_interrupt {
+            exports.push(ObjSymbol { name: f.name.clone(), kind: SymKind::Function, index: k });
+        }
+    }
+    let info = Info { exports, imports: std::mem::take(&mut l.imports), texts: l.texts };
+    Ok((l.module, info))
 }
 
 impl Lower<'_> {
@@ -256,7 +323,7 @@ impl Lower<'_> {
                 Some(Symbol::Const(v, t)) => Some(Value::Const(*v, *t)),
                 _ => None,
             },
-            ExprKind::SizeofType(t) => Some(Value::Const(i128::from(t.size()), UINT)),
+            ExprKind::SizeofType(t) => Some(Value::Const(i128::from(self.type_size(*t)), UINT)),
             ExprKind::Sizeof(inner) => Some(Value::Const(i128::from(self.size_of(inner)?), UINT)),
             ExprKind::Cast(t, inner) => match self.evaluate(inner)? {
                 Some(v) if *t != CType::Void => Some(Value::Const(self.constant_as(v, *t), *t)),
@@ -374,10 +441,22 @@ impl Lower<'_> {
     }
 
     fn size_of(&self, e: &Expr) -> Result<u32> {
+        if let Some(id) = self.struct_id_of(e) {
+            return Ok(self.struct_size(id));
+        }
         Ok(match &e.kind {
+            ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Struct { .. })) => {
+                let Some(Symbol::Struct { id, count, .. }) = self.lookup(name) else { unreachable!() };
+                self.struct_size(*id) * count.unwrap_or(1) as u32
+            }
+            ExprKind::Member(base, field) => match self.struct_id_of(base).and_then(|id| self.find_member(id, field)) {
+                Some(m) => self.type_size(m.ty) * m.len.unwrap_or(1),
+                None => self.type_size(self.static_type(e)),
+            },
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => t.size(),
                 Some(Symbol::Array { elem, len, .. }) | Some(Symbol::Rom { elem, len, .. }) => elem.size() * *len as u32,
+                Some(Symbol::Struct { .. }) => 0,
                 None => match self.symbols.registers.get(name) {
                     Some(r) => u32::from(r.size),
                     None => return self.error("PYC2006", format!("'{name}' no esta declarado")),
@@ -494,6 +573,9 @@ impl Lower<'_> {
 
     /// Una variable global (o `static` local, con `name` calificado).
     fn static_symbol(&mut self, v: &VarDecl, name: String) -> Result<Symbol> {
+        if matches!(v.ty, CType::Struct { .. }) {
+            return self.struct_var(v, name, false);
+        }
         if v.ty == CType::Void {
             return self.error("PYC2002", format!("'{}' no puede ser void", v.name));
         }
@@ -587,14 +669,96 @@ impl Lower<'_> {
     fn global(&mut self, v: &VarDecl) -> Result<()> {
         self.line = v.line;
         if v.is_extern && v.init.is_none() {
-            return self.unsupported("variables extern definidas en otro archivo");
+            if !self.object {
+                return self.unsupported("variables extern definidas en otro archivo (compila los archivos juntos: pyxpic build a.c b.c)");
+            }
+            if self.globals.contains_key(&v.name) {
+                return Ok(()); // ya definida o declarada antes
+            }
+            let symbol = self.extern_symbol(v)?;
+            self.extern_decl.insert(v.name.clone());
+            self.globals.insert(v.name.clone(), symbol);
+            return Ok(());
         }
-        if self.globals.contains_key(&v.name) || self.functions.contains_key(&v.name) {
+        if (self.globals.contains_key(&v.name) && !self.extern_decl.contains(&v.name)) || self.functions.contains_key(&v.name) {
             return self.error("PYC2003", format!("'{}' ya esta declarado", v.name));
         }
         let symbol = self.static_symbol(v, v.name.clone())?;
+        self.extern_decl.remove(&v.name);
+        if v.is_static {
+            self.static_names.insert(v.name.clone());
+        }
         self.globals.insert(v.name.clone(), symbol);
         Ok(())
+    }
+
+    /// Una variable que define otro archivo: un marcador con su tipo que el enlace reemplaza por la definicion.
+    fn extern_symbol(&mut self, v: &VarDecl) -> Result<Symbol> {
+        use pyxpic_ir::object::{SymKind, Symbol as ObjSymbol};
+        if v.is_const {
+            return self.unsupported("extern const (las tablas const viven en la memoria de programa de su archivo)");
+        }
+        let (symbol, kind, index) = match (v.ty, &v.array) {
+            (CType::Struct { id, .. }, array) => {
+                let size = self.struct_size(id);
+                let count = match array {
+                    None => None,
+                    Some(Some(e)) => Some(self.constant_int(e, "el tamaño de un arreglo")? as usize),
+                    Some(None) => Some(1),
+                };
+                let total = size as usize * count.unwrap_or(1);
+                self.module.arrays.push((v.name.clone(), total));
+                self.module.array_inits.push(Vec::new());
+                let array = self.module.arrays.len() - 1;
+                (Symbol::Struct { array, id, count }, SymKind::Array, array)
+            }
+            (_, Some(size)) => {
+                if v.ty.bits() > 8 {
+                    return self.unsupported("arreglos de elementos de mas de un byte");
+                }
+                let len = match size {
+                    Some(e) => self.constant_int(e, "el tamaño de un arreglo")? as usize,
+                    None => 255,
+                };
+                self.module.arrays.push((v.name.clone(), len));
+                self.module.array_inits.push(Vec::new());
+                let index = self.module.arrays.len() - 1;
+                (Symbol::Array { index, elem: v.ty, len }, SymKind::Array, index)
+            }
+            (ty, None) => {
+                if ty == CType::Void {
+                    return self.error("PYC2002", format!("'{}' no puede ser void", v.name));
+                }
+                let place = self.new_global(v.name.clone(), ty, 0);
+                let Place::Global(i) = place else { unreachable!() };
+                (Symbol::Var(place, ty), SymKind::Global, i as usize)
+            }
+        };
+        self.imports.push(ObjSymbol { name: v.name.clone(), kind, index });
+        Ok(symbol)
+    }
+
+    /// Una funcion que define otro archivo: un marcador sin cuerpo con su firma.
+    fn extern_function(&mut self, name: &str, ret: CType, params: &[CType]) -> usize {
+        use pyxpic_ir::object::{SymKind, Symbol as ObjSymbol};
+        if let Some(&i) = self.extern_funcs.get(name) {
+            return i;
+        }
+        let index = self.functions.values().filter(|s| s.defined).count() + self.pending_intrinsics.len();
+        self.pending_intrinsics.push(Function {
+            name: name.to_string(),
+            is_interrupt: false,
+            is_init: false,
+            num_params: params.len(),
+            ret: ir_type(ret),
+            locals: params.iter().enumerate().map(|(k, t)| Local { name: format!("p{k}"), ty: ir_type(*t), is_param: true }).collect(),
+            temps: Vec::new(),
+            blocks: Vec::new(),
+            asm: None,
+        });
+        self.extern_funcs.insert(name.to_string(), index);
+        self.imports.push(ObjSymbol { name: name.to_string(), kind: SymKind::Function, index });
+        index
     }
 
     fn function(&mut self, f: &FunctionDef) -> Result<Function> {
@@ -618,6 +782,10 @@ impl Lower<'_> {
         }
         for s in f.body.as_deref().unwrap_or_default() {
             self.statement(s)?;
+        }
+        if let Some((name, (_, _, line))) = self.body.labels.iter().find(|(_, l)| !l.1) {
+            self.line = *line;
+            return self.error("PYC2017", format!("goto a la etiqueta '{name}', que no existe en la funcion"));
         }
         // al final sin `return`: en una funcion con valor es indefinido en C; aqui devuelve 0
         let ret = self.body.ret;
@@ -673,6 +841,9 @@ impl Lower<'_> {
     fn convert(&mut self, v: Value, to: CType) -> Result<Value> {
         Ok(match v {
             _ if to == CType::Void => Value::Void,
+            Value::Const(_, CType::Ptr { .. }) | Value::Op(_, CType::Ptr { .. }) if matches!(to, CType::Text { .. }) => {
+                return self.error("PYC2024", "un puntero a RAM no se convierte en 'const char *' (esos apuntan a la memoria de programa)")
+            }
             Value::Const(_, CType::Text { .. }) | Value::Op(_, CType::Text { .. }) if !matches!(to, CType::Text { .. }) => return self.error("PYC2024", "un puntero no se convierte a numero"),
             Value::Op(o, CType::Text { .. }) => Value::Op(o, to),
             Value::Const(..) | Value::Float(_) => Value::Const(self.constant_as(v, to), to),
@@ -715,6 +886,7 @@ impl Lower<'_> {
                 Some(Symbol::Var(place, t)) => Ok(LValue::Var(place, t)),
                 Some(Symbol::Const(..)) => self.error("PYC2011", format!("'{name}' es constante: no se puede cambiar")),
                 Some(Symbol::Array { .. }) | Some(Symbol::Rom { .. }) => self.unsupported("usar un arreglo sin indice (es un puntero)"),
+                Some(Symbol::Struct { .. }) => self.error("PYC2011", format!("'{name}' es un struct: usa sus campos, & o la asignacion de otro struct")),
                 None => {
                     if let Some(r) = self.symbols.registers.get(name) {
                         let ty = if r.size == 2 { UINT } else { UCHAR };
@@ -727,7 +899,22 @@ impl Lower<'_> {
                 }
             },
             ExprKind::Member(base, field) => {
-                let ExprKind::Ident(var) = &base.kind else { return self.unsupported("miembros de estructuras propias") };
+                if let Some(id) = self.struct_id_of(base) {
+                    let Some(m) = self.find_member(id, field) else { return self.error("PYC2006", format!("el struct no tiene el campo '{field}'")) };
+                    if m.len.is_some() {
+                        return self.error("PYC2011", format!("'{field}' es un arreglo: usa un indice o &"));
+                    }
+                    if matches!(m.ty, CType::Struct { .. }) {
+                        return self.error("PYC2011", format!("'{field}' es un struct: usa sus campos o la asignacion de otro struct"));
+                    }
+                    let (loc, _) = self.struct_place(base)?.expect("es un struct");
+                    let loc = self.loc_offset(loc, m.offset);
+                    return Ok(match m.bits {
+                        Some((bit, width)) => LValue::MemBits { loc, bit, width },
+                        None => LValue::Mem { loc, ty: m.ty },
+                    });
+                }
+                let ExprKind::Ident(var) = &base.kind else { return self.unsupported("miembros de una expresion que no es un struct") };
                 if !self.symbols.structs.contains_key(var) {
                     return self.error("PYC2006", format!("'{var}' no es una variable de campos del dispositivo (como PORTBbits)"));
                 }
@@ -738,19 +925,488 @@ impl Lower<'_> {
                 }
             }
             ExprKind::Index(base, index) => {
-                let ExprKind::Ident(name) = &base.kind else { return self.unsupported("indexar algo que no es un arreglo") };
-                match self.lookup(name).cloned() {
-                    Some(Symbol::Array { index: array, elem, len }) => {
-                        let index = self.index(index, len)?;
-                        Ok(LValue::Element { array, index, elem })
+                // un arreglo dentro de un struct: `s.buf[i]`, `p->buf[i]`
+                if let ExprKind::Member(inner, field) = &base.kind {
+                    if let Some(m) = self.member_array(inner, field) {
+                        if matches!(m.ty, CType::Struct { .. }) {
+                            return self.unsupported("arreglos de struct dentro de un struct");
+                        }
+                        if let Some(Value::Const(k, _)) = self.evaluate(index)? {
+                            let len = m.len.unwrap_or(1);
+                            if k < 0 || k >= i128::from(len) {
+                                return self.error("PYC2012", format!("el indice {k} esta fuera del arreglo (0..{})", len - 1));
+                            }
+                        }
+                        let (loc, _) = self.struct_place(inner)?.expect("es un struct");
+                        let loc = self.loc_offset(loc, m.offset);
+                        let i = self.expression(index)?;
+                        self.type_of_value(i)?;
+                        let loc = self.loc_scaled(loc, i, self.type_size(m.ty))?;
+                        return Ok(LValue::Mem { loc, ty: m.ty });
                     }
-                    Some(Symbol::Rom { .. }) => self.error("PYC2011", format!("'{name}' es const: esta en la memoria de programa")),
-                    Some(_) => self.unsupported("indexar algo que no es un arreglo (punteros)"),
-                    None => self.error("PYC2006", format!("'{name}' no esta declarado")),
+                }
+                if let ExprKind::Ident(name) = &base.kind {
+                    match self.lookup(name).cloned() {
+                        Some(Symbol::Array { index: array, elem, len }) => {
+                            let index = self.index(index, len)?;
+                            return Ok(LValue::Element { array, index, elem });
+                        }
+                        Some(Symbol::Rom { .. }) => return self.error("PYC2011", format!("'{name}' es const: esta en la memoria de programa")),
+                        None => return self.error("PYC2006", format!("'{name}' no esta declarado")),
+                        Some(_) => {}
+                    }
+                }
+                match self.static_type(base) {
+                    t @ CType::Ptr { .. } => self.deref(base, index, t),
+                    _ => self.unsupported("indexar algo que no es un arreglo ni un puntero a RAM"),
                 }
             }
             _ => self.error("PYC2011", "a la izquierda de la asignacion no hay una variable"),
         }
+    }
+
+    /// `*(base + index)` con `base` un puntero a RAM: la direccion se calcula en 16 bits y el indice se escala por el tamano del dato.
+    fn deref(&mut self, base: &Expr, index: &Expr, ptr_ty: CType) -> Result<LValue> {
+        let elem = ptr_ty.pointee().expect("es un puntero a RAM");
+        let pv = self.expression(base)?;
+        let ptr = self.operand(pv, ptr_ty)?;
+        let ptr = match self.evaluate(index)? {
+            Some(Value::Const(0, _)) => ptr,
+            _ => {
+                let i = self.expression(index)?;
+                self.type_of_value(i)?;
+                let off = self.scaled(i, elem.size())?;
+                self.binary_into(BinOp::Add, ptr, off, UINT)
+            }
+        };
+        Ok(LValue::Deref { ptr, elem })
+    }
+
+    /// `v` como desplazamiento de 16 bits multiplicado por `size` (1, 2 o 4 bytes).
+    fn scaled(&mut self, v: Value, size: u32) -> Result<Operand> {
+        let off = self.operand(v, UINT)?;
+        Ok(match (off, size) {
+            (_, 1) => off,
+            (Operand::Const { value, .. }, n) => Operand::Const { value: (value * i128::from(n)).rem_euclid(65536), ty: ir_type(UINT) },
+            (o, n) if n.is_power_of_two() => self.binary_into(BinOp::Shl, o, Operand::Const { value: i128::from(n.trailing_zeros()), ty: ir_type(UCHAR) }, UINT),
+            (o, n) => self.binary_into(BinOp::Mul, o, Operand::Const { value: i128::from(n), ty: ir_type(UINT) }, UINT),
+        })
+    }
+
+    /// `&x`: la direccion de una variable, de un elemento de arreglo, de un registro o de lo que apunta un puntero.
+    fn address_of(&mut self, e: &Expr) -> Result<Value> {
+        self.line = e.line;
+        let to_ptr = |t: CType| match t {
+            CType::Int { bits, signed } => Some(CType::Ptr { bits, signed }),
+            _ => None,
+        };
+        if let Some(id) = self.struct_id_of(e) {
+            let (loc, _) = self.struct_place(e)?.expect("es un struct");
+            let pt = CType::StructPtr { id, size: self.struct_size(id) as u16 };
+            return self.loc_address(loc, pt);
+        }
+        let lv = self.lvalue(e)?;
+        match lv {
+            LValue::Mem { loc, ty } => {
+                let pt = self.ptr_type_of(ty)?;
+                self.loc_address(loc, pt)
+            }
+            LValue::MemBits { .. } => self.error("PYC2011", "no se puede tomar la direccion de un campo de bits"),
+            LValue::Var(place, t) => {
+                let Some(pt) = to_ptr(t) else { return self.unsupported("la direccion de una variable que no es un entero (&puntero, &bool)") };
+                let target = match place {
+                    Place::Local(i) => AddrTarget::Local(i),
+                    Place::Global(i) => AddrTarget::Global(i),
+                    Place::Temp(_) => return self.error("PYC2011", "no se puede tomar la direccion de este valor"),
+                };
+                let dst = self.temp(pt);
+                self.emit(Inst::AddrOf { dst, target });
+                Ok(Value::Op(Operand::Place(dst), pt))
+            }
+            LValue::Register { address, ty, .. } => Ok(Value::Const(i128::from(address), to_ptr(ty).unwrap_or(CType::Ptr { bits: 8, signed: false }))),
+            LValue::Element { array, index, elem } => {
+                let pt = to_ptr(elem).unwrap_or(CType::Ptr { bits: 8, signed: false });
+                let base = self.temp(pt);
+                self.emit(Inst::AddrOf { dst: base, target: AddrTarget::Array(array) });
+                let off = self.scaled(Value::Op(index, UCHAR), elem.size())?;
+                Ok(Value::Op(self.binary_into(BinOp::Add, Operand::Place(base), off, UINT), pt))
+            }
+            LValue::Deref { ptr, elem } => {
+                let pt = to_ptr(elem).unwrap_or(CType::Ptr { bits: 8, signed: false });
+                Ok(match ptr {
+                    Operand::Const { value, .. } => Value::Const(value, pt),
+                    o => Value::Op(o, pt),
+                })
+            }
+            LValue::Field { .. } => self.error("PYC2011", "no se puede tomar la direccion de un campo de bits"),
+        }
+    }
+
+
+    // ---- struct y union -----------------------------------------------------------------------------
+
+    fn struct_size(&self, id: u16) -> u32 {
+        self.structs[id as usize].size
+    }
+
+    fn find_member(&self, id: u16, name: &str) -> Option<Member> {
+        self.structs[id as usize].members.iter().find(|m| m.name == name).cloned()
+    }
+
+    /// El tamano de un tipo; el de un struct sale de su definicion (un `typedef` previo a la definicion guarda 0).
+    fn type_size(&self, t: CType) -> u32 {
+        match t {
+            CType::Struct { id, .. } => self.struct_size(id),
+            _ => t.size(),
+        }
+    }
+
+    /// Lo que mide aquello a lo que apunta un puntero (lo que escala `p + 1`).
+    fn pointee_size(&self, t: CType) -> u32 {
+        match t {
+            CType::StructPtr { id, .. } => self.struct_size(id).max(1),
+            CType::Ptr { bits, .. } => (u32::from(bits) / 8).max(1),
+            _ => 1,
+        }
+    }
+
+    /// El tipo "puntero a `t`" (para `&x` y para un arreglo que decae a puntero).
+    fn ptr_type_of(&self, t: CType) -> Result<CType> {
+        match t {
+            CType::Int { bits, signed } => Ok(CType::Ptr { bits, signed }),
+            CType::Bool => Ok(CType::Ptr { bits: 8, signed: false }),
+            CType::Struct { id, .. } => Ok(CType::StructPtr { id, size: self.struct_size(id) as u16 }),
+            _ => self.unsupported("punteros a punteros"),
+        }
+    }
+
+    fn member_array(&self, base: &Expr, field: &str) -> Option<Member> {
+        let id = self.struct_id_of(base)?;
+        self.find_member(id, field).filter(|m| m.len.is_some())
+    }
+
+    /// El struct al que se refiere la expresion (una variable, un elemento, `*p`, `p[i]`, un miembro struct), sin generar codigo.
+    fn struct_id_of(&self, e: &Expr) -> Option<u16> {
+        match &e.kind {
+            ExprKind::Ident(name) => match self.lookup(name) {
+                Some(Symbol::Struct { id, count: None, .. }) => Some(*id),
+                _ => None,
+            },
+            ExprKind::Index(base, _) => {
+                if let ExprKind::Ident(name) = &base.kind {
+                    if let Some(Symbol::Struct { id, count: Some(_), .. }) = self.lookup(name) {
+                        return Some(*id);
+                    }
+                }
+                match self.static_type(base) {
+                    CType::StructPtr { id, .. } => Some(id),
+                    _ => None,
+                }
+            }
+            ExprKind::Member(inner, name) => {
+                let id = self.struct_id_of(inner)?;
+                let m = self.find_member(id, name)?;
+                match (m.ty, m.len, m.bits) {
+                    (CType::Struct { id, .. }, None, None) => Some(id),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn val(o: Operand, t: CType) -> Value {
+        match o {
+            Operand::Const { value, .. } => Value::Const(value, t),
+            o => Value::Op(o, t),
+        }
+    }
+
+    /// Donde esta el struct que nombra la expresion.
+    fn struct_place(&mut self, e: &Expr) -> Result<Option<(Loc, u16)>> {
+        let Some(id) = self.struct_id_of(e) else { return Ok(None) };
+        let size = self.struct_size(id);
+        let zero = Operand::Const { value: 0, ty: ir_type(UCHAR) };
+        match &e.kind {
+            ExprKind::Ident(name) => {
+                let Some(Symbol::Struct { array, .. }) = self.lookup(name).cloned() else { return Ok(None) };
+                Ok(Some((Loc::Arr { array, index: zero }, id)))
+            }
+            ExprKind::Index(base, idx) => {
+                if let ExprKind::Ident(name) = &base.kind {
+                    if let Some(Symbol::Struct { array, count: Some(n), .. }) = self.lookup(name).cloned() {
+                        if let Some(Value::Const(k, _)) = self.evaluate(idx)? {
+                            if k < 0 || k >= n as i128 {
+                                return self.error("PYC2012", format!("el indice {k} esta fuera del arreglo (0..{})", n - 1));
+                            }
+                        }
+                        let i = self.expression(idx)?;
+                        self.type_of_value(i)?;
+                        let loc = self.loc_scaled(Loc::Arr { array, index: zero }, i, size)?;
+                        return Ok(Some((loc, id)));
+                    }
+                }
+                let pt = self.static_type(base);
+                let pv = self.expression(base)?;
+                let ptr = self.operand(pv, pt)?;
+                let loc = match self.evaluate(idx)? {
+                    Some(Value::Const(0, _)) => Loc::Ptr(ptr),
+                    _ => {
+                        let i = self.expression(idx)?;
+                        self.type_of_value(i)?;
+                        self.loc_scaled(Loc::Ptr(ptr), i, size)?
+                    }
+                };
+                Ok(Some((loc, id)))
+            }
+            ExprKind::Member(inner, name) => {
+                let Some((loc, outer)) = self.struct_place(inner)? else { return Ok(None) };
+                let Some(m) = self.find_member(outer, name) else { return self.error("PYC2006", format!("el struct no tiene el campo '{name}'")) };
+                Ok(Some((self.loc_offset(loc, m.offset), id)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `loc + off` bytes (constante).
+    fn loc_offset(&mut self, loc: Loc, off: u32) -> Loc {
+        if off == 0 {
+            return loc;
+        }
+        match loc {
+            Loc::Arr { array, index } => {
+                let index = match index {
+                    Operand::Const { value, ty } => Operand::Const { value: value + i128::from(off), ty },
+                    o => self.binary_into(BinOp::Add, o, Operand::Const { value: i128::from(off), ty: ir_type(UCHAR) }, UCHAR),
+                };
+                Loc::Arr { array, index }
+            }
+            Loc::Ptr(p) => Loc::Ptr(match p {
+                Operand::Const { value, ty } => Operand::Const { value: (value + i128::from(off)).rem_euclid(65536), ty },
+                o => self.binary_into(BinOp::Add, o, Operand::Const { value: i128::from(off), ty: ir_type(UINT) }, UINT),
+            }),
+        }
+    }
+
+    /// `loc + idx * size` bytes, con `idx` variable.
+    fn loc_scaled(&mut self, loc: Loc, idx: Value, size: u32) -> Result<Loc> {
+        Ok(match loc {
+            Loc::Arr { array, index } => {
+                let i = self.operand(idx, UCHAR)?;
+                let step = match (i, size) {
+                    (_, 1) => i,
+                    (Operand::Const { value, ty }, n) => Operand::Const { value: (value * i128::from(n)).rem_euclid(256), ty },
+                    (o, n) => self.binary_into(BinOp::Mul, o, Operand::Const { value: i128::from(n), ty: ir_type(UCHAR) }, UCHAR),
+                };
+                let index = match (index, step) {
+                    (Operand::Const { value: a, ty }, Operand::Const { value: b, .. }) => Operand::Const { value: a + b, ty },
+                    (a, b) => self.binary_into(BinOp::Add, a, b, UCHAR),
+                };
+                Loc::Arr { array, index }
+            }
+            Loc::Ptr(p) => {
+                let off = self.scaled(idx, size)?;
+                Loc::Ptr(match (p, off) {
+                    (Operand::Const { value: a, ty }, Operand::Const { value: b, .. }) => Operand::Const { value: (a + b).rem_euclid(65536), ty },
+                    (a, b) => self.binary_into(BinOp::Add, a, b, UINT),
+                })
+            }
+        })
+    }
+
+    fn uint_of(&self, n: u32) -> Result<CType> {
+        match n {
+            1 => Ok(UCHAR),
+            2 => Ok(UINT),
+            4 => Ok(ULONG),
+            _ => self.unsupported("miembros de 3 bytes"),
+        }
+    }
+
+    /// La direccion de `loc` como un puntero de tipo `pt`.
+    fn loc_address(&mut self, loc: Loc, pt: CType) -> Result<Value> {
+        Ok(match loc {
+            Loc::Ptr(p) => Self::val(p, pt),
+            Loc::Arr { array, index } => {
+                let base = self.temp(pt);
+                self.emit(Inst::AddrOf { dst: base, target: AddrTarget::Array(array) });
+                if matches!(index, Operand::Const { value: 0, .. }) {
+                    Value::Op(Operand::Place(base), pt)
+                } else {
+                    let off = self.operand(Self::val(index, UCHAR), UINT)?;
+                    Value::Op(self.binary_into(BinOp::Add, Operand::Place(base), off, UINT), pt)
+                }
+            }
+        })
+    }
+
+    fn loc_load(&mut self, loc: Loc, ty: CType) -> Result<Value> {
+        match loc {
+            Loc::Ptr(ptr) => {
+                let dst = self.temp(ty);
+                self.emit(Inst::Load { dst, ptr });
+                Ok(Value::Op(Operand::Place(dst), ty))
+            }
+            Loc::Arr { array, .. } => {
+                let n = self.type_size(ty).max(1);
+                let ut = self.uint_of(n)?;
+                let mut acc: Option<Operand> = None;
+                for k in 0..n {
+                    let Loc::Arr { index, .. } = self.loc_offset(loc, k) else { unreachable!() };
+                    let b = self.temp(UCHAR);
+                    self.emit(Inst::ArrGet { dst: b, arr: array, index });
+                    let piece = self.operand(Value::Op(Operand::Place(b), UCHAR), ut)?;
+                    let piece = if k == 0 { piece } else { self.binary_into(BinOp::Shl, piece, Operand::Const { value: i128::from(8 * k), ty: ir_type(UCHAR) }, ut) };
+                    acc = Some(match acc {
+                        None => piece,
+                        Some(a) => self.binary_into(BinOp::BitOr, a, piece, ut),
+                    });
+                }
+                self.convert(Value::Op(acc.expect("al menos un byte"), ut), ty)
+            }
+        }
+    }
+
+    fn loc_store(&mut self, loc: Loc, ty: CType, v: Value) -> Result<Value> {
+        let o = self.operand(v, ty)?;
+        match loc {
+            Loc::Ptr(ptr) => self.emit(Inst::Store { ptr, value: o }),
+            Loc::Arr { array, .. } => {
+                let n = self.type_size(ty).max(1);
+                let ut = self.uint_of(n)?;
+                let wide = self.operand(Self::val(o, ty), ut)?;
+                for k in 0..n {
+                    let part = if k == 0 { wide } else { self.binary_into(BinOp::Shr, wide, Operand::Const { value: i128::from(8 * k), ty: ir_type(UCHAR) }, ut) };
+                    let byte = self.operand(Self::val(part, ut), UCHAR)?;
+                    let Loc::Arr { index, .. } = self.loc_offset(loc, k) else { unreachable!() };
+                    self.emit(Inst::ArrSet { arr: array, index, value: byte });
+                }
+            }
+        }
+        Ok(Self::val(o, ty))
+    }
+
+    fn bits_load(&mut self, loc: Loc, bit: u8, width: u8) -> Result<Value> {
+        let b = self.loc_load(loc, UCHAR)?;
+        let mut o = self.operand(b, UCHAR)?;
+        if bit > 0 {
+            o = self.binary_into(BinOp::Shr, o, Operand::Const { value: i128::from(bit), ty: ir_type(UCHAR) }, UCHAR);
+        }
+        if bit + width < 8 {
+            o = self.binary_into(BinOp::BitAnd, o, Operand::Const { value: (1 << width) - 1, ty: ir_type(UCHAR) }, UCHAR);
+        }
+        Ok(Value::Op(o, UCHAR))
+    }
+
+    fn bits_store(&mut self, loc: Loc, bit: u8, width: u8, v: Value) -> Result<Value> {
+        let mask = (1i128 << width) - 1;
+        let vo = self.operand(v, UCHAR)?;
+        let vo = self.binary_into(BinOp::BitAnd, vo, Operand::Const { value: mask, ty: ir_type(UCHAR) }, UCHAR);
+        let shifted = if bit > 0 { self.binary_into(BinOp::Shl, vo, Operand::Const { value: i128::from(bit), ty: ir_type(UCHAR) }, UCHAR) } else { vo };
+        let old = self.loc_load(loc, UCHAR)?;
+        let old = self.operand(old, UCHAR)?;
+        let kept = self.binary_into(BinOp::BitAnd, old, Operand::Const { value: !(mask << bit) & 0xFF, ty: ir_type(UCHAR) }, UCHAR);
+        let new = self.binary_into(BinOp::BitOr, kept, shifted, UCHAR);
+        self.loc_store(loc, UCHAR, Value::Op(new, UCHAR))?;
+        Ok(Value::Op(vo, UCHAR))
+    }
+
+    /// `a = b` entre dos structs del mismo tipo: copia byte a byte (hasta 64 bytes).
+    fn struct_copy(&mut self, target: &Expr, value: &Expr, id: u16) -> Result<Value> {
+        if self.struct_id_of(value) != Some(id) {
+            return self.error("PYC2024", "a un struct solo se le asigna otro struct del mismo tipo");
+        }
+        let size = self.struct_size(id);
+        if size > 64 {
+            return self.unsupported("copiar structs de mas de 64 bytes");
+        }
+        let (dst, _) = self.struct_place(target)?.expect("es un struct");
+        let (src, _) = self.struct_place(value)?.expect("es un struct");
+        for k in 0..size {
+            let (s, d) = (self.loc_offset(src, k), self.loc_offset(dst, k));
+            let b = self.loc_load(s, UCHAR)?;
+            self.loc_store(d, UCHAR, b)?;
+        }
+        Ok(Value::Void)
+    }
+
+    /// Los datos que llena un inicializador `{a, b, c}`, en orden: (byte, tipo, campo de bits).
+    fn struct_slots(&self, id: u16, base: u32, out: &mut Vec<(u32, CType, Option<(u8, u8)>)>) {
+        let def = &self.structs[id as usize];
+        let members: Vec<&Member> = if def.is_union { def.members.iter().take(1).collect() } else { def.members.iter().collect() };
+        for m in members {
+            for k in 0..m.len.unwrap_or(1) {
+                let at = base + m.offset + k * self.type_size(m.ty);
+                match m.ty {
+                    CType::Struct { id: inner, .. } => self.struct_slots(inner, at, out),
+                    ty => out.push((at, ty, m.bits)),
+                }
+            }
+        }
+    }
+
+    /// Una variable `struct`/`union` (o un arreglo de ellos): un arreglo de bytes de la IR. Global: el inicializador son constantes; local: se
+    /// pone en cada entrada.
+    fn struct_var(&mut self, v: &VarDecl, name: String, local: bool) -> Result<Symbol> {
+        let CType::Struct { id, .. } = v.ty else { unreachable!("solo se llama con un struct") };
+        let size = self.struct_size(id);
+        if size == 0 {
+            return self.error("PYC2002", format!("'{}' es de un struct incompleto", v.name));
+        }
+        let count = match &v.array {
+            None => None,
+            Some(Some(e)) => Some(self.constant_int(e, "el tamaño de un arreglo")? as usize),
+            Some(None) => return self.unsupported("arreglos de struct sin tamaño"),
+        };
+        let n = count.unwrap_or(1) as u32;
+        let total = size * n;
+        if !(1..=255).contains(&total) {
+            return self.error("PYC2008", format!("'{}' ocupa {total} bytes: el maximo es 255", v.name));
+        }
+        let mut slots = Vec::new();
+        for k in 0..n {
+            self.struct_slots(id, k * size, &mut slots);
+        }
+        let list: Vec<Expr> = match &v.init {
+            None => Vec::new(),
+            Some(Initializer::List(l)) => l.clone(),
+            Some(Initializer::Expr(_)) => return self.unsupported("inicializar un struct con algo que no es {...}"),
+        };
+        if list.len() > slots.len() {
+            return self.error("PYC2008", format!("'{}' tiene mas valores que miembros", v.name));
+        }
+        let mut bytes = vec![0u8; total as usize];
+        if !local {
+            for ((at, ty, bits), e) in slots.iter().zip(&list) {
+                let Some(x) = self.evaluate(e)? else { return self.error("PYC2007", format!("los valores de '{}' tienen que ser constantes", v.name)) };
+                let raw = self.constant_as(x, *ty);
+                match bits {
+                    Some((bit, width)) => bytes[*at as usize] |= ((raw & ((1 << width) - 1)) << bit) as u8,
+                    None => {
+                        for k in 0..self.type_size(*ty).max(1) {
+                            bytes[(*at + k) as usize] = (raw >> (8 * k)) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        self.module.arrays.push((name, total as usize));
+        self.module.array_inits.push(if local || list.is_empty() { Vec::new() } else { bytes });
+        let array = self.module.arrays.len() - 1;
+        if local && !list.is_empty() {
+            for k in 0..total {
+                self.emit(Inst::ArrSet { arr: array, index: Operand::Const { value: i128::from(k), ty: ir_type(UCHAR) }, value: Operand::Const { value: 0, ty: ir_type(UCHAR) } });
+            }
+            for ((at, ty, bits), e) in slots.iter().zip(&list) {
+                let value = self.expression_as(e, *ty)?;
+                let loc = Loc::Arr { array, index: Operand::Const { value: i128::from(*at), ty: ir_type(UCHAR) } };
+                match bits {
+                    Some((bit, width)) => self.bits_store(loc, *bit, *width, value)?,
+                    None => self.loc_store(loc, *ty, value)?,
+                };
+            }
+        }
+        Ok(Symbol::Struct { array, id, count })
     }
 
     /// El indice de un arreglo, como `uint8`.
@@ -806,6 +1462,13 @@ impl Lower<'_> {
                     Value::Op(v, UCHAR)
                 }
             }
+            LValue::Deref { ptr, elem } => {
+                let dst = self.temp(*elem);
+                self.emit(Inst::Load { dst, ptr: *ptr });
+                Value::Op(Operand::Place(dst), *elem)
+            }
+            LValue::Mem { loc, ty } => self.loc_load(*loc, *ty)?,
+            LValue::MemBits { loc, bit, width } => self.bits_load(*loc, *bit, *width)?,
             LValue::Element { array, index, elem } => {
                 let dst = self.temp(UCHAR);
                 self.emit(Inst::ArrGet { dst, arr: *array, index: *index });
@@ -894,6 +1557,16 @@ impl Lower<'_> {
                 match byte {
                     Operand::Const { value, .. } => Value::Const(value, UCHAR),
                     o => Value::Op(o, UCHAR),
+                }
+            }
+            LValue::Mem { loc, ty } => self.loc_store(*loc, *ty, v)?,
+            LValue::MemBits { loc, bit, width } => self.bits_store(*loc, *bit, *width, v)?,
+            LValue::Deref { ptr, elem } => {
+                let o = self.operand(v, *elem)?;
+                self.emit(Inst::Store { ptr: *ptr, value: o });
+                match o {
+                    Operand::Const { value, .. } => Value::Const(value, *elem),
+                    o => Value::Op(o, *elem),
                 }
             }
             LValue::Element { array, index, elem } => {
@@ -1032,7 +1705,7 @@ impl Lower<'_> {
         let one = Expr { kind: ExprKind::Int { value: 1, ty: INT }, line: self.line };
         let value = value.unwrap_or(&one);
         // se calcula en el ancho del destino cuando el resultado truncado es el mismo
-        if matches!(ty, CType::Text { .. }) {
+        if matches!(ty, CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) {
             if !matches!(op, Add | Sub) {
                 return self.error("PYC2024", "con un puntero solo vale sumar o restar un entero");
             }
@@ -1062,6 +1735,34 @@ impl Lower<'_> {
     fn arithmetic(&mut self, op: BinaryOp, a: Value, b: Value) -> Result<Value> {
         use BinaryOp::*;
         let (ta, tb) = (self.type_of_value(a)?, self.type_of_value(b)?);
+        if ta.is_ptr() || tb.is_ptr() {
+            let size = if ta.is_ptr() { self.pointee_size(ta) } else { self.pointee_size(tb) };
+            return match (ta, tb, op) {
+                (_, _, Sub) if ta.is_ptr() && tb.is_ptr() => {
+                    let (pa, pb) = (self.operand(a, ta)?, self.operand(b, tb)?);
+                    let diff = self.binary_into(BinOp::Sub, pa, pb, UINT);
+                    let diff = if size == 1 {
+                        diff
+                    } else if size.is_power_of_two() {
+                        self.binary_into(BinOp::Shr, diff, Operand::Const { value: i128::from(size.trailing_zeros()), ty: ir_type(UCHAR) }, UINT)
+                    } else {
+                        self.binary_into(BinOp::Div, diff, Operand::Const { value: i128::from(size), ty: ir_type(UINT) }, UINT)
+                    };
+                    self.convert(Value::Op(diff, UINT), INT)
+                }
+                (_, CType::Int { .. } | CType::Bool, Add | Sub) if ta.is_ptr() => {
+                    let p = self.operand(a, ta)?;
+                    let off = self.scaled(b, size)?;
+                    Ok(Value::Op(self.binary_into(ir_binary(op), p, off, UINT), ta))
+                }
+                (CType::Int { .. } | CType::Bool, _, Add) if tb.is_ptr() => {
+                    let p = self.operand(b, tb)?;
+                    let off = self.scaled(a, size)?;
+                    Ok(Value::Op(self.binary_into(BinOp::Add, p, off, UINT), tb))
+                }
+                _ => self.error("PYC2024", "con un puntero solo vale sumar o restar un entero (o restar dos punteros)"),
+            };
+        }
         if matches!(ta, CType::Text { .. }) || matches!(tb, CType::Text { .. }) {
             let (pointer, offset, t) = match (ta, tb, op) {
                 (t @ CType::Text { .. }, CType::Int { .. } | CType::Bool, Add | Sub) => (a, b, t),
@@ -1164,12 +1865,16 @@ impl Lower<'_> {
 
     /// El tipo de las dos ramas de `?:`.
     fn static_type(&self, e: &Expr) -> CType {
+        if let Some(id) = self.struct_id_of(e) {
+            return CType::Struct { id, size: self.struct_size(id) as u16 };
+        }
         match &e.kind {
             ExprKind::Int { ty, .. } => *ty,
             ExprKind::Str(_) => CType::Text { signed: false },
             ExprKind::Cast(t, _) => *t,
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => *t,
+                Some(Symbol::Array { elem, .. }) => CType::Ptr { bits: elem.bits(), signed: elem.signed() },
                 _ => match self.symbols.registers.get(name) {
                     Some(r) if r.size == 2 => UINT,
                     Some(_) => UCHAR,
@@ -1183,19 +1888,31 @@ impl Lower<'_> {
                 },
                 _ => match self.static_type(base) {
                     CType::Text { signed } => CType::Int { bits: 8, signed },
+                    CType::Ptr { bits, signed } => CType::Int { bits, signed },
                     _ => INT,
                 },
             },
             ExprKind::Call(name, _) => self.functions.get(name).map_or(INT, |s| s.ret),
-            ExprKind::Member(..) => UCHAR,
-            ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, a, b) if matches!(self.static_type(a), CType::Text { .. }) || matches!(self.static_type(b), CType::Text { .. }) => {
-                let a = self.static_type(a);
-                if matches!(a, CType::Text { .. }) {
-                    a
+            ExprKind::Member(base, field) => match self.struct_id_of(base).and_then(|id| self.find_member(id, field)) {
+                Some(m) if m.bits.is_some() => UCHAR,
+                Some(m) if m.len.is_some() => self.ptr_type_of(m.ty).unwrap_or(UCHAR),
+                Some(m) => m.ty,
+                None => UCHAR,
+            },
+            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b) if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) => {
+                let (ta, tb) = (self.static_type(a), self.static_type(b));
+                if ta.is_ptr() && tb.is_ptr() && *op == BinaryOp::Sub {
+                    INT
+                } else if matches!(ta, CType::Text { .. }) || ta.is_ptr() {
+                    ta
                 } else {
-                    self.static_type(b)
+                    tb
                 }
             }
+            ExprKind::Unary(UnaryKind::AddrOf, a) => match self.static_type(a) {
+                CType::Int { bits, signed } => CType::Ptr { bits, signed },
+                _ => CType::Ptr { bits: 8, signed: false },
+            },
             ExprKind::Binary(op, a, b) => match op {
                 BinaryOp::Shl | BinaryOp::Shr => promote(self.static_type(a)),
                 BinaryOp::LogicalAnd | BinaryOp::LogicalOr => INT,
@@ -1219,7 +1936,22 @@ impl Lower<'_> {
         }
         Ok(match &e.kind {
             ExprKind::Str(_) => return self.unsupported("cadenas fuera del inicializador de un arreglo (son punteros)"),
-            ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. } | Symbol::Rom { .. })) => return self.unsupported("usar un arreglo sin indice (es un puntero)"),
+            ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Rom { .. })) => return self.unsupported("usar una tabla const sin indice como valor (solo vale como puntero a texto)"),
+            ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. })) => {
+                let Some(Symbol::Array { index, elem, .. }) = self.lookup(name).cloned() else { unreachable!() };
+                let pt = CType::Ptr { bits: elem.bits(), signed: elem.signed() };
+                let dst = self.temp(pt);
+                self.emit(Inst::AddrOf { dst, target: AddrTarget::Array(index) });
+                Value::Op(Operand::Place(dst), pt)
+            }
+            ExprKind::Unary(UnaryKind::AddrOf, a) => self.address_of(a)?,
+            ExprKind::Member(base, field) if self.member_array(base, field).is_some() => {
+                let m = self.member_array(base, field).expect("comprobado");
+                let (loc, _) = self.struct_place(base)?.expect("es un struct");
+                let loc = self.loc_offset(loc, m.offset);
+                let pt = self.ptr_type_of(m.ty)?;
+                self.loc_address(loc, pt)?
+            }
             ExprKind::Index(base, index) if matches!(self.static_type(base), CType::Text { .. }) => {
                 let CType::Text { signed } = self.static_type(base) else { return self.error("PYC2024", "puntero no valido") };
                 let pointer = self.pointer_value(base, CType::Text { signed })?;
@@ -1273,6 +2005,7 @@ impl Lower<'_> {
                 self.load(&lv)?
             }
             ExprKind::Unary(op, a) => match op {
+                UnaryKind::AddrOf => self.address_of(a)?,
                 UnaryKind::Not => {
                     let v = self.expression(a)?;
                     let t = self.type_of_value(v)?;
@@ -1320,6 +2053,10 @@ impl Lower<'_> {
                     self.arithmetic(*op, x, y)?
                 }
             },
+            ExprKind::Assign { op: None, target, value } if self.struct_id_of(target).is_some() => {
+                let id = self.struct_id_of(target).expect("comprobado");
+                return self.struct_copy(target, value, id);
+            }
             ExprKind::Assign { op, target, value } => {
                 let lv = self.lvalue(target)?;
                 match op {
@@ -1348,8 +2085,13 @@ impl Lower<'_> {
                         CType::Text { .. } => Operand::Const { value: 1, ty: ir_type(UCHAR) },
                         _ => one,
                     };
-                    let new = self.binary_into(ir_binary(op), Operand::Place(copy), one, ty);
-                    self.store(&lv, Value::Op(new, ty))?;
+                    if ty.is_ptr() {
+                        let moved = self.arithmetic(op, Value::Op(Operand::Place(copy), ty), Value::Const(1, INT))?;
+                        self.store(&lv, moved)?;
+                    } else {
+                        let new = self.binary_into(ir_binary(op), Operand::Place(copy), one, ty);
+                        self.store(&lv, Value::Op(new, ty))?;
+                    }
                     Value::Op(Operand::Place(copy), ty)
                 } else {
                     self.compound(&lv, op, None)?
@@ -1414,6 +2156,36 @@ impl Lower<'_> {
         index
     }
 
+    /// El bloque de una etiqueta de `goto` (se crea en el primer uso, sea `goto` o la etiqueta).
+    fn label(&mut self, name: &str, line: u32) -> usize {
+        if let Some(l) = self.body.labels.get(name) {
+            return l.0;
+        }
+        let block = self.block();
+        self.body.labels.insert(name.to_string(), (block, false, line));
+        block
+    }
+
+    /// `asm("...")`: una funcion auxiliar con el texto, que se llama en el sitio (cuesta CALL y RETURN).
+    fn asm_block(&mut self, n: usize, text: &str) -> usize {
+        let index = self.functions.values().filter(|s| s.defined).count() + self.pending_intrinsics.len();
+        let body = text.lines().map(|l| format!("    {}
+", l.trim())).collect::<String>();
+        self.pending_intrinsics.push(Function {
+            name: format!("__asm{n}"),
+            is_interrupt: false,
+            is_init: false,
+            num_params: 0,
+            ret: Type::Void,
+            locals: Vec::new(),
+            temps: Vec::new(),
+            blocks: vec![Block { insts: Vec::new(), term: Terminator::Return(None) }],
+            asm: Some(AsmBlock { text: format!("{body}    RETURN
+"), first_line: self.line as usize }),
+        });
+        index
+    }
+
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Value> {
         let line = self.line;
         if !self.functions.contains_key(name) {
@@ -1426,6 +2198,21 @@ impl Lower<'_> {
                     if n > 0 {
                         self.emit(Inst::Delay { unit: DelayUnit::Cycles, amount: Operand::Const { value: n, ty: ir_type(ULONG) } });
                     }
+                    return Ok(Value::Void);
+                }
+                ("eeprom_read", [addr]) => {
+                    let a = self.expression_as(addr, UCHAR)?;
+                    let a = self.operand(a, UCHAR)?;
+                    let dst = self.temp(UCHAR);
+                    self.emit(Inst::Eeprom { call: pyxpic_frontend::EepromCall { op: pyxpic_frontend::EepromOp::Read }, dst: Some(dst), addr: Some(a), val: None });
+                    return Ok(Value::Op(Operand::Place(dst), UCHAR));
+                }
+                ("eeprom_write", [addr, val]) => {
+                    let a = self.expression_as(addr, UCHAR)?;
+                    let a = self.operand(a, UCHAR)?;
+                    let v = self.expression_as(val, UCHAR)?;
+                    let v = self.operand(v, UCHAR)?;
+                    self.emit(Inst::Eeprom { call: pyxpic_frontend::EepromCall { op: pyxpic_frontend::EepromOp::Write }, dst: None, addr: Some(a), val: Some(v) });
                     return Ok(Value::Void);
                 }
                 ("__nop", []) => {
@@ -1442,9 +2229,12 @@ impl Lower<'_> {
             return self.error("PYC2006", format!("la funcion '{name}' no esta declarada (PyxPic todavia no trae la biblioteca de C)"));
         }
         let s = &self.functions[name];
-        let (index, ret, params, is_interrupt, defined) = (s.index, s.ret, s.params.clone(), s.is_interrupt, s.defined);
+        let (mut index, ret, params, is_interrupt, defined) = (s.index, s.ret, s.params.clone(), s.is_interrupt, s.defined);
         if !defined {
-            return self.error("PYC2006", format!("la funcion '{name}' esta declarada pero no definida"));
+            if !self.object {
+                return self.error("PYC2006", format!("la funcion '{name}' esta declarada pero no definida (si esta en otro archivo, compilalos juntos: pyxpic build a.c b.c)"));
+            }
+            index = self.extern_function(name, ret, &params);
         }
         if is_interrupt {
             return self.error("PYC2009", format!("'{name}' es la interrupcion: no se puede llamar"));
@@ -1519,6 +2309,11 @@ impl Lower<'_> {
     }
 
     fn local_variable(&mut self, v: &VarDecl) -> Result<()> {
+        if matches!(v.ty, CType::Struct { .. }) {
+            let name = format!("{}.{}.{}", self.body.name, v.name, self.module.arrays.len());
+            let symbol = self.struct_var(v, name, true)?;
+            return self.declare(&v.name, symbol);
+        }
         if let Some(size) = &v.array {
             // sin recursion, un arreglo local puede vivir en una posicion fija; sus valores se ponen en cada entrada
             let plain = VarDecl { init: None, ..v.clone() };
@@ -1665,6 +2460,28 @@ impl Lower<'_> {
                 self.body.current = target;
                 self.statement(inner)?;
             }
+            StmtKind::Goto(name) => {
+                let line = self.line;
+                let to = self.label(name, line);
+                self.go(to);
+                self.dead();
+            }
+            StmtKind::Label(name, inner) => {
+                let line = self.line;
+                let to = self.label(name, line);
+                if self.body.labels[name].1 {
+                    return self.error("PYC2003", format!("la etiqueta '{name}' se repite"));
+                }
+                self.body.labels.get_mut(name).expect("recien creada").1 = true;
+                self.go(to);
+                self.body.current = to;
+                self.statement(inner)?;
+            }
+            StmtKind::Asm(text) => {
+                self.asm_counter += 1;
+                let index = self.asm_block(self.asm_counter, text);
+                self.emit(Inst::Call { dst: None, func: index, args: Vec::new() });
+            }
             StmtKind::Break => {
                 let Some(&(to, _)) = self.body.loops.last() else { return self.error("PYC2017", "break fuera de un bucle o switch") };
                 self.go(to);
@@ -1759,34 +2576,42 @@ impl Lower<'_> {
 
     /// `main`, una sola interrupcion, sin recursion, sin funciones compartidas con la interrupcion y la pila de 8 niveles.
     fn check_program(&mut self) -> Result<()> {
-        let m = &self.module;
         self.line = 0;
-        let Some(main) = m.functions.iter().position(|f| f.name == "main") else { return self.error("PYC2018", "falta la funcion main") };
-        let isrs: Vec<usize> = (0..m.functions.len()).filter(|&i| m.functions[i].is_interrupt).collect();
-        if isrs.len() > 1 {
-            return self.error("PYC2009", "un PIC16 tiene un solo vector de interrupcion: solo puede haber una funcion __interrupt()");
-        }
-        let line_of = |name: &str| self.functions.get(name).map_or(0, |s| s.line);
-        let fail = |line: u32, code: &'static str, message: String| Diagnostic { file: self.file.to_string(), line, code, message, warning: false };
-        let mut depth = vec![None::<usize>; m.functions.len()];
-        let mut reached = Vec::new();
-        for &root in std::iter::once(&main).chain(&isrs) {
-            let mut set = BTreeSet::new();
-            call_depth(m, root, &mut Vec::new(), &mut depth, &mut set).map_err(|name| fail(line_of(&name), "PYC2019", format!("'{name}' es recursiva: estos PIC no tienen pila de datos")))?;
-            reached.push(set);
-        }
-        if let [a, b] = reached.as_slice() {
-            if let Some(&shared) = a.intersection(b).find(|&&i| m.functions[i].asm.is_none()) {
-                let name = &m.functions[shared].name;
-                return Err(fail(line_of(name), "PYC2020", format!("'{name}' se llama desde main y desde la interrupcion: sus variables no son reentrantes; escribe una copia para cada uno")));
-            }
-        }
-        let total = 1 + depth[main].unwrap_or(0) + isrs.first().map_or(0, |&i| 1 + depth[i].unwrap_or(0));
-        if total > STACK_LEVELS {
-            return Err(fail(line_of("main"), "PYC2021", format!("el programa anida {total} niveles de llamadas y la pila del PIC tiene {STACK_LEVELS}")));
-        }
-        Ok(())
+        let lines: BTreeMap<String, u32> = self.functions.iter().map(|(n, s)| (n.clone(), s.line)).collect();
+        check_program_in(&self.module, self.file, &|name| lines.get(name).copied().unwrap_or(0))
     }
+}
+
+/// Las comprobaciones de programa completo sobre un modulo ya unido (`pyxpic link`).
+pub fn check_module(m: &Module) -> Result<()> {
+    check_program_in(m, "", &|_| 0)
+}
+
+fn check_program_in(m: &Module, file: &str, line_of: &dyn Fn(&str) -> u32) -> Result<()> {
+    let fail = |line: u32, code: &'static str, message: String| Diagnostic { file: file.to_string(), line, code, message, warning: false };
+    let Some(main) = m.functions.iter().position(|f| f.name == "main") else { return Err(fail(0, "PYC2018", "falta la funcion main".into())) };
+    let isrs: Vec<usize> = (0..m.functions.len()).filter(|&i| m.functions[i].is_interrupt).collect();
+    if isrs.len() > 1 {
+        return Err(fail(0, "PYC2009", "un PIC16 tiene un solo vector de interrupcion: solo puede haber una funcion __interrupt()".into()));
+    }
+    let mut depth = vec![None::<usize>; m.functions.len()];
+    let mut reached = Vec::new();
+    for &root in std::iter::once(&main).chain(&isrs) {
+        let mut set = BTreeSet::new();
+        call_depth(m, root, &mut Vec::new(), &mut depth, &mut set).map_err(|name| fail(line_of(&name), "PYC2019", format!("'{name}' es recursiva: estos PIC no tienen pila de datos")))?;
+        reached.push(set);
+    }
+    if let [a, b] = reached.as_slice() {
+        if let Some(&shared) = a.intersection(b).find(|&&i| m.functions[i].asm.is_none()) {
+            let name = &m.functions[shared].name;
+            return Err(fail(line_of(name), "PYC2020", format!("'{name}' se llama desde main y desde la interrupcion: sus variables no son reentrantes; escribe una copia para cada uno")));
+        }
+    }
+    let total = 1 + depth[main].unwrap_or(0) + isrs.first().map_or(0, |&i| 1 + depth[i].unwrap_or(0));
+    if total > STACK_LEVELS {
+        return Err(fail(line_of("main"), "PYC2021", format!("el programa anida {total} niveles de llamadas y la pila del PIC tiene {STACK_LEVELS}")));
+    }
+    Ok(())
 }
 
 /// La expresion calcula con decimales (una conversion a entero corta ahi).

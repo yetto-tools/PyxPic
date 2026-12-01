@@ -5,7 +5,7 @@
 //! `T2CON` y `PR2`; `every_ms(1)` es azucar que se resuelve aqui, al compilar, a esos mismos parametros.
 
 /// Los tres temporizadores del PIC16F887.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum TimerId {
     T0,
     T1,
@@ -50,7 +50,7 @@ impl TimerId {
 }
 
 /// Fuente de reloj de un temporizador.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TimerSource {
     /// `FOSC/4`: el ciclo de instruccion.
     Internal,
@@ -62,7 +62,7 @@ pub enum TimerSource {
     T1osc,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GateSource {
     /// Pin `T1G` (RB5).
     T1g,
@@ -70,7 +70,7 @@ pub enum GateSource {
     C2out,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
     pub source: GateSource,
     /// `true`: cuenta mientras la compuerta esta en alto (`T1GINV = 1`).
@@ -78,7 +78,7 @@ pub struct Gate {
 }
 
 /// Configuracion completa de `start(...)`, con los valores de los registros ya resueltos y validados.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TimerStart {
     /// Divisor del preescalador (1..=256 en Timer0, 1/2/4/8 en Timer1, 1/4/16 en Timer2).
     pub prescaler: u32,
@@ -111,7 +111,7 @@ impl Default for TimerStart {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TimerOp {
     Start(TimerStart),
     Stop,
@@ -123,7 +123,7 @@ pub enum TimerOp {
     InterruptOff,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TimerCall {
     pub timer: TimerId,
     pub op: TimerOp,

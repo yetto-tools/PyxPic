@@ -87,6 +87,9 @@ fn operands_mut(inst: &mut Inst) -> Vec<&mut Operand> {
         Inst::Eeprom { addr, val, .. } => addr.iter_mut().chain(val.iter_mut()).collect(),
         Inst::Bits { src, .. } => src.iter_mut().collect(),
         Inst::RomGet { index, .. } | Inst::ArrGet { index, .. } => vec![index],
+        Inst::Load { ptr, .. } => vec![ptr],
+        Inst::Store { ptr, value } => vec![ptr, value],
+        Inst::AddrOf { .. } => vec![],
         Inst::ArrSet { index, value, .. } => vec![index, value],
         Inst::PinCfg { .. } | Inst::PortCfg { .. } | Inst::PinToggle { .. } | Inst::PinGet { .. } | Inst::Adc { .. } | Inst::Comp { .. } => {
             vec![]
@@ -104,7 +107,9 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
         | Inst::Cast { dst, .. }
         | Inst::PinGet { dst, .. }
         | Inst::RomGet { dst, .. }
-        | Inst::ArrGet { dst, .. } => vec![dst],
+        | Inst::ArrGet { dst, .. }
+        | Inst::AddrOf { dst, .. }
+        | Inst::Load { dst, .. } => vec![dst],
         Inst::Call { dst, .. }
         | Inst::Timer { dst, .. }
         | Inst::Reg { dst, .. }
@@ -115,7 +120,7 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
         | Inst::I2c { dst, .. }
         | Inst::Spi { dst, .. }
         | Inst::Uart { dst, .. } => dst.iter_mut().collect(),
-        Inst::Line { .. } | Inst::PinCfg { .. } | Inst::PortCfg { .. } | Inst::PinSet { .. } | Inst::PinToggle { .. } | Inst::Delay { .. } | Inst::Pwm { .. } | Inst::ArrSet { .. } => vec![],
+        Inst::Line { .. } | Inst::PinCfg { .. } | Inst::PortCfg { .. } | Inst::PinSet { .. } | Inst::PinToggle { .. } | Inst::Delay { .. } | Inst::Pwm { .. } | Inst::ArrSet { .. } | Inst::Store { .. } => vec![],
     }
 }
 
@@ -135,6 +140,22 @@ pub fn read_places(inst: &Inst) -> Vec<Place> {
     operands_mut(&mut tmp).into_iter().filter_map(|o| if let Operand::Place(p) = o { Some(*p) } else { None }).collect()
 }
 
+/// Cada lugar (operando o destino) que nombra la instruccion, para renumerar variables al enlazar.
+pub fn for_each_place_mut(inst: &mut Inst, mut f: impl FnMut(&mut Place)) {
+    for o in operands_mut(inst) {
+        if let Operand::Place(p) = o {
+            f(p);
+        }
+    }
+    for p in dsts_mut(inst) {
+        f(p);
+    }
+}
+
+pub fn terminator_operands_mut(t: &mut Terminator) -> Vec<&mut Operand> {
+    term_operands_mut(t)
+}
+
 fn term_operands_mut(t: &mut Terminator) -> Vec<&mut Operand> {
     match t {
         Terminator::Branch { cond, .. } => vec![cond],
@@ -143,8 +164,17 @@ fn term_operands_mut(t: &mut Terminator) -> Vec<&mut Operand> {
     }
 }
 
-fn trackable(p: Place) -> bool {
-    matches!(p, Place::Temp(_) | Place::Local(_))
+fn trackable(p: Place, escaped: &HashSet<Place>) -> bool {
+    matches!(p, Place::Temp(_) | Place::Local(_)) && !escaped.contains(&p)
+}
+
+/// Las locales cuya direccion toma la funcion: un puntero puede leerlas y escribirlas sin que la IR lo vea, asi que no se propagan ni se quitan.
+pub fn escaped(f: &Function) -> HashSet<Place> {
+    f.blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| if let Inst::AddrOf { target: crate::ir::AddrTarget::Local(l), .. } = i { Some(Place::Local(*l)) } else { None })
+        .collect()
 }
 
 // ---- propagacion y plegado -------------------------------------------------------------------------------------------------------------
@@ -159,6 +189,7 @@ pub fn propagate(m: &mut Module, st: &mut Stats) {
 }
 
 fn propagate_function(f: &mut Function, gty: &[Type], st: &mut Stats) {
+    let esc = escaped(f);
     let mut blocks = std::mem::take(&mut f.blocks);
     for block in &mut blocks {
         let mut known: HashMap<Place, Operand> = HashMap::new();
@@ -181,9 +212,9 @@ fn propagate_function(f: &mut Function, gty: &[Type], st: &mut Stats) {
             if let Inst::Copy { dst, src } = inst {
                 let src_ok = match src {
                     Operand::Const { .. } => true,
-                    Operand::Place(p) => trackable(*p),
+                    Operand::Place(p) => trackable(*p, &esc),
                 };
-                if trackable(*dst) && src_ok && operand_ty(f, gty, src) == ty_of(f, gty, *dst) && *src != Operand::Place(*dst) {
+                if trackable(*dst, &esc) && src_ok && operand_ty(f, gty, src) == ty_of(f, gty, *dst) && *src != Operand::Place(*dst) {
                     known.insert(*dst, *src);
                 }
             }
@@ -388,6 +419,7 @@ fn remove_unreachable(f: &mut Function, st: &mut Stats) -> bool {
 pub fn eliminate_dead(m: &mut Module, st: &mut Stats) {
     for f in &mut m.functions {
         if f.asm.is_none() {
+            let esc = escaped(f);
             loop {
                 let mut read: HashSet<Place> = HashSet::new();
                 for b in &mut f.blocks {
@@ -407,7 +439,7 @@ pub fn eliminate_dead(m: &mut Module, st: &mut Stats) {
                 let mut removed = 0;
                 for b in &mut f.blocks {
                     let before = b.insts.len();
-                    b.insts.retain(|i| !is_dead(i, &read));
+                    b.insts.retain(|i| !is_dead(i, &read, &esc));
                     removed += before - b.insts.len();
                 }
                 st.insts_removed += removed;
@@ -420,10 +452,10 @@ pub fn eliminate_dead(m: &mut Module, st: &mut Stats) {
 }
 
 /// Una instruccion pura cuyo resultado (temporal o local) nadie lee. Las lecturas de arreglos no se quitan: el interprete anota sus accesos.
-fn is_dead(i: &Inst, read: &HashSet<Place>) -> bool {
+fn is_dead(i: &Inst, read: &HashSet<Place>, esc: &HashSet<Place>) -> bool {
     match i {
         Inst::Copy { dst, .. } | Inst::Unary { dst, .. } | Inst::Binary { dst, .. } | Inst::Compare { dst, .. } | Inst::Cast { dst, .. } | Inst::RomGet { dst, .. } => {
-            trackable(*dst) && !read.contains(dst)
+            trackable(*dst, esc) && !read.contains(dst)
         }
         _ => false,
     }

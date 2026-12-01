@@ -13,6 +13,42 @@ pub enum CType {
     Text {
         signed: bool,
     },
+    /// Un puntero a un entero de la RAM de datos (`uint8_t *`, `int *`, `void *` como bytes): una direccion de 9 bits en 16.
+    Ptr {
+        bits: u8,
+        signed: bool,
+    },
+    /// Un `struct` o `union` (el valor completo; solo vale para declarar, asignar y tomar su direccion). `size` en bytes.
+    Struct {
+        id: u16,
+        size: u16,
+    },
+    /// Un puntero a un `struct` o `union` de la RAM de datos.
+    StructPtr {
+        id: u16,
+        size: u16,
+    },
+}
+
+/// Un miembro de un `struct`/`union`: su tipo (un entero, un puntero, un `struct` anidado), su posicion en bytes y, si es un arreglo, su largo.
+#[derive(Clone, Debug)]
+pub struct Member {
+    pub name: String,
+    pub ty: CType,
+    pub offset: u32,
+    pub len: Option<u32>,
+    /// Campo de bits: (posicion dentro del byte, ancho).
+    pub bits: Option<(u8, u8)>,
+}
+
+/// La definicion de un `struct` o `union` (sin relleno: el PIC alinea a un byte).
+#[derive(Clone, Debug, Default)]
+pub struct StructDef {
+    pub name: Option<String>,
+    pub is_union: bool,
+    pub size: u32,
+    pub members: Vec<Member>,
+    pub complete: bool,
 }
 
 pub const UCHAR: CType = CType::Int { bits: 8, signed: false };
@@ -29,6 +65,20 @@ impl CType {
             CType::Bool => 1,
             CType::Int { bits, .. } => bits,
             CType::Text { .. } => 8,
+            CType::Ptr { .. } | CType::StructPtr { .. } => 16,
+            CType::Struct { .. } => 0,
+        }
+    }
+    /// Un puntero a RAM (a un entero o a un `struct`).
+    pub fn is_ptr(self) -> bool {
+        matches!(self, CType::Ptr { .. } | CType::StructPtr { .. })
+    }
+    /// El tipo al que apunta un puntero a RAM.
+    pub fn pointee(self) -> Option<CType> {
+        match self {
+            CType::Ptr { bits, signed } => Some(CType::Int { bits, signed }),
+            CType::StructPtr { id, size } => Some(CType::Struct { id, size }),
+            _ => None,
         }
     }
     pub fn signed(self) -> bool {
@@ -41,6 +91,8 @@ impl CType {
             CType::Bool => 1,
             CType::Int { bits, .. } => u32::from(bits) / 8,
             CType::Text { .. } => 2,
+            CType::Ptr { .. } | CType::StructPtr { .. } => 2,
+            CType::Struct { size, .. } => u32::from(size),
         }
     }
     /// El valor llevado al rango del tipo (aritmetica modular).
@@ -49,6 +101,8 @@ impl CType {
             CType::Void => v,
             CType::Bool => i128::from(v != 0),
             CType::Text { .. } => v.rem_euclid(256),
+            CType::Ptr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
+            CType::Struct { .. } => v,
             CType::Int { bits, signed } => {
                 let m = 1i128 << bits;
                 let r = v.rem_euclid(m);
@@ -96,6 +150,8 @@ pub enum UnaryKind {
     Neg,
     Invert,
     Not,
+    /// `&x`
+    AddrOf,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +235,10 @@ pub enum StmtKind {
     Break,
     Continue,
     Return(Option<Expr>),
+    Goto(String),
+    Label(String, Box<Stmt>),
+    /// `asm("texto")`: ensamblador PIC-AS en el sitio.
+    Asm(String),
 }
 
 #[derive(Clone, Debug)]
@@ -188,6 +248,7 @@ pub struct FunctionDef {
     pub line: u32,
     pub params: Vec<(String, CType)>,
     pub is_interrupt: bool,
+    pub is_static: bool,
     /// `None` en un prototipo.
     pub body: Option<Vec<Stmt>>,
 }
@@ -201,6 +262,8 @@ pub enum Item {
 #[derive(Clone, Debug, Default)]
 pub struct Unit {
     pub items: Vec<Item>,
+    /// Los `struct` y `union` definidos, por numero.
+    pub structs: Vec<StructDef>,
     /// `enum`: nombre -> valor.
     pub enumerators: Vec<(String, Expr)>,
     /// `#pragma config NOMBRE = VALOR`, con su linea.

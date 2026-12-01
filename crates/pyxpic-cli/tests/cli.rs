@@ -1094,7 +1094,7 @@ fn c_files_are_preprocessed_checked_and_built() {
     // la configuracion como en XC8: lo que no se pide queda en 1
     assert_eq!(image.get(0x2007), Some(0x2FF4));
     // un error de C sale con su linea, en texto y en JSON, y no se escribe nada
-    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    char *p;\n}\n").unwrap();
+    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    float f;\n}\n").unwrap();
     let broken = dir.join("broken.hex");
     let o = pyxpic(&root(), &["build", path, "-o", broken.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
@@ -1195,4 +1195,118 @@ fn build_emit_asm_matches_pic_as_when_xc8_and_dfp_are_configured() {
     assert!(xc8.status.success(), "{}", text(&xc8));
     let read = |p: &Path| Image::from_intel_hex(&std::fs::read_to_string(p).unwrap()).unwrap();
     assert_eq!(read(&hex), read(&official));
+}
+
+/// `--emit elf` escribe un objeto ELF con la imagen y los simbolos, para Python, C y ensamblador; sin `--debug` no deja el `.pyxpicdbg`.
+#[test]
+fn emit_elf_writes_an_object_for_every_language() {
+    let dir = tmp("elf");
+    let check = |hex: &Path, symbol: &str| {
+        let elf = std::fs::read(hex.with_extension("elf")).expect("se escribio el .elf");
+        assert_eq!(&elf[..4], b"\x7fELF");
+        assert!(elf.windows(symbol.len()).any(|w| w == symbol.as_bytes()), "falta el simbolo {symbol}");
+        assert!(!hex.with_extension("pyxpicdbg").exists(), "sin --debug no se deja el .pyxpicdbg");
+    };
+    let hex = dir.join("blink.hex");
+    let o = pyxpic(&root(), &["build", "examples/python/gpio/blink.py", "--emit", "elf", "-o", hex.to_str().unwrap()]);
+    assert!(o.status.success() && text(&o).contains("objeto ELF"), "{}", text(&o));
+    check(&hex, "main");
+    let c = dir.join("led.c");
+    std::fs::write(&c, "// PIC: 16F887\n#include <xc.h>\nuint8_t contador;\nvoid main(void) { TRISD = 0; while (1) { contador++; PORTD = contador; } }\n").unwrap();
+    let hex = dir.join("led.hex");
+    let o = pyxpic(&root(), &["build", c.to_str().unwrap(), "--emit", "elf", "-o", hex.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    check(&hex, "contador");
+    let hex = dir.join("asm.hex");
+    let o = pyxpic(&root(), &["asm", "examples/asm/gpio/blink_rd0.s", "-Wl,-presetVec=0h,-pintentry=4h", "--emit", "elf", "-o", hex.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(&std::fs::read(hex.with_extension("elf")).unwrap()[..4], b"\x7fELF");
+}
+
+const LINK_SHARED: &str = "#ifndef SHARED_H\n#define SHARED_H\n#include <stdint.h>\nextern uint8_t counter;\nextern uint8_t table[8];\nstruct Pt { uint8_t x; uint8_t y; };\nextern struct Pt origin;\nuint8_t add(uint8_t a, uint8_t b);\nvoid bump(struct Pt *p);\n#endif\n";
+const LINK_LIB: &str = "// PIC: 16F887\n#include <xc.h>\n#include \"shared.h\"\nuint8_t counter = 5;\nuint8_t table[8];\nstruct Pt origin = {1, 2};\nstatic uint8_t helper(uint8_t v) { return v + 1; }\nuint8_t add(uint8_t a, uint8_t b) { return helper(a + b) - 1; }\nvoid bump(struct Pt *p) { p->x++; p->y += 2; counter++; }\n";
+const LINK_MAIN: &str = "// PIC: 16F887\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#include <xc.h>\n#include \"shared.h\"\nstatic uint8_t helper(uint8_t v) { return v * 2; }\nvoid main(void) {\n    TRISD = 0;\n    table[3] = add(2, 3);\n    bump(&origin);\n    PORTD = counter + table[3] + origin.x + origin.y + helper(1);\n    for (;;) {}\n}\n";
+
+/// Corre la CLI en `dir` con los Device Packs del repositorio.
+fn linkrun(dir: &Path, args: &[&str]) -> Output {
+    let devices = root().join("devices");
+    let mut all: Vec<&str> = args.to_vec();
+    all.extend(["--devices-dir", devices.to_str().unwrap()]);
+    pyxpic(dir, &all)
+}
+
+fn run_until_idle(hex: &Path) -> u8 {
+    let image = Image::from_intel_hex(&std::fs::read_to_string(hex).unwrap()).unwrap();
+    let mut s = pyxpic_pic14::sim::Sim::new(&image);
+    for _ in 0..20_000 {
+        s.step();
+    }
+    s.read(0x08)
+}
+
+/// `build -c` + `link` (y `build a.c b.c`) dan el mismo programa, y ese programa se comporta como si fuera un solo archivo: una variable, un
+/// arreglo y un struct compartidos con `extern`, una funcion de otro archivo, y dos `static` con el mismo nombre que no chocan.
+#[test]
+fn link_joins_separately_compiled_c_files() {
+    let dir = tmp("link");
+    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+    for (c, o) in [("lib.c", "lib.o"), ("main.c", "main.o")] {
+        let out = linkrun(&dir, &["build", "-c", c, "-o", o]);
+        assert!(out.status.success(), "{}", text(&out));
+    }
+    let linked = at("linked.hex");
+    let out = linkrun(&dir, &["link", "main.o", "lib.o", "-o", &linked]);
+    assert!(out.status.success() && text(&out).contains("Enlace completado"), "{}", text(&out));
+    // counter 6 + table[3] 5 + origin.x 2 + origin.y 4 + helper(1) = 2
+    assert_eq!(run_until_idle(Path::new(&linked)), 19);
+    let direct = at("direct.hex");
+    let out = linkrun(&dir, &["build", "main.c", "lib.c", "-o", &direct]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(std::fs::read_to_string(&linked).unwrap(), std::fs::read_to_string(&direct).unwrap());
+}
+
+#[test]
+fn link_reports_undefined_duplicate_and_mismatched_symbols() {
+    let dir = tmp("link-errors");
+    std::fs::write(dir.join("shared.h"), LINK_SHARED).unwrap();
+    std::fs::write(dir.join("main.c"), LINK_MAIN).unwrap();
+    std::fs::write(dir.join("lib.c"), LINK_LIB).unwrap();
+    std::fs::write(dir.join("dup.c"), "// PIC: 16F887\n#include <xc.h>\nunsigned char counter = 1;\nunsigned char add(unsigned char a, unsigned char b) { return 0; }\n").unwrap();
+    std::fs::write(dir.join("bad.c"), "// PIC: 16F887\n#include <xc.h>\nextern int counter;\nunsigned char add(unsigned char a);\nvoid g(void) { add(1); }\n").unwrap();
+    for c in ["lib.c", "main.c", "dup.c", "bad.c"] {
+        let out = linkrun(&dir, &["build", "-c", c]);
+        assert!(out.status.success(), "{c}: {}", text(&out));
+    }
+    // falta la definicion
+    let out = linkrun(&dir, &["link", "main.o", "-o", "x.hex"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("simbolo sin definir 'add'"), "{}", text(&out));
+    // definido dos veces
+    let out = linkrun(&dir, &["link", "main.o", "lib.o", "dup.o", "-o", "x.hex"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("simbolo duplicado 'counter'"), "{}", text(&out));
+    // tipos distintos entre la declaracion y la definicion
+    let out = linkrun(&dir, &["link", "main.o", "lib.o", "bad.o", "-o", "x.hex"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("otro tipo") || text(&out).contains("otros parametros"), "{}", text(&out));
+}
+
+/// `objdump` muestra los simbolos de un objeto y `--pretty` escribe el mismo objeto con sangria (que se enlaza igual).
+#[test]
+fn objdump_lists_symbols_and_pretty_objects_still_link() {
+    let dir = tmp("objdump");
+    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    assert!(linkrun(&dir, &["build", "-c", "lib.c", "-o", "lib.o", "--pretty"]).status.success());
+    assert!(linkrun(&dir, &["build", "-c", "main.c", "-o", "main.o"]).status.success());
+    assert!(std::fs::read_to_string(dir.join("lib.o")).unwrap().contains("\n  \"format\""));
+    let dump = pyxpic(&dir, &["objdump", "lib.o"]);
+    let out = text(&dump);
+    assert!(dump.status.success() && out.contains("Exporta (5)") && out.contains("function   add") && out.contains("Importa") && out.contains("fn bump"), "{out}");
+    let linked = linkrun(&dir, &["link", "main.o", "lib.o", "-o", "x.hex"]);
+    assert!(linked.status.success(), "{}", text(&linked));
 }

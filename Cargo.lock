@@ -169,12 +169,16 @@ dependencies = [
 [[package]]
 name = "pyxpic-frontend"
 version = "0.0.1"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "pyxpic-ir"
 version = "0.0.1"
 dependencies = [
  "pyxpic-frontend",
+ "serde",
 ]
 
 [[package]]

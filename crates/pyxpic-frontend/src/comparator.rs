@@ -14,7 +14,7 @@
 //!    CM02 (modo comun) de 0 a VDD - 1,5 V.
 
 /// Un comparador: `CMP1` es C1 (`CM1CON0`) y `CMP2` es C2 (`CM2CON0`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CmpId {
     Cmp1,
     Cmp2,
@@ -58,7 +58,7 @@ impl CmpId {
 pub const NEG_INPUTS: [(&str, u8); 4] = [("C12IN0", 0), ("C12IN1", 1), ("C12IN2", 9), ("C12IN3", 10)];
 
 /// La entrada no inversora.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CmpRef {
     /// El pin `CxIN+` (`CxR` = 0).
     Pin,
@@ -102,7 +102,7 @@ pub fn output(on: bool, invert: bool, pos: f64, neg: f64) -> bool {
     (on && pos > neg) ^ invert
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CompOp {
     /// `CMP1.start(negative=C12IN0, positive=REF_PIN, invert=False)`: pines como entradas analogicas, la referencia, `CMxCON0` con `CxON`,
     /// la espera del cambio de modo (CM05) y la bandera `CxIF` en 0.
@@ -113,7 +113,7 @@ pub enum CompOp {
     Out,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CvrefOp {
     /// `CVREF.start(step=8, low_range=False)`: `VRCON` = `VREN` + rango + `VR<3:0>` y la espera de asentamiento (CV04).
     Start { step: u8, low_range: bool },
@@ -123,7 +123,7 @@ pub enum CvrefOp {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CompCall {
     Cmp(CmpId, CompOp),
     Cvref(CvrefOp),

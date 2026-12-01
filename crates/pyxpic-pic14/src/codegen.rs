@@ -1436,6 +1436,9 @@ impl<'a> Gen<'a> {
             I::Spi { call, dst, arg } => self.spi(call, *dst, arg.as_ref()),
             I::Uart { call, dst, arg } => self.uart(call, *dst, arg.as_ref()),
             I::RomGet { dst, rom, index } => self.rom_get(*dst, *rom, index),
+            I::AddrOf { dst, target } => self.addr_of(*dst, *target),
+            I::Load { dst, ptr } => self.load_ptr(*dst, ptr),
+            I::Store { ptr, value } => self.store_ptr(ptr, value),
             I::ArrGet { dst, arr, index } => self.arr_get(*dst, *arr, index),
             I::ArrSet { arr, index, value } => self.arr_set(*arr, index, value),
             I::PinCfg { pin, output } => self.pin_cfg(*pin, *output),
@@ -1655,7 +1658,7 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     let saves_fsr = live
         .iter()
         .filter(|fi| isr_ctx.contains(fi))
-        .any(|&fi| m.functions[fi].blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. }))));
+        .any(|&fi| m.functions[fi].blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. } | pyxpic_ir::ir::Inst::Load { .. } | pyxpic_ir::ir::Inst::Store { .. }))));
     let mut g = Gen {
         m,
         al,
@@ -2210,6 +2213,80 @@ impl<'a> Gen<'a> {
         if high {
             self.asm.i(Bcf(STATUS, BIT_IRP));
         }
+    }
+
+    /// `dst = &objeto`: la direccion (9 bits) como constante de dos bytes.
+    fn addr_of(&mut self, dst: Place, target: pyxpic_ir::ir::AddrTarget) -> Result<(), CodegenError> {
+        use pyxpic_ir::ir::AddrTarget as T;
+        let addr = match target {
+            T::Local(i) => self.place_addr(Place::Local(i)),
+            T::Global(i) => self.place_addr(Place::Global(i)),
+            T::Array(i) => self.al.arrays[i],
+        };
+        let d = self.regs(dst)?;
+        self.ld(B::Imm(addr as u8));
+        self.st(d[0]);
+        self.ld(B::Imm((addr >> 8) as u8));
+        self.st(d[1]);
+        Ok(())
+    }
+
+    /// `FSR` e `IRP` apuntando a `ptr` (u16: el bit 8 es `IRP`). Devuelve si `IRP` pudo quedar en 1 (hay que borrarlo despues).
+    fn point_fsr(&mut self, ptr: &Operand) -> Result<bool, CodegenError> {
+        let b = self.bytes(ptr)?;
+        self.ld(b[0]);
+        self.asm.i(Movwf(FSR));
+        match b[1] {
+            B::Imm(k) => {
+                let high = k & 1 != 0;
+                self.asm.i(if high { Bsf(STATUS, BIT_IRP) } else { Bcf(STATUS, BIT_IRP) });
+                Ok(high)
+            }
+            B::Reg(r) => {
+                // el byte alto pasa por la RAM comun: entre BTFSC y BSF no puede entrar un cambio de banco
+                let s = self.scratch() as u8;
+                self.mem(r, |f| Movf(f, W));
+                self.asm.i(Movwf(s));
+                self.asm.i(Bcf(STATUS, BIT_IRP));
+                self.asm.i(Btfsc(s, 0));
+                self.asm.i(Bsf(STATUS, BIT_IRP));
+                Ok(true)
+            }
+        }
+    }
+
+    /// `dst = *ptr`.
+    fn load_ptr(&mut self, dst: Place, ptr: &Operand) -> Result<(), CodegenError> {
+        let regs = self.regs(dst)?;
+        let high = self.point_fsr(ptr)?;
+        for (k, r) in regs.iter().enumerate() {
+            if k > 0 {
+                self.asm.i(Incf(FSR, F));
+            }
+            self.asm.i(Movf(INDF, W));
+            self.st(*r);
+        }
+        if high {
+            self.asm.i(Bcf(STATUS, BIT_IRP));
+        }
+        Ok(())
+    }
+
+    /// `*ptr = value`.
+    fn store_ptr(&mut self, ptr: &Operand, value: &Operand) -> Result<(), CodegenError> {
+        let v = self.bytes(value)?;
+        let high = self.point_fsr(ptr)?;
+        for (k, b) in v.iter().enumerate() {
+            if k > 0 {
+                self.asm.i(Incf(FSR, F));
+            }
+            self.ld(*b);
+            self.asm.i(Movwf(INDF));
+        }
+        if high {
+            self.asm.i(Bcf(STATUS, BIT_IRP));
+        }
+        Ok(())
     }
 
     /// `dst = ARR[index]`: un indice constante es un acceso directo; uno variable, con `FSR` e `INDF`.

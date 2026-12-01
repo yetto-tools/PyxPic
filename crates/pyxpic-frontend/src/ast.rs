@@ -5,7 +5,7 @@ use crate::diag::Span;
 
 pub type ExprId = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BinOp {
     Add,
     Sub,
@@ -39,7 +39,7 @@ impl BinOp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CmpOp {
     Eq,
     Ne,
@@ -134,7 +134,7 @@ pub enum FPart {
     Field { expr: Box<Expr>, spec: FSpec },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FKind {
     /// `{v}` o `{v:d}`: decimal sin ceros a la izquierda.
     Dec,
@@ -147,7 +147,7 @@ pub enum FKind {
 }
 
 /// El formato de un campo: `[0][ancho][d|X|x|b]`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FSpec {
     pub kind: FKind,
     /// 0 si no se pidio ancho.

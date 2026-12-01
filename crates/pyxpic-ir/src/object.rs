@@ -1,0 +1,291 @@
+//! Objetos relocalizables y enlazador (docs/enlazador.md).
+//!
+//! Un `Object` es lo que produce compilar **un** archivo (`pyxpic build -c x.c`): su IR, los simbolos que define y exporta, los que usa y
+//! define otro archivo (`imports`, cuyas entradas en la IR son marcadores que el enlace reemplaza) y los ajustes de configuracion que pidio.
+//! `link` junta varios objetos en un unico `Module`: renumera funciones, variables, arreglos y tablas, resuelve cada simbolo importado con el
+//! exportado del mismo nombre (comprobando que los tipos coinciden) y deja la IR lista para el backend, que reparte la RAM de todo el programa
+//! a la vez (el reparto de RAM por grafo de llamadas, #26, necesita ver todo el programa).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::ir::{AddrTarget, Function, Inst, Module, Operand, Place};
+use crate::opt;
+
+pub const FORMAT: &str = "pyxpic-object";
+pub const VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SymKind {
+    Function,
+    /// Una variable escalar de la IR (`Module::globals`).
+    Global,
+    /// Un arreglo de bytes (`Module::arrays`): arreglos y structs.
+    Array,
+}
+
+/// Un simbolo: su nombre en C, que es y su posicion en la tabla correspondiente del modulo del objeto.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: SymKind,
+    pub index: usize,
+}
+
+/// Lo que el frontend sabe de los simbolos de un archivo al terminar de bajarlo.
+#[derive(Clone, Debug, Default)]
+pub struct Info {
+    pub exports: Vec<Symbol>,
+    pub imports: Vec<Symbol>,
+    pub texts: Option<usize>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Object {
+    pub format: String,
+    pub version: u32,
+    /// El archivo fuente (para los mensajes).
+    pub name: String,
+    pub device: Option<String>,
+    /// `#pragma config NOMBRE = VALOR`.
+    pub config: Vec<(String, String)>,
+    pub module: Module,
+    pub exports: Vec<Symbol>,
+    /// Marcadores: su `index` es una entrada de `module` que solo existe para que el codigo pueda referirse al simbolo.
+    pub imports: Vec<Symbol>,
+    /// La tabla `Rom` de textos (`const char *`), si el objeto la usa: valores de punteros que dependen de su posicion.
+    pub texts: Option<usize>,
+}
+
+impl Object {
+    pub fn check(&self) -> Result<(), String> {
+        if self.format != FORMAT {
+            return Err(format!("'{}' no es un objeto de PyxPic", self.name));
+        }
+        if self.version != VERSION {
+            return Err(format!("'{}' es de la version {} del formato de objetos (esta es la {VERSION}): vuelve a compilarlo", self.name, self.version));
+        }
+        Ok(())
+    }
+}
+
+/// Los indices nuevos de lo que aporta un objeto (`None`: un marcador de importacion, que no se copia).
+struct Maps {
+    funcs: Vec<Option<usize>>,
+    globals: Vec<Option<usize>>,
+    arrays: Vec<Option<usize>>,
+    roms: Vec<usize>,
+    file_base: u16,
+}
+
+fn is_import(o: &Object, kind: SymKind, index: usize) -> bool {
+    o.imports.iter().any(|s| s.kind == kind && s.index == index)
+}
+
+fn remap(inst: &mut Inst, m: &Maps) {
+    opt::for_each_place_mut(inst, |p| {
+        if let Place::Global(g) = p {
+            *g = m.globals[*g as usize].expect("referencia a un marcador sin resolver") as u32;
+        }
+    });
+    match inst {
+        Inst::Call { func, .. } => *func = m.funcs[*func].expect("llamada a un marcador sin resolver"),
+        Inst::ArrGet { arr, .. } | Inst::ArrSet { arr, .. } => *arr = m.arrays[*arr].expect("arreglo sin resolver"),
+        Inst::AddrOf { target, .. } => match target {
+            AddrTarget::Global(g) => *g = m.globals[*g as usize].expect("variable sin resolver") as u32,
+            AddrTarget::Array(a) => *a = m.arrays[*a].expect("arreglo sin resolver"),
+            AddrTarget::Local(_) => {}
+        },
+        Inst::RomGet { rom, .. } => *rom = m.roms[*rom],
+        Inst::Line { file, .. } => *file += m.file_base,
+        _ => {}
+    }
+}
+
+/// Une los objetos en un modulo. Los errores se devuelven todos juntos.
+pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
+    let mut errors = Vec::new();
+    for o in objects {
+        if let Err(e) = o.check() {
+            errors.push(e);
+        }
+        if !o.module.pins.is_empty() {
+            errors.push(format!("{}: los pines de la API de Python no se pueden enlazar en C", o.name));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    // el mismo PIC en todos
+    let device = objects.iter().find_map(|o| o.device.clone());
+    for o in objects {
+        if o.device.is_some() && o.device != device {
+            errors.push(format!("{} es para {} y los demas para {}", o.name, o.device.as_deref().unwrap_or("?"), device.as_deref().unwrap_or("?")));
+        }
+    }
+    if objects.iter().filter(|o| o.texts.is_some()).count() > 1 {
+        let who: Vec<&str> = objects.iter().filter(|o| o.texts.is_some()).map(|o| o.name.as_str()).collect();
+        errors.push(format!("varios archivos usan cadenas o tablas por puntero ({}): de momento solo uno puede, porque esos punteros son posiciones en una unica tabla de textos", who.join(", ")));
+    }
+
+    // fase A: los indices nuevos
+    let mut maps: Vec<Maps> = Vec::new();
+    let (mut nf, mut ng, mut na, mut nr, mut nfile) = (0, 0, 0, 0, 0u16);
+    for o in objects {
+        let m = &o.module;
+        let next = |count: usize, kind: SymKind, n: &mut usize| -> Vec<Option<usize>> {
+            (0..count)
+                .map(|i| {
+                    if is_import(o, kind, i) {
+                        None
+                    } else {
+                        *n += 1;
+                        Some(*n - 1)
+                    }
+                })
+                .collect()
+        };
+        let funcs = next(m.functions.len(), SymKind::Function, &mut nf);
+        let globals = next(m.globals.len(), SymKind::Global, &mut ng);
+        let arrays = next(m.arrays.len(), SymKind::Array, &mut na);
+        let roms = (0..m.roms.len()).map(|_| { nr += 1; nr - 1 }).collect();
+        maps.push(Maps { funcs, globals, arrays, roms, file_base: nfile });
+        nfile += m.files.len() as u16;
+    }
+
+    // los simbolos exportados, por nombre: (indice nuevo, objeto, indice original)
+    let mut table: HashMap<String, (SymKind, usize, usize, usize)> = HashMap::new();
+    for (k, o) in objects.iter().enumerate() {
+        for s in &o.exports {
+            let new = match s.kind {
+                SymKind::Function => maps[k].funcs.get(s.index).copied().flatten(),
+                SymKind::Global => maps[k].globals.get(s.index).copied().flatten(),
+                SymKind::Array => maps[k].arrays.get(s.index).copied().flatten(),
+            };
+            let Some(new) = new else {
+                errors.push(format!("{}: el simbolo exportado '{}' no existe", o.name, s.name));
+                continue;
+            };
+            if let Some((_, _, other, _)) = table.insert(s.name.clone(), (s.kind, new, k, s.index)) {
+                errors.push(format!("simbolo duplicado '{}': esta definido en {} y en {}", s.name, objects[other].name, o.name));
+            }
+        }
+    }
+
+    // fase B: cada importacion con su definicion
+    for (k, o) in objects.iter().enumerate() {
+        for s in &o.imports {
+            let Some(&(kind, new, def_obj, def_index)) = table.get(&s.name) else {
+                errors.push(format!("{}: simbolo sin definir '{}'", o.name, s.name));
+                continue;
+            };
+            if kind != s.kind {
+                errors.push(format!("{}: '{}' se usa como {:?} y {} lo define como {:?}", o.name, s.name, s.kind, objects[def_obj].name, kind));
+                continue;
+            }
+            match kind {
+                SymKind::Function => {
+                    let (want, have): (&Function, &Function) = (&o.module.functions[s.index], &objects[def_obj].module.functions[def_index]);
+                    let sig = |f: &Function| (f.num_params, f.ret, f.locals.iter().take(f.num_params).map(|l| l.ty).collect::<Vec<_>>());
+                    if sig(want) != sig(have) {
+                        errors.push(format!("{}: '{}' se declara con otros parametros o tipo de retorno que en {}", o.name, s.name, objects[def_obj].name));
+                        continue;
+                    }
+                    maps[k].funcs[s.index] = Some(new);
+                }
+                SymKind::Global => {
+                    if o.module.globals[s.index].ty != objects[def_obj].module.globals[def_index].ty {
+                        errors.push(format!("{}: '{}' se declara con otro tipo que en {}", o.name, s.name, objects[def_obj].name));
+                        continue;
+                    }
+                    maps[k].globals[s.index] = Some(new);
+                }
+                SymKind::Array => {
+                    let (want, have) = (o.module.arrays[s.index].1, objects[def_obj].module.arrays[def_index].1);
+                    if want > have && want != 255 {
+                        errors.push(format!("{}: '{}' se declara de {want} bytes y en {} tiene {have}", o.name, s.name, objects[def_obj].name));
+                        continue;
+                    }
+                    maps[k].arrays[s.index] = Some(new);
+                }
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    // fase C: el modulo unido
+    let mut out = Module::default();
+    let mut names: HashSet<String> = HashSet::new();
+    let mut config: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for (k, o) in objects.iter().enumerate() {
+        let (m, map) = (&o.module, &maps[k]);
+        for (i, f) in m.functions.iter().enumerate() {
+            if map.funcs[i].is_none() || is_import(o, SymKind::Function, i) {
+                continue;
+            }
+            let mut f = f.clone();
+            if !names.insert(f.name.clone()) {
+                f.name = format!("{}@{}", f.name, k);
+                names.insert(f.name.clone());
+            }
+            for b in &mut f.blocks {
+                for inst in &mut b.insts {
+                    remap(inst, map);
+                }
+                for op in opt::terminator_operands_mut(&mut b.term) {
+                    if let Operand::Place(Place::Global(g)) = op {
+                        *g = map.globals[*g as usize].expect("variable sin resolver") as u32;
+                    }
+                }
+            }
+            out.functions.push(f);
+        }
+        for (i, g) in m.globals.iter().enumerate() {
+            if !is_import(o, SymKind::Global, i) {
+                out.globals.push(g.clone());
+            }
+        }
+        for (i, a) in m.arrays.iter().enumerate() {
+            if !is_import(o, SymKind::Array, i) {
+                out.arrays.push(a.clone());
+                out.array_inits.push(m.array_inits.get(i).cloned().unwrap_or_default());
+            }
+        }
+        out.roms.extend(m.roms.iter().cloned());
+        out.files.extend(m.files.iter().cloned());
+        for (name, value) in &o.config {
+            match config.get(name) {
+                Some((old, from)) if old != value => errors.push(format!("#pragma config {name} se da con dos valores: {old} ({from}) y {value} ({})", o.name)),
+                Some(_) => {}
+                None => {
+                    config.insert(name.clone(), (value.clone(), o.name.clone()));
+                }
+            }
+        }
+    }
+    out.device = device;
+    out.adc_acq_ns = objects.first().map_or(11_500, |o| o.module.adc_acq_ns);
+    match objects.iter().find(|o| !o.module.clock_defaulted && o.module.clock_hz.is_some()) {
+        Some(o) => {
+            out.clock_hz = o.module.clock_hz;
+            out.clock_defaulted = false;
+        }
+        None => {
+            out.clock_hz = objects.first().and_then(|o| o.module.clock_hz);
+            out.clock_defaulted = true;
+        }
+    }
+    out.clock_source = objects.iter().find_map(|o| o.module.clock_source.clone());
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Los ajustes `#pragma config` de todos los objetos, sin repetir.
+pub fn merged_config(objects: &[Object]) -> Vec<(String, String)> {
+    let mut seen = HashSet::new();
+    objects.iter().flat_map(|o| o.config.iter()).filter(|(n, _)| seen.insert(n.clone())).cloned().collect()
+}

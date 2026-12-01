@@ -10,7 +10,7 @@
 use std::fmt;
 
 /// La magnitud fisica de un literal. Dos valores solo se suman o comparan si tienen la misma.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Dim {
     Frequency,
     Time,
@@ -166,7 +166,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Dim)> {
 }
 
 /// Un literal numerico sin signo: mantisa entera y potencia de diez (`11.0592` = 110592 * 10^-4).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Decimal {
     pub mantissa: i128,
     pub exp10: i32,
@@ -238,7 +238,7 @@ impl Decimal {
 }
 
 /// Por que un literal con unidad no se pudo convertir.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnitError {
     /// El valor no es un numero entero de unidades base (`0.5Hz`, `1.5pF`...).
     NotExact(&'static str),
@@ -271,7 +271,7 @@ fn convert(v: &Decimal, unit: &Unit) -> Result<i128, UnitError> {
 }
 
 /// Resultado de leer un literal con unidad.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Scan {
     Value(i128, Dim),
     NotExact(&'static str),

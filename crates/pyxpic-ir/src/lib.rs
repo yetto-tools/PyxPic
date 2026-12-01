@@ -6,6 +6,7 @@ pub mod eval;
 pub mod interp;
 pub mod ir;
 pub mod lower;
+pub mod object;
 pub mod opt;
 pub mod print;
 pub mod verify;

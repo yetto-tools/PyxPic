@@ -6,4 +6,5 @@ license.workspace = true
 description = "PyxPic typed, target-independent IR and lowering from the checked frontend program"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 pyxpic-frontend = { path = "../pyxpic-frontend" }

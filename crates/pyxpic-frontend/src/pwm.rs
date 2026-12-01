@@ -11,7 +11,7 @@
 //! Los dos modulos comparten Timer2, asi que el programa tiene **una sola** frecuencia.
 
 /// Un modulo PWM: `PWM1` es CCP1 (pin P1A/CCP1 = RC2) y `PWM2` es CCP2 (pin CCP2 = RC1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PwmId {
     Pwm1,
     Pwm2,
@@ -67,7 +67,7 @@ impl PwmId {
 }
 
 /// Temporizacion de Timer2 para el PWM: prescaler (1, 4 o 16) y `PR2`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PwmTiming {
     pub prescaler: u8,
     pub pr2: u8,
@@ -153,7 +153,7 @@ pub fn resolve_frequency(fosc_hz: u32, clocks_per_cycle: u32, freq_hz: u32) -> R
     ))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PwmOp {
     /// `PWM1.start(...)`: sigue el orden de 11.5.7. La temporizacion es `None` hasta resolver `frequency=` (necesita el reloj);
     /// el segundo campo es el ciclo de trabajo inicial (`duty=`, 0 por defecto).
@@ -164,7 +164,7 @@ pub enum PwmOp {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PwmCall {
     pub pwm: PwmId,
     pub op: PwmOp,

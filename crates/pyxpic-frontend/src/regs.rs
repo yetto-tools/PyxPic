@@ -4,7 +4,7 @@
 //! traduce a las instrucciones del ensamblador (`MOVF`, `MOVWF`, `BSF`, `BCF`, `XORWF`) con el banco que
 //! pida la direccion del registro.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RegOp {
     /// `REG.read()`: el byte entero (u8).
     Read,
@@ -20,7 +20,7 @@ pub enum RegOp {
     Value,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RegCall {
     pub reg: String,
     /// Direccion de 9 bits (banco incluido) de la primera aparicion del registro.

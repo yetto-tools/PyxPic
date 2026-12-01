@@ -12,27 +12,35 @@ pub use pyxpic_frontend::{
 
 pub type BlockId = usize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnaryOp {
     Neg,
     Invert,
     Not,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Place {
     Temp(u32),
     Local(u32),
     Global(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Operand {
     Const { value: i128, ty: Type },
     Place(Place),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Lo que apunta un `AddrOf`: una variable de RAM o un arreglo (su primer byte).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AddrTarget {
+    Local(u32),
+    Global(u32),
+    Array(usize),
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Inst {
     /// Marca de depuracion (solo al compilar con informacion de depuracion): lo que sigue sale de esta linea del fuente `Module::files[file]`.
     /// No lee ni escribe nada y no genera codigo.
@@ -131,6 +139,23 @@ pub enum Inst {
         rom: usize,
         index: Operand,
     },
+    /// `dst = &objeto`: la direccion de datos (9 bits, en un u16) de una variable o arreglo. Una local cuya direccion se toma no comparte RAM
+    /// con otras (el reparto la trata como siempre viva) y el optimizador no la sigue.
+    AddrOf {
+        dst: Place,
+        target: AddrTarget,
+    },
+    /// `dst = *ptr`: lee `size(dst)` bytes (bajo primero) desde la direccion `ptr` (u16) de la RAM de datos. Sin comprobacion de rango:
+    /// como en C, un puntero malo lee lo que haya.
+    Load {
+        dst: Place,
+        ptr: Operand,
+    },
+    /// `*ptr = value`: escribe `size(value)` bytes (bajo primero) en la direccion `ptr` (u16).
+    Store {
+        ptr: Operand,
+        value: Operand,
+    },
     /// `dst = ARREGLO[index]`: un indice mayor que la capacidad se satura a la ultima posicion (comportamiento definido).
     ArrGet {
         dst: Place,
@@ -191,7 +216,7 @@ pub enum Inst {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Terminator {
     Jump(BlockId),
     Branch {
@@ -204,13 +229,13 @@ pub enum Terminator {
     Unreachable,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub insts: Vec<Inst>,
     pub term: Terminator,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Local {
     pub name: String,
     pub ty: Type,
@@ -218,14 +243,14 @@ pub struct Local {
 }
 
 /// Cuerpo de una funcion `@asm_function`: texto ensamblador que el backend ensambla en su sitio.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AsmBlock {
     pub text: String,
     /// Linea del fuente donde empieza `text`, para ubicar los errores del ensamblador.
     pub first_line: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Function {
     pub name: String,
     pub is_interrupt: bool,
@@ -242,7 +267,7 @@ pub struct Function {
     pub asm: Option<AsmBlock>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Global {
     pub name: String,
     pub ty: Type,
@@ -251,7 +276,7 @@ pub struct Global {
 }
 
 /// Pin de E/S usado por el programa (importado de `pyxpic.periph.gpio`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pin {
     pub name: String,
     pub port: char,
@@ -260,7 +285,7 @@ pub struct Pin {
     pub analog: Option<u8>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     /// Los archivos fuente a los que se refieren las marcas `Inst::Line`.
     pub files: Vec<String>,
