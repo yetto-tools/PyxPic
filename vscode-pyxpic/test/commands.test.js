@@ -210,3 +210,24 @@ test("PyxPic BASIC (.bas): lenguaje, gramatica, ayuda, completado y dispositivo 
   const d = language.diagnostics("t.bas:3:6: error[PYB0040]: 300 no cabe en un BYTE (0 a 255)\n", "t.bas");
   assert.deepEqual(d, [{ line: 2, column: 5, severity: "error", code: "PYB0040", message: "300 no cabe en un BYTE (0 a 255)" }]);
 });
+
+test("la pantalla de arranque tiene una barra de carga con sus pasos y se actualiza por mensajes", () => {
+  const Module = require("node:module");
+  const original = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "vscode") return { Uri: { joinPath: (_base, ...parts) => ({ toString: () => parts.join("/") }) } };
+    return original.call(this, request, ...rest);
+  };
+  try {
+    const welcome = require("../welcome");
+    const webview = { cspSource: "csp", asWebviewUri: (u) => u.toString() };
+    const html = welcome.loadingHtml(webview, {});
+    assert.match(html, /role="progressbar"/);
+    assert.match(html, /aria-valuenow="0"/);
+    assert.equal((html.match(/<li data-step=/g) || []).length, welcome.STEPS.length);
+    assert.match(html, /addEventListener\('message'/);
+    assert.match(html, /Content-Security-Policy/);
+  } finally {
+    Module._load = original;
+  }
+});

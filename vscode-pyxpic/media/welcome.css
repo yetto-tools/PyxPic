@@ -69,3 +69,14 @@ button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-off
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color 120ms ease-out; } }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 
+
+/* pantalla de arranque con barra de carga */
+.splash { min-height: 70vh; align-content: center; justify-items: center; text-align: center; gap: var(--space-4); }
+.progress { width: min(420px, 80vw); height: 8px; border-radius: 999px; background: var(--surface-elevated); border: 1px solid var(--border-default); overflow: hidden; }
+.progress-fill { height: 100%; width: 0; background: var(--accent-primary); transition: width 180ms ease; }
+.progress-label { color: var(--text-secondary); min-height: 1.5em; }
+.progress-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); color: var(--text-secondary); font-size: 13px; text-align: left; }
+.progress-steps li::before { content: "CB  "; }
+.progress-steps li.done { color: var(--text-primary); }
+.progress-steps li.done::before { content: "¹3  "; color: var(--status-success); }
+@media (prefers-reduced-motion: reduce) { .progress-fill { transition: none; } }

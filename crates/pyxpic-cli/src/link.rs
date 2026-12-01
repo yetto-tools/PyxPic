@@ -144,6 +144,7 @@ pub fn emit(objects: &[Object], pack: DevicePack, args: LinkArgs) -> ExitCode {
         eprintln!("link: error[PYC2025]: {e}");
         return ExitCode::from(1);
     }
+    pyxpic_ir::duplicate::duplicate_shared(&mut module);
     if let Err(d) = pyxpic_c::check_linked(&module) {
         eprintln!("link: error[{}]: {}", d.code, d.message);
         return ExitCode::from(1);

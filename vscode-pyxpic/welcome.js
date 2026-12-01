@@ -22,4 +22,21 @@ function html(webview, extensionUri, data) {
 </main><script nonce="${nonce}">const vscode=acquireVsCodeApi();requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'instant'})));document.addEventListener('click',(event)=>{const control=event.target.closest('[data-command]');if(control)vscode.postMessage({command:control.dataset.command});});</script></body></html>`;
 }
 
-module.exports = { html };
+/** Los pasos de la comprobacion del entorno que muestra la barra de carga, en el orden en que se hacen. */
+const STEPS = ["Buscando el compilador de PyxPic", "Leyendo los Device Packs", "Buscando XC8 y PIC-AS (opcional)", "Comprobando el espacio de trabajo"];
+
+/** La pantalla de arranque con una barra de carga; `progress` (0 a 100) y `label` llegan por `postMessage({ progress, label })`. */
+function loadingHtml(webview, extensionUri, steps = STEPS) {
+  const css = webview.asWebviewUri(require("vscode").Uri.joinPath(extensionUri, "media", "welcome.css"));
+  const nonce = `${Date.now()}${Math.random()}`;
+  return `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic IDE</title></head>
+<body><main class="splash">
+  <p class="brand">PyxPic IDE</p><h1>Preparando el entorno</h1>
+  <div class="progress" role="progressbar" aria-label="Carga del entorno" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="fill"></div></div>
+  <p class="progress-label" id="label" aria-live="polite">${escapeHtml(steps[0] || "")}</p>
+  <ol class="progress-steps" id="steps">${steps.map((step, i) => `<li data-step="${i}">${escapeHtml(step)}</li>`).join("")}</ol>
+</main><script nonce="${nonce}">const fill=document.getElementById('fill'),label=document.getElementById('label'),bar=document.querySelector('.progress'),items=[...document.querySelectorAll('#steps li')];window.addEventListener('message',(event)=>{const m=event.data||{};if(typeof m.progress==='number'){const p=Math.max(0,Math.min(100,m.progress));fill.style.width=p+'%';bar.setAttribute('aria-valuenow',String(Math.round(p)));items.forEach((li,i)=>li.classList.toggle('done',(i+1)/items.length*100<=p));}if(m.label)label.textContent=m.label;});</script></body></html>`;
+}
+
+module.exports = { html, loadingHtml, STEPS };

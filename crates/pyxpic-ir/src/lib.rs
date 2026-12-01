@@ -2,6 +2,7 @@
 //!
 //! Frontend (`Program` tipado) -> `lower` -> `Module` -> `verify` -> backends.
 
+pub mod duplicate;
 pub mod eval;
 pub mod indirect;
 pub mod interp;

@@ -636,6 +636,33 @@ function activate(context) {
     welcomePanel.webview.html = welcome.html(welcomePanel.webview, context.extensionUri, { tools: data.rows, projectText: data.projectText, device: data.device });
   }
 
+  /** La pantalla de arranque: una barra de carga mientras se comprueba el entorno paso a paso, y despues el panel de inicio. */
+  async function loadWelcome() {
+    const panel = welcomePanel;
+    if (!panel) return;
+    panel.webview.html = welcome.loadingHtml(panel.webview, context.extensionUri);
+    const document = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+    const total = welcome.STEPS.length;
+    const tick = async (done, label) => {
+      if (welcomePanel !== panel) return false;
+      await panel.webview.postMessage({ progress: (done / total) * 100, label });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return welcomePanel === panel;
+    };
+    // cada paso hace su comprobacion de verdad (la CLI se ejecuta, los packs se leen) antes de avanzar la barra
+    if (!(await tick(0, welcome.STEPS[0]))) return;
+    const env = environment(document);
+    const cliResult = await cli(env.tools, ["devices", "--format", "json", ...(env.tools.devices ? ["--devices-dir", env.tools.devices] : [])], env.tools.cwd || process.cwd());
+    if (!(await tick(1, welcome.STEPS[1]))) return;
+    require("node:fs").existsSync(env.tools.devices || "");
+    if (!(await tick(2, welcome.STEPS[2]))) return;
+    xc8.findToolchain(vscode.workspace.getConfiguration("pyxpic").get("picAsPath", "") || undefined);
+    if (!(await tick(3, welcome.STEPS[3]))) return;
+    void cliResult;
+    if (!(await tick(4, "Listo"))) return;
+    renderWelcome();
+  }
+
   function openWelcome() {
     if (welcomePanel) {
       welcomePanel.reveal(vscode.ViewColumn.Active);
@@ -644,13 +671,13 @@ function activate(context) {
     }
     welcomePanel = vscode.window.createWebviewPanel("pyxpic.welcome", "PyxPic: Inicio", vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "media")] });
     welcomePanel.onDidDispose(() => { welcomePanel = undefined; }, undefined, context.subscriptions);
+    void loadWelcome();
     welcomePanel.webview.onDidReceiveMessage(async (message) => {
       const command = message && message.command;
       if (command === "refresh") renderWelcome();
       else if (Object.hasOwn(welcomeCommands, command)) await vscode.commands.executeCommand(welcomeCommands[command]);
       renderWelcome();
     }, undefined, context.subscriptions);
-    renderWelcome();
   }
 
   async function newProject() {

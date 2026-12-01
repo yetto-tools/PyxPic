@@ -19,7 +19,7 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | `__at(dir)` y `@ dir` en variables propias (variables absolutas) | **Falta** |
 | `__eeprom`, `__EEPROM_DATA(...)` (datos iniciales de la EEPROM) | **Falta** |
 | `__IDLOC(...)`, `__CONFIG(...)` (forma antigua de configuración) | **Falta** (`#pragma config` sí) |
-| Duplicación de funciones llamadas desde `main` y desde la interrupción | **Falta**: PyxPic da un error (PYC2020); XC8 duplica la función |
+| Duplicación de funciones llamadas desde `main` y desde la interrupción | Sí (`pyxpic_ir::duplicate`): la interrupción usa su copia, como XC8 |
 | Funciones con `...` (`<stdarg.h>`) | **Falta** (`printf`/`sprintf` sí, expandidos al compilar) |
 | `#pragma` de XC8 (`intrinsic`, `warning`, `inline`, `switch`, `psect`, `printf_check`...) | Los desconocidos pasan sin efecto; falta revisarlos uno a uno |
 | Macros predefinidas | Las habituales; falta compararlas con la lista de §5.14.2 |

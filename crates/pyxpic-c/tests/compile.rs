@@ -542,7 +542,6 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         ("void main(void) { break; }", "PYC2017"),
         ("void f(void) {}", "PYC2018"),
         ("void f(uint8_t n) { if (n) f(n - 1); } void main(void) { f(3); }", "PYC2019"),
-        ("void f(void) {} void __interrupt() isr(void) { f(); } void main(void) { f(); }", "PYC2020"),
         ("void a(void){} void b(void){a();} void c(void){b();} void d(void){c();} void e(void){d();} void f(void){e();} void g(void){f();} void h(void){g();} void main(void){h();}", "PYC2021"),
         ("#pragma config NOEXISTE = ON\nvoid main(void) {}", ""),
         ("void main(void) { int x = ; }", "PYC2001"),
@@ -612,4 +611,46 @@ void main(void) {
     }
     // la segunda pasada ve lo que dejo la primera: kept = 1 y table[1] = 2; las demas, a cero otra vez
     assert_eq!(out, [1, 2, 0, 0]);
+}
+
+/// Una funcion que llaman `main` y la interrupcion (directa e indirectamente) se duplica, como en XC8, en vez de rechazarse.
+#[test]
+fn functions_shared_by_main_and_the_interrupt_are_duplicated() {
+    let source = source_of(
+        r#"
+volatile uint8_t ticks;
+volatile uint16_t total;
+uint16_t add(uint16_t a, uint8_t b) { uint16_t t = a; t += b; return t; }
+void bump(void) { total = add(total, 2); }
+void __interrupt() isr(void) {
+    if (PIR1bits.TMR2IF) { PIR1bits.TMR2IF = 0; ticks++; bump(); }
+}
+void main(void) {
+    INIT();
+    bump();
+    while (ticks < 3) {}
+    OUT((uint8_t)total);
+    FIN();
+}
+"#,
+    );
+    let image = ours("duplicada", &source);
+    let mut s = Sim::new(&image);
+    let (mut raised, mut out) = (0, Vec::new());
+    for step in 0..400_000 {
+        s.step();
+        if step % 700 == 699 && raised < 3 && s.read(0x87) == 0 {
+            s.write(0x0C, 0x02);
+            s.write(0x0B, 0x80);
+            s.interrupt();
+            raised += 1;
+        }
+        if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+            out = vec![s.read(0x08)];
+            break;
+        }
+    }
+    assert_eq!(raised, 3);
+    // 2 de la llamada de main y 3 x 2 de las interrupciones, cada una con su copia de `add`
+    assert_eq!(out, [8], "el programa no termino o sumo mal");
 }

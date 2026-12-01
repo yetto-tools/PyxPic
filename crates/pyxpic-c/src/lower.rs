@@ -291,6 +291,7 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         if let Err(message) = pyxpic_ir::indirect::resolve(&mut l.module) {
             return l.error("PYC2025", message);
         }
+        pyxpic_ir::duplicate::duplicate_shared(&mut l.module);
         l.check_program()?;
     }
     // los simbolos que otro archivo puede usar: todo lo que no es `static`
