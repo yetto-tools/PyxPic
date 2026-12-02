@@ -528,14 +528,15 @@ function activate(context) {
     output.appendLine(`${viaXc8 ? "XC8" : "PyxPic"} build: ${file} (PIC${device})`);
     output.show(true);
     let result;
+    let nativeEnv;
     if (viaXc8) {
       result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
       diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
     } else {
       // El compilador propio de PyxPic: sin XC8, PIC-AS ni MPLAB X.
-      const env = environment(document);
-      const devicesArgs = env.tools.devices ? ["--devices-dir", env.tools.devices] : [];
-      result = await native.build({ file, text: document.getText(), device, extra: [...devicesArgs, ...(config.get("nativeOptions", []) || [])] }, (args, cwd) => cli(env.tools, args, cwd));
+      nativeEnv = environment(document);
+      const devicesArgs = nativeEnv.tools.devices ? ["--devices-dir", nativeEnv.tools.devices] : [];
+      result = await native.build({ file, text: document.getText(), device, extra: [...devicesArgs, ...(config.get("nativeOptions", []) || [])] }, (args, cwd) => cli(nativeEnv.tools, args, cwd));
       result.warnings = [];
       // un proyecto de varios .c da errores en cada archivo: cada uno en su propio documento
       for (const uri of nativeDiagnosed) diagnostics.delete(uri);
@@ -546,6 +547,11 @@ function activate(context) {
         diagnostics.set(uri, items.map(toDiagnostic));
         nativeDiagnosed.add(uri);
       }
+    }
+    if (!viaXc8 && result.ok && nativeEnv) {
+      const generated = await asmfile.write(result.hex, asmfile.builtDevice(result.output) || device, (args, cwd) => cli(nativeEnv.tools, args, cwd), nativeEnv.tools.devices);
+      if (generated.file) result.asm = generated.file;
+      else if (generated.reason) result.warnings.push(generated.reason);
     }
     output.append(result.output);
     if (!result.ok) {
