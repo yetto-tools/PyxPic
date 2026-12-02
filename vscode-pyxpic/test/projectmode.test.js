@@ -274,6 +274,20 @@ test("Crear proyecto crea un proyecto de verdad con pyxpic.toml", async () => {
   assert.match(check, /perfil pic16f887: ok/);
 });
 
+test("Crear proyecto ofrece C XC8 y ASM PIC-AS", async () => {
+  for (const [language, file] of [["c", "main.c"], ["asm", "main.s"]]) {
+    const parent = temp(`crear-${language}`);
+    const h = harness(path.join(parent, "x.py"));
+    h.inputs.push(`proyecto-${language}`);
+    h.openQueue.push([{ fsPath: parent }]);
+    h.pickQueue.push((item) => item.value === language, (item) => item.label === "PIC16F887", (item) => item.value === "Internal 4MHz");
+    await h.commands.get("pyxpic.newProject")();
+    const created = path.join(parent, `proyecto-${language}`);
+    assert.ok(fs.existsSync(path.join(created, file)), `${language}: se creó ${file}`);
+    assert.match(fs.readFileSync(path.join(created, "pyxpic.toml"), "utf8"), new RegExp(`main = \\"${file}\\"`));
+  }
+});
+
 test("Crear proyecto para el PIC16F628A: el asistente ofrece sus relojes y el proyecto compila", async () => {
   const parent = temp("crear628");
   const h = harness(path.join(parent, "x.py"));

@@ -689,7 +689,7 @@ function activate(context) {
     // un proyecto de verdad: `pyxpic init` escribe pyxpic.toml (dispositivo, reloj y salida) y un main.py de partida valido
     const init = async (dir, name, device, clock, lang) => {
       // sin --language para Python: sirve también una CLI anterior
-      const result = await cli(tools, ["init", dir, "--name", name, "--device", device, "--clock", clock, ...(lang === "basic" ? ["--language", "basic"] : []), ...(tools.devices ? ["--devices-dir", tools.devices] : [])], dir);
+      const result = await cli(tools, ["init", dir, "--name", name, "--device", device, "--clock", clock, ...(lang !== "python" ? ["--language", lang] : []), ...(tools.devices ? ["--devices-dir", tools.devices] : [])], dir);
       output.clear();
       output.append(`${result.stdout}${result.stderr}`);
       if (result.error) {
