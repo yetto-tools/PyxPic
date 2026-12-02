@@ -326,6 +326,12 @@ pub struct Module {
     /// Variables y arreglos `__persistent`: el arranque no los pone a cero ni les da su valor inicial (conservan lo que tengan tras un reinicio).
     #[serde(default)]
     pub persistent: Vec<AddrTarget>,
+    /// Variables y arreglos en una direccion de datos fija (`__at(0x30)`, `@ 0x30`).
+    #[serde(default)]
+    pub absolute: Vec<(AddrTarget, u16)>,
+    /// Datos iniciales de la EEPROM (`__eeprom`, `__EEPROM_DATA`): (direccion en la EEPROM, bytes). Van al `.hex`, no al arranque.
+    #[serde(default)]
+    pub eeprom: Vec<(u16, Vec<u8>)>,
     pub functions: Vec<Function>,
     pub pins: Vec<Pin>,
     /// Dispositivo declarado en el programa (`from pyxpic.device import PIC16F887`).

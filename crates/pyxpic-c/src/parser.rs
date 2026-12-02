@@ -27,6 +27,7 @@ struct Specifiers {
     is_typedef: bool,
     is_interrupt: bool,
     is_persistent: bool,
+    is_eeprom: bool,
 }
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -81,6 +82,7 @@ const KEYWORDS: &[&str] = &[
     "__ram",
     "__rom",
     "__eeprom",
+    "__EEPROM_DATA",
     "__reentrant",
     "__nonreentrant",
     "__pack",
@@ -257,7 +259,7 @@ impl Parser<'_> {
                     named = Some(self.struct_specifier()?);
                     continue;
                 }
-                "__eeprom" => return self.unsupported("__eeprom"),
+                "__eeprom" => s.is_eeprom = true,
                 "enum" => {
                     named = Some(self.enum_specifier()?);
                     continue;
@@ -628,6 +630,21 @@ impl Parser<'_> {
         if self.eat(";") {
             return Ok(());
         }
+        if self.text() == "__EEPROM_DATA" && self.at(1) == "(" {
+            let line = self.line();
+            self.i += 2;
+            let mut values = Vec::new();
+            while !self.eat(")") {
+                values.push(self.assignment()?);
+                if !self.eat(",") {
+                    self.expect(")")?;
+                    break;
+                }
+            }
+            self.unit.eeprom_data.push((line, values));
+            self.eat(";");
+            return Ok(());
+        }
         if matches!(self.text(), "asm" | "__asm") && self.at(1) == "(" {
             // el encabezado del dispositivo declara `asm("PORTA equ 05h");` para el ensamblador
             self.i += 1;
@@ -720,9 +737,18 @@ impl Parser<'_> {
                 return self.unsupported("arreglos de mas de una dimension");
             }
         }
-        if self.text() == "__at" {
-            return self.unsupported("__at() en variables propias");
-        }
+        // direccion fija: `x __at(0x30)` o `x @ 0x30`
+        let at = if self.text() == "__at" && self.at(1) == "(" {
+            self.i += 2;
+            let e = self.conditional()?;
+            self.expect(")")?;
+            Some(e)
+        } else if self.text() == "@" {
+            self.i += 1;
+            Some(self.conditional()?)
+        } else {
+            None
+        };
         let init = if self.eat("=") {
             if self.eat("{") {
                 let mut list = Vec::new();
@@ -734,7 +760,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, is_persistent: s.is_persistent, array, init })
+        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, is_persistent: s.is_persistent, is_eeprom: s.is_eeprom, at, array, init })
     }
 
     /// Los valores de una lista `{...}` ya abierta, hasta su `}`; las listas anidadas se aplanan (C permite omitir esas llaves).

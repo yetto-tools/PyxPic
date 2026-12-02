@@ -427,16 +427,38 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     };
     // el ensamblador en linea usa los nombres como direcciones sin cambiar de banco: lo que nombra se queda en el banco 0
     let asm_texts: Vec<&str> = live.iter().filter_map(|&fi| m.functions[fi].asm.as_ref().map(|a| a.text.as_str())).collect();
+    // las que tienen direccion fija no se reparten: se reservan donde piden
+    let fixed_of = |t: pyxpic_ir::ir::AddrTarget| m.absolute.iter().find(|(x, _)| *x == t).map(|(_, a)| *a);
+    let mut fixed_blocks: Vec<(usize, u16, usize)> = Vec::new();
     let mut globals = Vec::new();
-    for g in &m.globals {
+    for (gi, g) in m.globals.iter().enumerate() {
         if g.is_const {
             globals.push(None); // las constantes se sustituyen por su valor al compilar: no ocupan RAM
             continue;
         }
         let n = size(g.ty)?;
-        globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name)))));
+        match fixed_of(pyxpic_ir::ir::AddrTarget::Global(gi as u32)) {
+            Some(a) => {
+                let b = take(0, false);
+                fixed_blocks.push((b, a, n));
+                globals.push(Some(b));
+            }
+            None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name))))),
+        }
     }
-    let arrays: Vec<usize> = m.arrays.iter().map(|(_, n)| take(*n, false)).collect();
+    let arrays: Vec<usize> = m
+        .arrays
+        .iter()
+        .enumerate()
+        .map(|(ai, (_, n))| match fixed_of(pyxpic_ir::ir::AddrTarget::Array(ai)) {
+            Some(a) => {
+                let b = take(0, false);
+                fixed_blocks.push((b, a, *n));
+                b
+            }
+            None => take(*n, false),
+        })
+        .collect();
     // los locales de una funcion en ensamblador (y todos sin `overlay`) tienen byte fijo; el resto se reparte despues segun cuando estan vivos
     let mut locals: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
     let mut temps: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
@@ -483,8 +505,27 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     let returns32 = |isr: bool| live.iter().filter(|fi| isr_ctx.contains(fi) == isr).any(|&fi| m.functions[fi].ret.bits() == 32);
     let ret_hi = [returns32(false), returns32(true)].map(|r| r.then(|| take(2, true)));
 
-    let addr = place_blocks(&blocks, &opts.ram)?;
+    // la RAM que dejan libre las variables de direccion fija
+    let reserved: BTreeSet<u16> = fixed_blocks.iter().flat_map(|&(_, a, n)| (0..n as u16).map(move |k| a + k)).collect();
+    let mut free_ram: Vec<(u16, u16)> = Vec::new();
+    for &(lo, hi) in &opts.ram {
+        let mut start = lo;
+        for &r in reserved.range(lo..=hi) {
+            if r > start {
+                free_ram.push((start, r - 1));
+            }
+            start = r + 1;
+        }
+        if start <= hi && start >= lo {
+            free_ram.push((start, hi));
+        }
+    }
+    let mut addr = place_blocks(&blocks, &free_ram)?;
+    for &(b, a, _) in &fixed_blocks {
+        addr[b] = a;
+    }
     let mut used: BTreeSet<u16> = blocks.iter().zip(&addr).flat_map(|(b, &a)| (0..b.len as u16).map(move |k| a + k)).collect();
+    used.extend(&reserved);
     let at = |i: Option<usize>| i.map_or(0, |i| addr[i]);
     let all = |v: Vec<usize>| v.into_iter().map(|i| addr[i]).collect::<Vec<u16>>();
     let mut locals: HashMap<usize, Vec<u16>> = locals.into_iter().map(|(f, v)| (f, v.into_iter().map(at).collect())).collect();
@@ -1994,6 +2035,16 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     }
     for (addr, word) in &opts.config {
         image.set(*addr, *word).expect("config");
+    }
+    // datos iniciales de la EEPROM: como XC8, un byte por palabra (byte alto 0) desde la palabra 0x2100
+    for (offset, bytes) in &m.eeprom {
+        for (k, &b) in bytes.iter().enumerate() {
+            let at = *offset as usize + k;
+            if at >= 256 {
+                return unsupported(format!("la EEPROM tiene 256 bytes y los datos llegan a la posicion {at}"));
+            }
+            image.set(0x2100 + at as u32, u16::from(b)).map_err(|_| CodegenError::Unsupported(format!("la posicion {at} de la EEPROM se define dos veces")))?;
+        }
     }
 
     // ---- listado ----

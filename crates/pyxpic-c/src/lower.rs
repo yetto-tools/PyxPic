@@ -92,6 +92,12 @@ enum Symbol {
         id: u16,
         count: Option<usize>,
     },
+    /// Una variable `__eeprom` (o un arreglo de ellas): su posicion en la EEPROM.
+    Eeprom {
+        base: u16,
+        elem: CType,
+        len: Option<usize>,
+    },
     /// Tabla `const` en la memoria de programa.
     Rom {
         index: usize,
@@ -108,6 +114,8 @@ enum LValue {
     Element { array: usize, index: Operand, elem: CType },
     /// `*p`, `p[i]`: la direccion ya calculada (u16) y el tipo del dato.
     Deref { ptr: Operand, elem: CType },
+    /// Una variable `__eeprom`: la direccion en la EEPROM (u8) y el tipo.
+    Eeprom { addr: Operand, ty: CType },
     /// Un miembro de un `struct` (de un entero o puntero), en un arreglo de bytes o detras de un puntero.
     Mem { loc: Loc, ty: CType },
     /// Un campo de bits de un `struct`.
@@ -124,7 +132,7 @@ enum Loc {
 impl LValue {
     fn ty(&self) -> CType {
         match self {
-            LValue::Var(_, t) | LValue::Register { ty: t, .. } | LValue::Element { elem: t, .. } | LValue::Deref { elem: t, .. } | LValue::Mem { ty: t, .. } => *t,
+            LValue::Var(_, t) | LValue::Register { ty: t, .. } | LValue::Element { elem: t, .. } | LValue::Deref { elem: t, .. } | LValue::Mem { ty: t, .. } | LValue::Eeprom { ty: t, .. } => *t,
             LValue::MemBits { .. } => UCHAR,
             // un campo de bits se lee como `unsigned char`
             LValue::Field { .. } => UCHAR,
@@ -167,6 +175,11 @@ struct Lower<'a> {
     intrinsics: BTreeMap<&'static str, usize>,
     pending_intrinsics: Vec<Function>,
     asm_counter: usize,
+    /// Siguiente posicion libre de la EEPROM.
+    eeprom_next: u16,
+    /// Variables `__eeprom` declaradas a nivel de archivo, sin direccion todavia: XC8 las ordena por tamano al enlazar (`finalize_eeprom`).
+    eeprom_pending: Vec<Vec<u8>>,
+    eeprom_final: bool,
     structs: Vec<StructDef>,
     /// Las firmas de los punteros a funcion (las del fuente y las de las funciones usadas como valor) y la de cada funcion por nombre.
     sigs: Vec<FnSig>,
@@ -214,6 +227,9 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         intrinsics: BTreeMap::new(),
         pending_intrinsics: Vec::new(),
         asm_counter: 0,
+        eeprom_next: 0,
+        eeprom_pending: Vec::new(),
+        eeprom_final: false,
         structs: unit.structs.clone(),
         sigs: unit.fn_sigs.clone(),
         fn_sig_of: BTreeMap::new(),
@@ -274,11 +290,21 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
             s.index = k;
         }
     }
+    let mut eeprom_data = unit.eeprom_data.iter().peekable();
     for item in &unit.items {
         if let Item::Var(v) = item {
+            while let Some((line, values)) = eeprom_data.next_if(|(line, _)| *line <= v.line) {
+                l.line = *line;
+                l.eeprom_data(values)?;
+            }
             l.global(v)?;
         }
     }
+    for (line, values) in eeprom_data {
+        l.line = *line;
+        l.eeprom_data(values)?;
+    }
+    l.finalize_eeprom()?;
     let mut built = Vec::new();
     for f in &order {
         built.push(l.function(f)?);
@@ -488,6 +514,7 @@ impl Lower<'_> {
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => t.size(),
                 Some(Symbol::Array { elem, len, .. }) | Some(Symbol::Rom { elem, len, .. }) => elem.size() * *len as u32,
+                Some(Symbol::Eeprom { elem, len, .. }) => elem.size() * len.unwrap_or(1) as u32,
                 Some(Symbol::Struct { .. }) => 0,
                 None => match self.symbols.registers.get(name) {
                     Some(r) => u32::from(r.size),
@@ -605,6 +632,9 @@ impl Lower<'_> {
 
     /// Una variable global (o `static` local, con `name` calificado).
     fn static_symbol(&mut self, v: &VarDecl, name: String) -> Result<Symbol> {
+        if v.is_eeprom {
+            return self.eeprom_var(v);
+        }
         if matches!(v.ty, CType::Struct { .. }) {
             return self.struct_var(v, name, false);
         }
@@ -739,6 +769,7 @@ impl Lower<'_> {
         }
         let symbol = self.static_symbol(v, v.name.clone())?;
         self.mark_persistent(v, &symbol);
+        self.apply_absolute(v, &symbol)?;
         self.extern_decl.remove(&v.name);
         if v.is_static {
             self.static_names.insert(v.name.clone());
@@ -976,6 +1007,155 @@ impl Lower<'_> {
             Some(p) => Value::Op(Operand::Place(p), ret),
             None => Value::Void,
         })
+    }
+
+    /// `__at(dir)` / `@ dir`: la variable queda en esa direccion de datos.
+    fn apply_absolute(&mut self, v: &VarDecl, symbol: &Symbol) -> Result<()> {
+        let Some(e) = &v.at else { return Ok(()) };
+        let addr = self.constant_int(e, "la direccion de una variable absoluta")?;
+        if !(0..=0x1FF).contains(&addr) {
+            return self.error("PYC2007", format!("la direccion {addr:#X} de '{}' esta fuera de la RAM de datos (0 a 0x1FF)", v.name));
+        }
+        let target = match symbol {
+            Symbol::Var(Place::Global(i), _) => AddrTarget::Global(*i),
+            Symbol::Array { index, .. } => AddrTarget::Array(*index),
+            Symbol::Struct { array, .. } => AddrTarget::Array(*array),
+            _ => return self.unsupported("__at() en una constante, una tabla const o una variable __eeprom"),
+        };
+        self.module.absolute.push((target, addr as u16));
+        Ok(())
+    }
+
+    /// `__EEPROM_DATA(a, ..., h)`: ocho (o los que haya) bytes iniciales de la EEPROM, a continuacion de lo ya reservado.
+    fn eeprom_data(&mut self, values: &[Expr]) -> Result<()> {
+        let mut bytes = Vec::new();
+        for e in values {
+            bytes.push(self.constant_int(e, "un valor de __EEPROM_DATA")? as u8);
+        }
+        self.eeprom_reserve(bytes).map(|_| ())
+    }
+
+    fn eeprom_reserve(&mut self, bytes: Vec<u8>) -> Result<u16> {
+        let base = self.eeprom_next;
+        if usize::from(base) + bytes.len() > 256 {
+            return self.error("PYC2008", format!("la EEPROM tiene 256 bytes y los datos llegan a {}", usize::from(base) + bytes.len()));
+        }
+        self.eeprom_next += bytes.len() as u16;
+        self.module.eeprom.push((base, bytes));
+        Ok(base)
+    }
+
+    /// Una variable `__eeprom`: reserva su sitio en la EEPROM y guarda su valor inicial (los ceros, si no lo tiene) para el `.hex`.
+    fn eeprom_var(&mut self, v: &VarDecl) -> Result<Symbol> {
+        if v.is_const || !matches!(v.ty, CType::Int { .. } | CType::Bool | CType::Float) {
+            return self.unsupported("__eeprom con ese tipo (solo enteros, _Bool y float, solos o en arreglos)");
+        }
+        let size = self.type_size(v.ty) as usize;
+        let mut values: Vec<i128> = Vec::new();
+        match &v.init {
+            None => {}
+            Some(Initializer::List(l)) => {
+                for e in l {
+                    let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("los valores de '{}' tienen que ser constantes", v.name), warning: false })?;
+                    values.push(self.constant_as(x, v.ty));
+                }
+            }
+            Some(Initializer::Expr(Expr { kind: ExprKind::Str(s), .. })) => {
+                values.extend(s.iter().map(|&b| i128::from(b)));
+                values.push(0);
+            }
+            Some(Initializer::Expr(e)) => {
+                let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("el valor inicial de '{}' tiene que ser constante", v.name), warning: false })?;
+                values.push(self.constant_as(x, v.ty));
+            }
+        }
+        let len = match &v.array {
+            None => None,
+            Some(Some(e)) => Some(self.constant_int(e, "el tamaño de un arreglo")? as usize),
+            Some(None) => Some(values.len()),
+        };
+        let count = len.unwrap_or(1);
+        if values.len() > count || count == 0 {
+            return self.error("PYC2008", format!("'{}' tiene mas valores que elementos", v.name));
+        }
+        let mut bytes = vec![0u8; count * size];
+        for (k, value) in values.iter().enumerate() {
+            for b in 0..size {
+                bytes[k * size + b] = (value >> (8 * b)) as u8;
+            }
+        }
+        if self.eeprom_final {
+            let base = self.eeprom_reserve(bytes)?;
+            return Ok(Symbol::Eeprom { base, elem: v.ty, len });
+        }
+        // la direccion se da al final, con todas las variables a la vista: `base` es por ahora su numero de orden
+        self.eeprom_pending.push(bytes);
+        Ok(Symbol::Eeprom { base: (self.eeprom_pending.len() - 1) as u16, elem: v.ty, len })
+    }
+
+    /// Reparte la EEPROM como lo hace el enlazador de XC8: primero los bloques `__EEPROM_DATA` (ya puestos, en orden de fuente), despues las
+    /// variables `__eeprom` de mayor a menor tamano total y, a igual tamano, la declarada despues primero. Comprobado contra XC8 4.00.
+    fn finalize_eeprom(&mut self) -> Result<()> {
+        let mut order: Vec<usize> = (0..self.eeprom_pending.len()).collect();
+        order.sort_by_key(|&i| (std::cmp::Reverse(self.eeprom_pending[i].len()), std::cmp::Reverse(i)));
+        let mut base_of = vec![0u16; order.len()];
+        let pending = std::mem::take(&mut self.eeprom_pending);
+        for i in order {
+            base_of[i] = self.eeprom_reserve(pending[i].clone())?;
+        }
+        for symbol in self.globals.values_mut() {
+            if let Symbol::Eeprom { base, .. } = symbol {
+                *base = base_of[*base as usize];
+            }
+        }
+        self.eeprom_final = true;
+        Ok(())
+    }
+
+    /// Lee un dato de la EEPROM (varios bytes: el bajo primero).
+    fn eeprom_load(&mut self, addr: Operand, ty: CType) -> Result<Value> {
+        let n = self.type_size(ty).max(1);
+        let ut = self.uint_of(n)?;
+        let mut acc: Option<Operand> = None;
+        for k in 0..n {
+            let at = if k == 0 { addr } else { self.loc_offset_u8(addr, k) };
+            let b = self.temp(UCHAR);
+            self.emit(Inst::Eeprom { call: pyxpic_frontend::EepromCall { op: pyxpic_frontend::EepromOp::Read }, dst: Some(b), addr: Some(at), val: None });
+            let piece = self.operand(Value::Op(Operand::Place(b), UCHAR), ut)?;
+            let piece = if k == 0 { piece } else { self.binary_into(BinOp::Shl, piece, Operand::Const { value: i128::from(8 * k), ty: ir_type(UCHAR) }, ut) };
+            acc = Some(match acc {
+                None => piece,
+                Some(a) => self.binary_into(BinOp::BitOr, a, piece, ut),
+            });
+        }
+        let acc = acc.expect("al menos un byte");
+        if ty == CType::Float {
+            return Ok(Value::Op(acc, CType::Float));
+        }
+        self.convert(Value::Op(acc, ut), ty)
+    }
+
+    /// Escribe un dato en la EEPROM (cada escritura espera a que termine).
+    fn eeprom_store(&mut self, addr: Operand, ty: CType, v: Value) -> Result<Value> {
+        let o = self.operand(v, ty)?;
+        let n = self.type_size(ty).max(1);
+        let ut = self.uint_of(n)?;
+        let wide = if ty == CType::Float { o } else { self.operand(Self::val(o, ty), ut)? };
+        for k in 0..n {
+            let part = if k == 0 { wide } else { self.binary_into(BinOp::Shr, wide, Operand::Const { value: i128::from(8 * k), ty: ir_type(UCHAR) }, ut) };
+            let byte = self.operand(Self::val(part, ut), UCHAR)?;
+            let at = if k == 0 { addr } else { self.loc_offset_u8(addr, k) };
+            self.emit(Inst::Eeprom { call: pyxpic_frontend::EepromCall { op: pyxpic_frontend::EepromOp::Write }, dst: None, addr: Some(at), val: Some(byte) });
+        }
+        Ok(Self::val(o, ty))
+    }
+
+    /// `addr + k` como direccion de EEPROM (u8).
+    fn loc_offset_u8(&mut self, addr: Operand, k: u32) -> Operand {
+        match addr {
+            Operand::Const { value, ty } => Operand::Const { value: value + i128::from(k), ty },
+            o => self.binary_into(BinOp::Add, o, Operand::Const { value: i128::from(k), ty: ir_type(UCHAR) }, UCHAR),
+        }
     }
 
     /// `__persistent` sin valor inicial: el arranque no la toca.
@@ -1225,6 +1405,8 @@ impl Lower<'_> {
                 Some(Symbol::Const(..)) => self.error("PYC2011", format!("'{name}' es constante: no se puede cambiar")),
                 Some(Symbol::Array { .. }) | Some(Symbol::Rom { .. }) => self.unsupported("usar un arreglo sin indice (es un puntero)"),
                 Some(Symbol::Struct { .. }) => self.error("PYC2011", format!("'{name}' es un struct: usa sus campos, & o la asignacion de otro struct")),
+                Some(Symbol::Eeprom { base, elem, len: None }) => Ok(LValue::Eeprom { addr: Operand::Const { value: i128::from(base), ty: ir_type(UCHAR) }, ty: elem }),
+                Some(Symbol::Eeprom { .. }) => self.error("PYC2011", format!("'{name}' es un arreglo en la EEPROM: usa un indice")),
                 None => {
                     if let Some(r) = self.symbols.registers.get(name) {
                         let ty = if r.size == 2 { UINT } else { UCHAR };
@@ -1290,6 +1472,18 @@ impl Lower<'_> {
                             return Ok(LValue::Element { array, index, elem });
                         }
                         Some(Symbol::Rom { .. }) => return self.error("PYC2011", format!("'{name}' es const: esta en la memoria de programa")),
+                        Some(Symbol::Eeprom { base, elem, len: Some(n) }) => {
+                            if let Some(Value::Const(k, _)) = self.evaluate(index)? {
+                                if k < 0 || k >= n as i128 {
+                                    return self.error("PYC2012", format!("el indice {k} esta fuera del arreglo (0..{})", n - 1));
+                                }
+                            }
+                            let i = self.expression(index)?;
+                            self.type_of_value(i)?;
+                            let zero = Loc::Arr { array: 0, index: Operand::Const { value: i128::from(base), ty: ir_type(UCHAR) } };
+                            let Loc::Arr { index: addr, .. } = self.loc_scaled(zero, i, self.type_size(elem))? else { unreachable!() };
+                            return Ok(LValue::Eeprom { addr, ty: elem });
+                        }
                         None => return self.error("PYC2006", format!("'{name}' no esta declarado")),
                         Some(_) => {}
                     }
@@ -1353,6 +1547,7 @@ impl Lower<'_> {
                 self.loc_address(loc, pt)
             }
             LValue::MemBits { .. } => self.error("PYC2011", "no se puede tomar la direccion de un campo de bits"),
+            LValue::Eeprom { .. } => self.error("PYC2011", "no se puede tomar la direccion de una variable __eeprom (esta en la EEPROM, no en la RAM de datos)"),
             LValue::Var(place, t) => {
                 let Some(pt) = to_ptr(t) else { return self.unsupported("la direccion de una variable que no es un entero (&puntero, &bool)") };
                 let target = match place {
@@ -1819,6 +2014,7 @@ impl Lower<'_> {
                 self.emit(Inst::Load { dst, ptr: *ptr });
                 Value::Op(Operand::Place(dst), *elem)
             }
+            LValue::Eeprom { addr, ty } => self.eeprom_load(*addr, *ty)?,
             LValue::Mem { loc, ty } => self.loc_load(*loc, *ty)?,
             LValue::MemBits { loc, bit, width } => self.bits_load(*loc, *bit, *width)?,
             LValue::Element { array, index, elem } => {
@@ -1911,6 +2107,7 @@ impl Lower<'_> {
                     o => Value::Op(o, UCHAR),
                 }
             }
+            LValue::Eeprom { addr, ty } => self.eeprom_store(*addr, *ty, v)?,
             LValue::Mem { loc, ty } => self.loc_store(*loc, *ty, v)?,
             LValue::MemBits { loc, bit, width } => self.bits_store(*loc, *bit, *width, v)?,
             LValue::Deref { ptr, elem } => {
@@ -2263,6 +2460,7 @@ impl Lower<'_> {
             ExprKind::Cast(t, _) => *t,
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => *t,
+                Some(Symbol::Eeprom { elem, len: None, .. }) => *elem,
                 Some(Symbol::Array { elem, .. }) => CType::Ptr { bits: elem.bits(), signed: elem.signed() },
                 _ => match self.symbols.registers.get(name) {
                     Some(r) if r.size == 2 => UINT,
@@ -2271,8 +2469,8 @@ impl Lower<'_> {
                 },
             },
             ExprKind::Index(base, _) => match &base.kind {
-                ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. } | Symbol::Rom { .. })) => match self.lookup(name) {
-                    Some(Symbol::Array { elem, .. }) | Some(Symbol::Rom { elem, .. }) => *elem,
+                ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. } | Symbol::Rom { .. } | Symbol::Eeprom { .. })) => match self.lookup(name) {
+                    Some(Symbol::Array { elem, .. }) | Some(Symbol::Rom { elem, .. }) | Some(Symbol::Eeprom { elem, .. }) => *elem,
                     _ => INT,
                 },
                 _ => match self.static_type(base) {
@@ -2730,6 +2928,7 @@ impl Lower<'_> {
                 let name = format!("{}.{}", self.body.name, v.name);
                 let symbol = self.static_symbol(v, name)?;
                 self.mark_persistent(v, &symbol);
+                self.apply_absolute(v, &symbol)?;
                 symbol
             } else {
                 return self.local_variable(v);

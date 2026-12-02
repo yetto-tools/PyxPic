@@ -231,6 +231,10 @@ pub struct VarDecl {
     pub is_extern: bool,
     /// `__persistent`: el arranque no la borra (si tiene valor inicial, XC8 ignora el calificador).
     pub is_persistent: bool,
+    /// `__eeprom`: la variable vive en la EEPROM de datos.
+    pub is_eeprom: bool,
+    /// `__at(dir)` o `@ dir`: direccion fija.
+    pub at: Option<Expr>,
     /// `Some(None)` es `x[]`: el tamaño sale del inicializador.
     pub array: Option<Option<Box<Expr>>>,
     pub init: Option<Initializer>,
@@ -289,6 +293,8 @@ pub struct Unit {
     pub structs: Vec<StructDef>,
     /// Las firmas de los punteros a funcion, por numero.
     pub fn_sigs: Vec<FnSig>,
+    /// `__EEPROM_DATA(a, b, ...)` a nivel de archivo: (linea, valores), en el orden del fuente.
+    pub eeprom_data: Vec<(u32, Vec<Expr>)>,
     /// `enum`: nombre -> valor.
     pub enumerators: Vec<(String, Expr)>,
     /// `#pragma config NOMBRE = VALOR`, con su linea.

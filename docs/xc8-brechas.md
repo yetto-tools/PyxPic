@@ -16,8 +16,8 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | `float`/`double` de 32 bits | Sí (software, igual que XC8 con `-mdouble=32`); sin `long double` aparte |
 | `__persistent` | Sí (el arranque no lo borra) |
 | `__near`, `__far`, `__bank(n)`, `__section("x")`, `__attribute__((...))`, `__ram`, `__rom`, `__reentrant` | Aceptados **sin efecto** (como XC8 con `-maddrqual=ignore`, su valor por omisión) |
-| `__at(dir)` y `@ dir` en variables propias (variables absolutas) | **Falta** |
-| `__eeprom`, `__EEPROM_DATA(...)` (datos iniciales de la EEPROM) | **Falta** |
+| `__at(dir)` y `@ dir` en variables propias (variables absolutas) | Sí (escalares, arreglos y structs; comprobado contra XC8) |
+| `__eeprom` (escalares y arreglos) y `__EEPROM_DATA(...)` | Sí: el `.hex` sale **igual que el de XC8** (palabras desde 0x2100; las variables ordenadas por tamaño total descendente y, a igual tamaño, la declarada después primero; los bloques `__EEPROM_DATA` van antes) |
 | `__IDLOC(...)`, `__CONFIG(...)` (forma antigua de configuración) | **Falta** (`#pragma config` sí) |
 | Duplicación de funciones llamadas desde `main` y desde la interrupción | Sí (`pyxpic_ir::duplicate`): la interrupción usa su copia, como XC8 |
 | Funciones con `...` (`<stdarg.h>`) | **Falta** (`printf`/`sprintf` sí, expandidos al compilar) |

@@ -1419,3 +1419,21 @@ void main(void) {
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(run_putch(&dir.join("x.hex"), 4), "3.50");
 }
+
+/// Los datos iniciales de la EEPROM (`__EEPROM_DATA` y `__eeprom`) salen en el `.hex` igual que en XC8: palabras desde 0x2100, con las
+/// variables ordenadas por tamano (long, arreglo de 3, int), que es el orden que da XC8 4.00 (comprobado compilando lo mismo con `xc8-cc`).
+#[test]
+fn eeprom_data_lands_in_the_hex_like_xc8() {
+    let dir = tmp("eeprom-hex");
+    std::fs::write(
+        dir.join("e.c"),
+        "// PIC: 16F887\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#include <xc.h>\n__EEPROM_DATA(1,2,3,4,5,6,7,8);\n__eeprom unsigned char a[3] = {0xA1,0xA2,0xA3};\n__eeprom unsigned int b = 0x1234;\n__eeprom long c = 0x01020304L;\nvoid main(void) { PORTD = 1; }\n",
+    )
+    .unwrap();
+    let out = linkrun(&dir, &["build", "e.c", "-o", "e.hex"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let hex = std::fs::read_to_string(dir.join("e.hex")).unwrap();
+    let image = Image::from_intel_hex(&hex).unwrap();
+    let bytes: Vec<u16> = (0..17).map(|i| image.get(0x2100 + i).unwrap()).collect();
+    assert_eq!(bytes, [1, 2, 3, 4, 5, 6, 7, 8, 4, 3, 2, 1, 0xA1, 0xA2, 0xA3, 0x34, 0x12]);
+}

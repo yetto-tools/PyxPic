@@ -34,6 +34,39 @@ const PRELUDE: &str = r#"
 /// (nombre, programa, bytes esperados)
 const PROGRAMS: &[(&str, &str, &[u8])] = &[
     (
+        "variables absolutas y __eeprom",
+        r#"
+__EEPROM_DATA(0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80);
+__eeprom unsigned char tag[3] = { 0xA1, 0xA2, 0xA3 };
+__eeprom unsigned int counter = 0x1234;
+__eeprom long big = 0x01020304L;
+uint8_t ab __at(0x30);
+uint16_t wide __at(0x34);
+uint8_t arr[4] __at(0x40);
+void absolutas(void) {
+    ab = 5; wide = 0x0A0B; arr[2] = 9;
+    OUT(*(volatile uint8_t *)0x30); OUT(*(volatile uint8_t *)0x34); OUT(*(volatile uint8_t *)0x35); OUT(*(volatile uint8_t *)0x42);  // 5 B A 9
+}
+void leer(void) {
+    OUT(eeprom_read(0)); OUT(eeprom_read(7));                                  // 10 80
+    OUT(tag[0]); OUT(tag[2]); OUT(counter); OUT(counter >> 8);                 // A1 A3 34 12
+    OUT(big); OUT(big >> 24);                                                  // 4 1
+}
+void escribir(void) {
+    counter += 1; tag[1] = 0x55; big = 0x0A0B0C0DL;
+}
+void releer(void) {
+    OUT(counter); OUT(tag[1]); OUT(tag[0]); OUT(eeprom_read(13)); OUT(eeprom_read(16)); OUT(big >> 16); // 35 55 A1 y lo que XC8 deja en 13 y 16 (big, tag, counter por tamano): 55 12; 0B
+}
+void main(void) {
+    INIT();
+    absolutas(); leer(); escribir(); releer();
+    FIN();
+}
+"#,
+        &[5, 0x0B, 0x0A, 9, 0x10, 0x80, 0xA1, 0xA3, 0x34, 0x12, 4, 1, 0x35, 0x55, 0xA1, 0x55, 0x12, 0x0B],
+    ),
+    (
         "punteros a funcion",
         r#"
 typedef uint8_t (*op_t)(uint8_t);

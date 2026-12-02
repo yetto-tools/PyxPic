@@ -132,6 +132,17 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(img: &Image) -> Sim {
+        let mut s = Self::build(img);
+        // los datos iniciales de la EEPROM van en el .hex: un byte por palabra desde la palabra 0x2100
+        for (a, w) in img.iter() {
+            if (0x2100..0x2200).contains(&a) {
+                s.eeprom[(a - 0x2100) as usize] = w as u8;
+            }
+        }
+        s
+    }
+
+    fn build(img: &Image) -> Sim {
         let mut flash = vec![0x3FFF; 8192];
         for (a, w) in img.iter() {
             if (a as usize) < flash.len() {
