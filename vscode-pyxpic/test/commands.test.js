@@ -253,7 +253,7 @@ test("la pantalla de bienvenida permite accionar todos sus botones con un nonce 
         { name: "Device Packs", value: "devices", detail: "Listo", state: "Listo", kind: "ready", action: "Elegir carpeta", command: "selectDevices" },
       ],
     });
-    for (const command of ["newProject", "openProject", "openFile", "openExample", "check", "refresh", "selectCompiler", "selectDevices"]) {
+    for (const command of ["newProject", "openProject", "openFile", "openExample", "check", "build", "refresh", "selectCompiler", "selectDevices"]) {
       assert.match(output, new RegExp(`data-command="${command}"`), command);
     }
     const nonce = /script-src 'nonce-([^']+)'/.exec(output)[1];

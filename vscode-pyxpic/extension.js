@@ -29,6 +29,7 @@ const welcomeCommands = Object.freeze({
   openProject: "pyxpic.openProject",
   openExample: "pyxpic.examples",
   check: "pyxpic.check",
+  build: "pyxpic.build",
   selectCompiler: "pyxpic.selectCompiler",
   selectDevices: "pyxpic.selectDevices",
   selectPicAs: "pyxpic.selectPicAs",
