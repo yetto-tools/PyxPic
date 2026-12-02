@@ -30,7 +30,7 @@ pyxpic asm blink_rd0.s -Wl,-presetVec=0h,-pintentry=4h -o blink_rd0.hex [--listi
 |---|---|
 | `-mcpu=16F887` o `--device PIC16F887` | Dispositivo. Si falta se toma de la directiva `PROCESSOR`. Es necesario para `#include <xc.inc>` y `CONFIG` |
 | `-Wl,-pNOMBRE=dir[,sig...]` | Opción del enlazador: coloca el psect `NOMBRE` en `dir` (los `sig` van a continuación). Se admiten varias, separadas por comas |
-| `-Wl,--fixupoverflow=ignore` | Los operandos que no caben se truncan en vez de dar error (como en pic-as) |
+| `-Wl,--fixupoverflow=ignore\|warn\|lstwarn` / `error` | Por omisión los operandos que no caben se **truncan** (es lo que hace `pic-as` 4.00); con `error` son un error |
 | `-o`, `--listing`, `--devices-dir` | Salida, listado con direcciones y dónde buscar los Device Packs |
 
 ## Qué cubre

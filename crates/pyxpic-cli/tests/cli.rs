@@ -337,7 +337,7 @@ fn asm_lists_and_reports_errors_with_location() {
 ",
     )
     .unwrap();
-    let o = pyxpic(&root(), &["asm", bad.to_str().unwrap(), "-o", dir.join("b.hex").to_str().unwrap()]);
+    let o = pyxpic(&root(), &["asm", bad.to_str().unwrap(), "-Wl,--fixupoverflow=error", "-o", dir.join("b.hex").to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1));
     let t = text(&o);
     assert!(t.contains(":2:5: error[ASM002]") && t.contains(":3:11: error[ASM004]"), "{t}");

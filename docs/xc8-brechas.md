@@ -29,9 +29,17 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 
 Hay `<string.h> <stdlib.h> <ctype.h> <stdio.h> <math.h> <limits.h> <stdint.h> <stdbool.h> <stddef.h>` (ver `docs/biblioteca-c.md`). **Faltan** `<stdarg.h>`, `<float.h>`, `<inttypes.h>`, `<errno.h>`, `<assert.h>`, `<setjmp.h>`, `<time.h>`, `<locale.h>`, `<signal.h>`, `<stdnoreturn.h>`, `<iso646.h>`, `<complex.h>` (XC8 tampoco lo admite), y de las que existen, funciones sueltas (`strtol`, `strstr`, `strtok`, `atof`, `qsort`, `bsearch`, `snprintf`...). `malloc`/`free` no existen (XC8 los tiene solo en gamas con pila de datos).
 
-## Ensamblador PIC‑AS (guía del ensamblador)
+## Ensamblador PIC‑AS (guía del ensamblador DS50002974)
 
-El ensamblador de PyxPic acepta un subconjunto de PIC‑AS (`PSECT`, `CONFIG`, macros, `GLOBAL`/`EXTRN` básicos, ver `docs/asm-pic14.md`). **Está por auditar contra la guía**: directivas (`ALIGN`, `ORG`, `DB`/`DW`/`DS`, `IF`/`ELSE`/`ENDIF`, `REPT`, `IRP`, `FNCALL`/`FNROOT`, `BANKISEL`...), operadores de expresión, opciones del enlazador (`-pNOMBRE=dirección`, clases, `delta`, `reloc`, `space`), el conjunto completo de instrucciones y de dispositivos (hoy solo PIC16F887, PIC16F876A, PIC16F628A).
+`tools/probe_as.py` ensambla un programa pequeño por directiva o instrucción con **`pic-as` real** y con `pyxpic asm` y compara el `.hex` (`PYXPIC_TEST_PIC_AS`, `PYXPIC_TEST_XC8_DFP`). Resultado: **40 de 43 casos dan el mismo `.hex`** (EQU, SET, DB/DW, ORG, IF/ELSE, REPT, IRP/IRPC, MACRO con LOCAL, BANKSEL/BANKISEL/PAGESEL, operadores, formatos de número, CONFIG, psects de datos, `#define`/`#if`, tablas con PCL...). Los casos ALIGN, ELSIF, FNROOT e INCLUDE de la sonda dan error también en `pic-as` (defectos de la sonda; PyxPic es más permisivo ahí).
+
+**Brechas reales que quedan:**
+- `MESSG "texto"` (mensaje al ensamblar): PyxPic da «directiva desconocida».
+- `DABS` (almacenamiento absoluto): PyxPic da «no implementada».
+- Macros de preprocesador con parámetros (`#define ADD(a,b) ((a)+(b))`): el preprocesador del ensamblador solo admite `#define NOMBRE valor`. Lo natural es usar el preprocesador de C que ya existe (`pyxpic-c`).
+- Sin auditar todavía: `DDW`/`DQW`/`DLABS`, `EXTRN` y varios módulos (#60), `FNCALL`/`FNSIZE`/`FNCONF`, `SIGNAT`, `EXITM`, `LIST` con opciones, todos los operadores de expresión (`float24`, `highword`, `rol`...), las opciones del enlazador (`-pNOMBRE=dirección`, clases, `delta`, `reloc`, `space`), y las instrucciones de las otras familias.
+
+**Desbordes de operando:** `pic-as` 4.00 **trunca por omisión** (`clrf TRISD` da `0x0188`, `movlw 256` da `0x3000`) y solo da error con `-Wl,--fixupoverflow=error`; PyxPic hacía lo contrario hasta ahora y se alineó (la documentación de `pic-as` dice «error» por omisión, pero el programa real no lo hace). `bsf 3,8` sí es error en los dos (número de bit).
 
 ## Dispositivos
 
@@ -43,3 +51,5 @@ XC8 cubre unos 600 PIC de 8 bits (10/12/16/18, baseline, gama media, media mejor
 2. Cada elemento con un programa de prueba comparado con `xc8-cc`.
 3. Auditoría de PIC‑AS directiva por directiva contra su guía, con `pic-as` como referencia.
 4. Más dispositivos (PIC12F6xx primero).
+
+Pendientes y su seguimiento: los issues de GitHub con la etiqueta `xc8-compat`.

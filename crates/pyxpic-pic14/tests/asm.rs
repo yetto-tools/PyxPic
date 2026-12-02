@@ -23,8 +23,9 @@ fn ok(src: &str) -> pyxpic_pic14::Assembled {
     ok_with(src, &env())
 }
 
+/// Errores del ensamblador en modo estricto (`-Wl,--fixupoverflow=error`): por omision pic-as 4.00 trunca los operandos que no caben.
 fn errs(src: &str) -> Vec<AsmError> {
-    assemble_with(src, &env()).expect_err("esperaba errores")
+    assemble_with(src, &env_with(&["--fixupoverflow=error"])).expect_err("esperaba errores")
 }
 
 fn code(src: &str) -> &'static str {
@@ -342,11 +343,16 @@ fn fcall_and_ljmp_set_pclath_and_restore_the_page() {
 
 #[test]
 fn operands_that_do_not_fit_need_bankmask_or_pagemask() {
-    let m = msg("#include <xc.inc>\nPSECT code,abs\n movwf TRISB\n");
+    // pic-as 4.00 trunca por omision (comprobado con pic-as real: `clrf TRISD` da 0x0188 y `movlw 256` da 0x3000); solo con
+    // `-Wl,--fixupoverflow=error` los operandos que no caben son errores
+    let strict = env_with(&["--fixupoverflow=error"]);
+    let by_default = ok("#include <xc.inc>\nPSECT code,abs\n movwf TRISB\n movlw 256\n movlw -129\n");
+    assert_eq!((w(&by_default, 0), w(&by_default, 1), w(&by_default, 2)), (enc(Inst::Movwf(0x06)), 0x3000, 0x307F));
+    let m = assemble_with("#include <xc.inc>\nPSECT code,abs\n movwf TRISB\n", &strict).unwrap_err()[0].message.clone();
     assert!(m.contains("BANKMASK") && m.contains("BANKSEL"), "{m}");
     let a = ok("#include <xc.inc>\nPSECT code,abs\n BANKSEL TRISB\n movwf BANKMASK(TRISB)\n");
     assert_eq!(w(&a, 2), enc(Inst::Movwf(0x06)));
-    let m = msg("PSECT far,class=CODE,delta=2,abs\n ORG 0x900\nx: nop\nPSECT t,class=CODE,delta=2\n call x\n");
+    let m = assemble_with("PSECT far,class=CODE,delta=2,abs\n ORG 0x900\nx: nop\nPSECT t,class=CODE,delta=2\n call x\n", &strict).unwrap_err()[0].message.clone();
     assert!(m.contains("PAGEMASK") && m.contains("fcall"), "{m}");
     let a = assemble_with(&format!("{}\nORG 0x900\nx: nop\n call PAGEMASK(x)\n", "PSECT t,class=CODE,delta=2,abs"), &env()).unwrap();
     assert_eq!(w(&a, 0x901), enc(Inst::Call(0x100)));
