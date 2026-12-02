@@ -87,6 +87,9 @@ pub enum BStmtKind {
         freq: Option<BExpr>,
         mode: Option<String>,
     },
+    /// `SETFREQ M1`, `SETFREQ K500`, `SETFREQ MDEFAULT`: cambia el oscilador interno en ejecucion;
+    /// `SETFREQ EM16`: declara un reloj externo de 16 MHz.
+    SetFreq { hz: Option<u32>, external: bool },
     /// `PLL 4`, `CLOCKDIVIDER 2`, `CLOCKOUTPUT ON`, `FAILSAFE ON`, `CLOCKSWITCHING ON`: un ajuste del reloj (con su nombre en Python).
     ClockSetting {
         name: &'static str,
@@ -626,6 +629,28 @@ impl<'a> Parser<'a> {
                 let mode = if self.eat_kw("MODE") { Some(self.ident("el modo del oscilador (AUTO, LP, XT, HS, EC...)")?.0) } else { None };
                 BStmtKind::Clock { kind: kind.to_string(), freq, mode }
             }
+            "SETFREQ" => {
+                self.bump();
+                let sp = self.span();
+                let (value, _) = self.ident("la frecuencia PICAXE (SETFREQ K31, K125, K250, K500, M1, M2, M4, M8, M16, M32, MDEFAULT o EM<n>)")?;
+                let upper = value.to_ascii_uppercase();
+                if upper == "MDEFAULT" {
+                    return Some(vec![BStmt { span: sp, kind: BStmtKind::SetFreq { hz: None, external: false } }]);
+                }
+                let (external, multiplier, digits) = match upper.strip_prefix("EM") {
+                    Some(digits) => (true, 1_000_000, digits),
+                    None => match upper.as_bytes().first() {
+                        Some(b'K') => (false, 1_000, &upper[1..]),
+                        Some(b'M') => (false, 1_000_000, &upper[1..]),
+                        _ => (false, 0, ""),
+                    },
+                };
+                let Some(hz) = (multiplier != 0).then(|| digits.parse::<u32>().ok()).flatten().and_then(|v| v.checked_mul(multiplier)).filter(|&v| v > 0) else {
+                    self.err("PYB0021", sp, "SETFREQ usa K31, K125, K250, K500, M1, M2, M4, M8, M16, M32, MDEFAULT o EM<n>");
+                    return None;
+                };
+                BStmtKind::SetFreq { hz: Some(hz), external }
+            }
             "PLL" | "CLOCKDIVIDER" | "CLOCKOUTPUT" | "FAILSAFE" | "CLOCKSWITCHING" => {
                 let name = match self.ident("el ajuste del reloj")?.0.to_ascii_uppercase().as_str() {
                     "PLL" => "PLL",
@@ -1114,6 +1139,7 @@ fn is_keyword(upper: &str) -> bool {
             | "DEVICE"
             | "BAUD"
             | "CLOCK"
+            | "SETFREQ"
             | "PLL"
             | "CLOCKDIVIDER"
             | "CLOCKOUTPUT"

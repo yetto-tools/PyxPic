@@ -216,6 +216,27 @@ fn object_of(file: &str, args: &CArgs) -> Result<(pyxpic_ir::object::Object, Dev
     Ok((object, pack))
 }
 
+/// Diagnosticos de los fuentes C de un proyecto, sin escribir objetos ni HEX.
+pub fn project_diagnostics(files: &[PathBuf], args: &CArgs) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in files {
+        let name = file.to_string_lossy().into_owned();
+        match front(&name, args, false) {
+            Ok(Front { source, name, result, found, .. }) => {
+                out.extend(found.items.iter().map(|d| {
+                    let (line, col) = pyxpic_frontend::diag::line_col(&source, d.span.start as usize);
+                    format!("{name}:{line}:{col}: {} {}", d.code, d.message)
+                }));
+                if result.module.is_none() && !found.has_errors() {
+                    out.push(format!("{name}: no se pudo construir el modulo C"));
+                }
+            }
+            Err(_) => out.push(format!("{name}: no se pudo analizar el fuente C")),
+        }
+    }
+    out
+}
+
 /// `pyxpic build -c x.c [-o x.o]`.
 fn compile_object(file: &str, args: CArgs) -> ExitCode {
     let (object, _) = match object_of(file, &args) {
@@ -248,6 +269,12 @@ fn build_many(file: &str, args: CArgs, check: bool) -> ExitCode {
         }
     }
     let out = args.out_path.clone().unwrap_or_else(|| std::path::Path::new(file).with_extension("hex").to_string_lossy().into_owned());
+    if let Some(parent) = std::path::Path::new(&out).parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("no se pudo crear la carpeta de salida '{}': {e}", parent.display());
+            return ExitCode::from(2);
+        }
+    }
     crate::link::emit(
         &objects,
         pack.expect("hay al menos un archivo"),

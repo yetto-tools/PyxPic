@@ -489,6 +489,28 @@ fn programs_behave_like_the_xc8_build() {
 }
 
 #[test]
+fn xc8_bit_keeps_only_the_least_significant_bit_on_conversion() {
+    let source = source_of(
+        r#"
+__bit even = 2;
+__bit odd = 3;
+void main(void) {
+    INIT();
+    OUT(even);
+    OUT(odd);
+    __bit runtime;
+    runtime = i_de(2);
+    OUT(runtime);
+    runtime = i_de(3);
+    OUT(runtime);
+    FIN();
+}
+"#,
+    );
+    assert_eq!(run(&ours("__bit", &source), "__bit"), vec![0, 1, 0, 1]);
+}
+
+#[test]
 fn the_interrupt_runs_and_shares_volatile_variables_with_main() {
     let source = source_of(
         r#"

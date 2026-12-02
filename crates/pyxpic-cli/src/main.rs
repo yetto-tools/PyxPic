@@ -686,6 +686,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             out_path = t.output.as_ref().map(|o| o.to_string_lossy().into_owned());
         }
     }
+    if is_asm_source(&file) {
+        return compile_asm_project(cmd, &file, project.as_ref(), profile.as_ref(), device_dir.as_deref(), devices_dir.as_deref(), c_args.mcpu.as_deref(), out_path.as_deref(), listing, debug, emit_elf, settings);
+    }
     if c::is_c_source(&file) {
         // un proyecto con `sources`: los demas .c se compilan y enlazan con el principal
         if let Some(p) = &project {
@@ -1001,5 +1004,123 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         println!("  Oscilador:     {}", cs.describe_for(pack.registers.get("OSCCON").is_some()));
     }
     println!("  Configuracion: {cfg_text}");
+    ExitCode::SUCCESS
+}
+
+fn is_asm_source(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))
+}
+
+/// Ensambla un proyecto ASM: `main` y sus `sources` se convierten en una unidad PIC-AS.
+/// No intenta mezclar C y ASM: el enlace de objetos C y psect de PIC-AS necesita un ABI común.
+fn compile_asm_project(
+    cmd: &str,
+    file: &str,
+    project: Option<&project::Project>,
+    profile: Option<&(String, project::Target)>,
+    device_dir: Option<&str>,
+    devices_dir: Option<&str>,
+    cpu: Option<&str>,
+    out_arg: Option<&str>,
+    listing: bool,
+    debug: bool,
+    emit_elf: bool,
+    cli_settings: Vec<(String, String)>,
+) -> ExitCode {
+    if emit_elf && cmd != "build" {
+        eprintln!("--emit elf solo vale con build");
+        return ExitCode::from(2);
+    }
+    let same = |a: &Path, b: &str| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y);
+    let mut files = vec![PathBuf::from(file)];
+    if let Some(p) = project {
+        let sources = p.source_files();
+        if p.main.as_deref().is_some_and(|m| same(m, file)) || sources.iter().any(|s| same(s, file)) {
+            files = p.main.iter().chain(&sources).filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))).cloned().collect();
+            if files.is_empty() {
+                eprintln!("{}: el proyecto no tiene fuentes ASM (.s/.asm)", p.file.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let mut source = String::new();
+    for f in &files {
+        match std::fs::read_to_string(f) {
+            Ok(s) => {
+                source.push_str(&format!("\n; --- {} ---\n", f.display()));
+                source.push_str(&s);
+                source.push('\n');
+            }
+            Err(e) => {
+                eprintln!("no se pudo leer '{}': {e}", f.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let profile_device = profile.and_then(|(_, t)| t.device.as_deref());
+    let declared = cpu.map(str::to_string).or_else(|| pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n)));
+    let name = declared.or_else(|| profile_device.map(pic_name));
+    let pack = match device_dir {
+        Some(dir) => match load_pack(dir) { Ok(p) => p, Err(code) => return code },
+        None => match name.as_deref() { Some(n) => match find_pack(n, devices_dir) { Ok(p) => p, Err(code) => return code }, None => {
+            eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
+            return ExitCode::from(2);
+        } },
+    };
+    if let Some((_, t)) = profile {
+        if let Some(d) = &t.device {
+            let declared = pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n));
+            if declared.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case(d)) {
+                eprintln!("{file}: el PROCESSOR del programa no coincide con el dispositivo del perfil");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    let mut prefix = String::new();
+    if pyxpic_pic14::declared_processor(&source).is_none() {
+        prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name));
+    }
+    let mut settings = profile.map(|(_, t)| t.config.clone()).unwrap_or_default();
+    settings.extend(cli_settings);
+    if let Some((_, t)) = profile {
+        if let Some(clock) = &t.clock {
+            match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
+                Ok(c) => prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)),
+                Err(e) => { eprintln!("[target] clock = \"{clock}\": {e}"); return ExitCode::from(1); }
+            }
+        }
+    }
+    for (n, v) in settings {
+        prefix.push_str(&format!("CONFIG {n} = {v}\n"));
+    }
+    source = prefix + &source;
+    let env = pyxpic_pic14::AsmEnv::from_pack(&pack);
+    let assembled = match pyxpic_pic14::assemble_with(&source, &env) {
+        Ok(a) => a,
+        Err(errors) => { eprint!("{}", pyxpic_pic14::render_errors(&errors, file)); return ExitCode::from(1); }
+    };
+    if cmd == "check" {
+        println!("{file}: ok");
+        return ExitCode::SUCCESS;
+    }
+    let out_path = out_arg.map(PathBuf::from).or_else(|| profile.and_then(|(_, t)| t.output.clone())).unwrap_or_else(|| Path::new(file).with_extension("hex"));
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("no se pudo crear la carpeta de salida '{}': {e}", parent.display());
+            return ExitCode::from(2);
+        }
+    }
+    if let Err(e) = std::fs::write(&out_path, assembled.image.to_intel_hex(16)) {
+        eprintln!("no se pudo escribir '{}': {e}", out_path.display());
+        return ExitCode::from(2);
+    }
+    if listing { print!("{}", assembled.listing); }
+    if debug {
+        if let Err(e) = debugfile::write_assembly(&out_path.to_string_lossy(), &pack.device.name, &full_path(file), &assembled) { eprintln!("{e}"); return ExitCode::from(2); }
+    }
+    if emit_elf {
+        match elf::write_for(&out_path.to_string_lossy(), debug) { Ok(path) => println!("{path}: objeto ELF"), Err(e) => { eprintln!("{e}"); return ExitCode::from(2); } }
+    }
+    println!("{}: {} palabras", out_path.display(), assembled.image.len());
     ExitCode::SUCCESS
 }

@@ -1328,6 +1328,26 @@ fn project_sources_build_a_multi_file_c_program() {
     }
 }
 
+#[test]
+fn project_sources_build_a_multi_file_pic_as_program() {
+    let dir = tmp("project-asm-sources");
+    std::fs::write(dir.join("lib.s"), "PSECT lib_code,class=CODE,delta=2\nlib_label:\n    nop\n").unwrap();
+    std::fs::write(dir.join("main.s"), "PSECT resetVec,class=CODE,delta=2,abs\nresetVec:\n    call lib_label\n    goto resetVec\n").unwrap();
+    std::fs::write(
+        dir.join("pyxpic.toml"),
+        format!(
+            "[project]\nmain = \"main.s\"\nsources = [\"lib.s\"]\ndevices_dir = {:?}\n\n[target.x]\ndevice = \"PIC16F887\"\nclock = \"External 16MHz\"\noutput = \"build/asm.hex\"\n",
+            root().join("devices").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
+        ),
+    )
+    .unwrap();
+    let check = pyxpic(&dir, &["project", "check"]);
+    assert!(check.status.success(), "{}", text(&check));
+    let build = pyxpic(&dir, &["build"]);
+    assert!(build.status.success(), "{}", text(&build));
+    assert!(dir.join("build/asm.hex").is_file());
+}
+
 /// Un puntero a una funcion de otro archivo: el numero lo asigna el enlace, y la tabla de `lib.c` apunta a funciones de `main.c`.
 #[test]
 fn function_pointers_work_across_linked_files() {

@@ -5,6 +5,10 @@
 pub enum CType {
     Void,
     Bool,
+    /// El tipo de bit de XC8: al convertir un valor conserva solo su bit 0.
+    /// En la IR se representa como `Bool`, porque el backend solo necesita su
+    /// valor lógico ya normalizado.
+    Bit,
     Int {
         bits: u8,
         signed: bool,
@@ -75,7 +79,7 @@ impl CType {
     pub fn bits(self) -> u8 {
         match self {
             CType::Void => 0,
-            CType::Bool => 1,
+            CType::Bool | CType::Bit => 1,
             CType::Int { bits, .. } => bits,
             CType::Text { .. } => 8,
             CType::Ptr { .. } | CType::StructPtr { .. } => 16,
@@ -103,7 +107,7 @@ impl CType {
     pub fn size(self) -> u32 {
         match self {
             CType::Void => 0,
-            CType::Bool => 1,
+            CType::Bool | CType::Bit => 1,
             CType::Int { bits, .. } => u32::from(bits) / 8,
             CType::Text { .. } => 2,
             CType::Ptr { .. } | CType::StructPtr { .. } => 2,
@@ -121,6 +125,7 @@ impl CType {
             CType::Ptr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
             CType::Struct { .. } => v,
             CType::FnPtr { .. } => v.rem_euclid(256),
+            CType::Bit => v.rem_euclid(2),
             CType::Float => v.rem_euclid(1 << 32),
             CType::Int { bits, signed } => {
                 let m = 1i128 << bits;

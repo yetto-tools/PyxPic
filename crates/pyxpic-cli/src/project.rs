@@ -25,7 +25,8 @@ pub struct Project {
     pub file: PathBuf,
     pub name: Option<String>,
     pub main: Option<PathBuf>,
-    /// Los demas archivos `.c` del programa (con `*.c` se toman todos los de esa carpeta): se compilan y enlazan con `main`.
+    /// Los demas archivos `.c`, `.s` o `.asm` del programa (con `*.c`/`*.s` se toman los de esa carpeta).
+    /// Los C se compilan y enlazan; los ASM se ensamblan juntos con `main`.
     pub sources: Vec<PathBuf>,
     pub devices_dir: Option<PathBuf>,
     pub default_target: Option<String>,
@@ -76,7 +77,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, String> {
                         "name" => p.name = Some(string(path, "project", k, v)?),
                         "main" => p.main = Some(dir.join(string(path, "project", k, v)?)),
                         "sources" => {
-                            let toml::Value::Array(list) = v else { return Err(format!("{}: [project] 'sources' es una lista de archivos: sources = [\"lib.c\", \"util/*.c\"]", path.display())) };
+                            let toml::Value::Array(list) = v else { return Err(format!("{}: [project] 'sources' es una lista de archivos: sources = [\"lib.c\", \"util/*.c\", \"asm/*.s\"]", path.display())) };
                             for item in list {
                                 p.sources.push(dir.join(string(path, "project", k, item)?));
                             }
@@ -136,7 +137,7 @@ fn names(p: &Project) -> String {
 }
 
 impl Project {
-    /// Los archivos de `sources` ya expandidos (`dir/*.c`), sin repetir y en orden.
+    /// Los archivos de `sources` ya expandidos (`dir/*.c`, `dir/*.s`), sin repetir y en orden.
     pub fn source_files(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
         for s in &self.sources {

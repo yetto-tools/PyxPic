@@ -227,6 +227,40 @@ test("la pantalla de arranque tiene una barra de carga con sus pasos y se actual
     assert.equal((html.match(/<li data-step=/g) || []).length, welcome.STEPS.length);
     assert.match(html, /addEventListener\('message'/);
     assert.match(html, /Content-Security-Policy/);
+    const nonce = /script-src 'nonce-([^']+)'/.exec(html)[1];
+    assert.match(nonce, /^[A-Za-z0-9+/]+={0,2}$/);
+    assert.equal(html.split(`nonce="${nonce}"`).length - 1, 1);
+  } finally {
+    Module._load = original;
+  }
+});
+
+test("la pantalla de bienvenida permite accionar todos sus botones con un nonce CSP valido", () => {
+  const Module = require("node:module");
+  const original = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "vscode") return { Uri: { joinPath: (_base, ...parts) => ({ toString: () => parts.join("/") }) } };
+    return original.call(this, request, ...rest);
+  };
+  try {
+    const welcome = require("../welcome");
+    const webview = { cspSource: "csp", asWebviewUri: (u) => u.toString() };
+    const output = welcome.html(webview, {}, {
+      projectText: "Proyecto de prueba",
+      device: "PIC16F887",
+      tools: [
+        { name: "Compilador PyxPic", value: "pyxpic", detail: "Listo", state: "Listo", kind: "ready", action: "Elegir compilador", command: "selectCompiler" },
+        { name: "Device Packs", value: "devices", detail: "Listo", state: "Listo", kind: "ready", action: "Elegir carpeta", command: "selectDevices" },
+      ],
+    });
+    for (const command of ["newProject", "openProject", "openFile", "openExample", "check", "refresh", "selectCompiler", "selectDevices"]) {
+      assert.match(output, new RegExp(`data-command="${command}"`), command);
+    }
+    const nonce = /script-src 'nonce-([^']+)'/.exec(output)[1];
+    assert.match(nonce, /^[A-Za-z0-9+/]+={0,2}$/);
+    assert.equal(output.split(`nonce="${nonce}"`).length - 1, 1);
+    assert.match(output, /acquireVsCodeApi\(\)/);
+    assert.match(output, /postMessage\(\{command:control\.dataset\.command\}\)/);
   } finally {
     Module._load = original;
   }

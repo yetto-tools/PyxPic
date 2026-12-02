@@ -31,7 +31,7 @@ fn sdk_lookup(name: &str) -> Option<(&'static str, String)> {
         "PWM1" | "PWM2" => "pyxpic.periph.pwm",
         "CMP1" | "CMP2" | "C12IN0" | "C12IN1" | "C12IN2" | "C12IN3" | "REF_PIN" | "REF_CVREF" | "REF_FIXED" => "pyxpic.periph.comparator",
         "CVREF" => "pyxpic.periph.vref",
-        "INTCON" | "PIE1" | "PIE2" | "PIR1" | "PIR2" | "OPTION_REG" | "STATUS" => "pyxpic.regs",
+        "INTCON" | "PIE1" | "PIE2" | "PIR1" | "PIR2" | "OPTION_REG" | "OSCCON" | "STATUS" => "pyxpic.regs",
         "TMR0" | "TMR1" | "TMR2" => "pyxpic.periph.timer",
         n if crate::timer::CONSTANTS.iter().any(|(c, _)| *c == n) => "pyxpic.periph.timer",
         _ => return None,
@@ -93,6 +93,8 @@ struct Lw<'a> {
     pin_out: BTreeMap<(char, u8), bool>,
     uses_pause: bool,
     uses_pause_us: bool,
+    internal_clocks: Vec<(u32, u8)>,
+    reset_clock_hz: u32,
     /// Nombres del SDK que el programa usa sin importarlos (modulo -> nombres) y los que importo a mano (en minusculas).
     auto: BTreeMap<&'static str, BTreeSet<String>>,
     explicit_names: std::collections::HashSet<String>,
@@ -130,6 +132,8 @@ pub fn lower(stmts: &[BStmt], d: &mut Diagnostics, target: &crate::target::Targe
         pin_out: BTreeMap::new(),
         uses_pause: false,
         uses_pause_us: false,
+        internal_clocks: target.oscillator.as_ref().map_or_else(|| crate::clock::INTERNAL.to_vec(), |o| o.internal.clone()),
+        reset_clock_hz: target.oscillator.as_ref().map_or(crate::clock::INTERNAL_RESET_HZ, |o| o.reset_hz),
         auto: BTreeMap::new(),
         explicit_names: Default::default(),
         explicit_adc_start: false,
@@ -194,6 +198,22 @@ impl<'a> Lw<'a> {
             self.auto.entry(module).or_default().insert(canon.clone());
         }
         Some(canon)
+    }
+
+    fn setfreq(&mut self, span: Span, hz: Option<u32>, out: &mut Vec<Stmt>) {
+        let hz = hz.unwrap_or(self.reset_clock_hz);
+        let Some(ircf) = self.internal_clocks.iter().find(|(frequency, _)| *frequency == hz).map(|(_, ircf)| *ircf) else {
+            let values = self.internal_clocks.iter().map(|(frequency, _)| crate::clock::fmt_hz(*frequency)).collect::<Vec<_>>().join(", ");
+            self.err("PYB0110", span, format!("SETFREQ {} no esta disponible en {} (valen: {values})", crate::clock::fmt_hz(hz), self.device));
+            return;
+        };
+        let Some(register) = self.note_sdk("OSCCON") else {
+            self.err("PYB0110", span, "SETFREQ necesita un registro OSCCON en el Device Pack");
+            return;
+        };
+        let value = self.int(span, i128::from(ircf) << 4);
+        let call = self.method(span, &register, "write", vec![value], Vec::new());
+        out.push(self.st(span, StmtKind::Expr(call)));
     }
 
     fn pin_ident(p: (char, u8)) -> String {
@@ -780,6 +800,8 @@ impl<'a> Lw<'a> {
             BStmtKind::For { var, var_span, from, to, step, body } => self.for_stmt(sp, var, *var_span, from, to, step.as_ref(), body, cx, out),
             BStmtKind::Select { subject, cases, default } => self.select_stmt(sp, subject, cases, default, cx, out),
             BStmtKind::Cmd { obj, name, name_span, args } => self.command(sp, obj.as_deref(), name, *name_span, args, cx, out),
+            BStmtKind::SetFreq { hz, external: false } => self.setfreq(sp, *hz, out),
+            BStmtKind::SetFreq { external: true, .. } => self.err("PYB0111", sp, "SETFREQ EM<n> solo puede aparecer al inicio del programa; el reloj externo no se puede cambiar en ejecucion"),
             BStmtKind::OnInterrupt(_) | BStmtKind::Asm { .. } => {
                 self.err("PYB0104", sp, "ON INTERRUPT y los bloques ASM van en el nivel principal del programa, fuera de IF, FOR, DO...");
             }
@@ -1233,6 +1255,14 @@ impl<'a> Lw<'a> {
                         clock.push(var("OSC_MODE", TypeExpr { span: s.span, kind: TypeExprKind::OscMode(if m.eq_ignore_ascii_case("AUTO") { "Auto".into() } else { m.to_ascii_uppercase() }) }));
                     }
                 }
+                BStmtKind::SetFreq { hz: Some(hz), external: true } if body.is_empty() => {
+                    let var = |name: &str, ann: TypeExpr| Item::Var(VarDecl { span: s.span, name: Ident { name: name.into(), span: s.span }, ann, value: None });
+                    clock.push(var("CLOCK", TypeExpr { span: s.span, kind: TypeExprKind::Clock("External".into()) }));
+                    let e = self.ex(s.span, ExprKind::Quantity(i128::from(*hz), crate::units::Dim::Frequency));
+                    clock.push(var("FREQUENCY", TypeExpr { span: s.span, kind: TypeExprKind::Frequency(Box::new(e)) }));
+                }
+                BStmtKind::SetFreq { external: true, .. } => self.err("PYB0111", s.span, "SETFREQ EM<n> debe ser la primera instruccion: declara el reloj externo antes del codigo ejecutable"),
+                BStmtKind::SetFreq { .. } => body.push(s),
                 BStmtKind::ClockSetting { name, word, value } => {
                     let e = value.map(|v| Box::new(self.int(s.span, v)));
                     clock.push(Item::Var(VarDecl {

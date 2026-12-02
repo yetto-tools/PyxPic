@@ -74,19 +74,20 @@ const MAIN_TEMPLATE: &str = "\"\"\"@NAME@: parpadeo de RB0 cada 500 ms. El dispo
 
 /// El programa de partida en PyxPic BASIC, equivalente al de Python.
 const MAIN_BASIC_TEMPLATE: &str = "' @NAME@: parpadeo de RB0 cada 500 ms. El dispositivo se declara aqui; el reloj y la configuracion estan en pyxpic.toml (docs/proyecto.md).\nDEVICE @DEVICE@\n\nmain:\n  HIGH B.0\n  PAUSE 500\n  LOW B.0\n  PAUSE 500\n  GOTO main\n";
+const MAIN_C_TEMPLATE: &str = "// @NAME@: parpadeo de RB0 cada 500 ms. El dispositivo y el reloj estan en pyxpic.toml.\n// PIC: @DEVICE@\n#include <xc.h>\n#define _XTAL_FREQ @CLOCK_HZ@\n\nvoid main(void) {\n    TRISBbits.TRISB0 = 0;\n    while (1) {\n        PORTBbits.RB0 = 1;\n        __delay_ms(500);\n        PORTBbits.RB0 = 0;\n        __delay_ms(500);\n    }\n}\n";
+const MAIN_ASM_TEMPLATE: &str = "; @NAME@: programa PIC-AS; el dispositivo, reloj y configuracion estan en pyxpic.toml.\nPROCESSOR @DEVICE@\n\nPSECT resetVec,class=CODE,delta=2,abs\nresetVec:\n    goto main\n\nPSECT code,class=CODE,delta=2\nmain:\n    goto main\n    END\n";
 
-/// `pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock "Internal 4MHz"] [--language python|basic] [--devices-dir D]`
+/// `pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock "Internal 4MHz"] [--language python|basic|c|asm] [--devices-dir D]`
 pub fn init(args: &[String]) -> ExitCode {
     let (mut dir, mut name, mut device, mut clock, mut devices_dir) = (None::<String>, None::<String>, None::<String>, None::<String>, None::<String>);
-    let mut lang = Language::Python;
+    let mut lang = "python";
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--language" => match it.next().map(String::as_str) {
-                Some("python") => lang = Language::Python,
-                Some("basic") => lang = Language::Basic,
+                Some(value @ ("python" | "basic" | "c" | "asm")) => lang = value,
                 _ => {
-                    eprintln!("--language es 'python' o 'basic'");
+                    eprintln!("--language es 'python', 'basic', 'c' o 'asm'");
                     return ExitCode::from(2);
                 }
             },
@@ -135,18 +136,25 @@ pub fn init(args: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     let (template, main_file) = match lang {
-        Language::Python => (MAIN_TEMPLATE, "main.py"),
-        Language::Basic => (MAIN_BASIC_TEMPLATE, "main.bas"),
+        "python" => (MAIN_TEMPLATE, "main.py"),
+        "basic" => (MAIN_BASIC_TEMPLATE, "main.bas"),
+        "c" => (MAIN_C_TEMPLATE, "main.c"),
+        "asm" => (MAIN_ASM_TEMPLATE, "main.s"),
+        _ => unreachable!(),
     };
-    let main_src = template.replace("@NAME@", &name).replace("@DEVICE@", &device);
-    // el programa de partida debe ser valido para este dispositivo y este reloj antes de escribir nada
-    let mut probe: TargetProfile = target.clone();
-    probe.project_clock = pyxpic_frontend::parse_clock(&clock, &target).ok();
-    let res = analyze_in(lang, &main_src, &probe);
-    if res.program.is_none() {
-        eprint!("{}", res.diagnostics.render(&main_src, main_file));
-        eprintln!("el programa de partida no es valido para {device}: no se crea nada");
-        return ExitCode::from(1);
+    let clock_hz = pyxpic_frontend::parse_clock(&clock, &target).map(|c| c.system_hz).unwrap_or(4_000_000);
+    let main_src = template.replace("@NAME@", &name).replace("@DEVICE@", &device).replace("@CLOCK_HZ@", &clock_hz.to_string());
+    if matches!(lang, "python" | "basic") {
+        // el programa de partida debe ser valido para este dispositivo y este reloj antes de escribir nada
+        let mut probe: TargetProfile = target.clone();
+        probe.project_clock = pyxpic_frontend::parse_clock(&clock, &target).ok();
+        let language = if lang == "basic" { Language::Basic } else { Language::Python };
+        let res = analyze_in(language, &main_src, &probe);
+        if res.program.is_none() {
+            eprint!("{}", res.diagnostics.render(&main_src, main_file));
+            eprintln!("el programa de partida no es valido para {device}: no se crea nada");
+            return ExitCode::from(1);
+        }
     }
     let (toml_path, main_path) = (dir.join(project::FILE), dir.join(main_file));
     let existing: Vec<String> = [&toml_path, &main_path].iter().filter(|p| p.exists()).map(|p| p.display().to_string()).collect();
@@ -240,6 +248,20 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
             return r;
         }
     };
+    if project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))) {
+        let mut files = vec![project.main.clone().expect("main comprobado")];
+        files.extend(project.source_files().into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))));
+        let mut args = crate::c::CArgs::default();
+        args.devices_dir = project.devices_dir.as_ref().map(|d| d.to_string_lossy().into_owned());
+        args.profile_device = Some(pack.device.name.clone());
+        args.settings = t.config.clone();
+        r.errors.extend(crate::c::project_diagnostics(&files, &args));
+        return r;
+    }
+    if project.main.as_ref().is_some_and(|m| is_asm_source(m)) {
+        check_asm_project(project, name, t, &pack, &mut r);
+        return r;
+    }
     let target = pack.target_profile();
     let mut project_clock = None;
     if let Some(text) = &t.clock {
@@ -280,6 +302,50 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
         }
     }
     r
+}
+
+fn is_asm_source(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))
+}
+
+/// Verifica un proyecto PIC-AS sin escribir el HEX. Los fuentes ASM se ensamblan como una unidad,
+/// igual que en `pyxpic build`; los C no se mezclan en este flujo.
+fn check_asm_project(project: &Project, name: &str, t: &Target, pack: &DevicePack, r: &mut TargetReport) {
+    let Some(main) = &project.main else { return };
+    let mut files = vec![main.clone()];
+    let mut c_sources = Vec::new();
+    for f in project.source_files() {
+        if is_asm_source(&f) { files.push(f); } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) { c_sources.push(f); }
+    }
+    if !c_sources.is_empty() {
+        r.errors.push(format!("el proyecto ASM no puede mezclar fuentes C: {}", c_sources.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")));
+        return;
+    }
+    let mut src = String::new();
+    for f in &files {
+        match std::fs::read_to_string(f) {
+            Ok(s) => { src.push_str(&format!("\n; --- {} ---\n{s}\n", f.display())); }
+            Err(e) => { r.errors.push(format!("no se pudo leer el programa '{}': {e}", f.display())); return; }
+        }
+    }
+    let declared = pyxpic_pic14::declared_processor(&src).map(|n| n.to_ascii_uppercase());
+    if let (Some(d), Some(pd)) = (&declared, &t.device) {
+        let norm = |s: &str| s.to_ascii_uppercase().trim_start_matches("PIC").to_string();
+        if norm(d) != norm(pd) { r.errors.push(format!("el programa declara PROCESSOR {d} y el perfil '{name}' pide {pd}")); return; }
+    }
+    let mut prefix = String::new();
+    if declared.is_none() { prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name)); }
+    if let Some(clock) = &t.clock {
+        match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
+            Ok(c) => { r.clock_description = Some(c.describe_for(pack.registers.get("OSCCON").is_some())); prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)); }
+            Err(e) => { r.errors.push(format!("[target.{name}] clock = \"{clock}\": {e}")); return; }
+        }
+    }
+    for (n, v) in &t.config { prefix.push_str(&format!("CONFIG {n} = {v}\n")); }
+    let env = pyxpic_pic14::AsmEnv::from_pack(pack);
+    if let Err(errors) = pyxpic_pic14::assemble_with(&(prefix + &src), &env) {
+        r.errors.extend(errors.into_iter().map(|e| format!("{}:{}: {} {}", main.display(), e.line, e.code, e.message)));
+    }
 }
 
 fn json_report(project: &Project, reports: &[TargetReport]) -> serde_json::Value {

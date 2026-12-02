@@ -10,7 +10,7 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 |---|---|
 | C99 (tipos, operadores, `for`/`switch`, `struct`/`union`/`enum`, `typedef`, punteros, funciones por puntero) | Sí |
 | `restrict`, `inline`, `volatile` | Aceptados (XC8 ignora `restrict`) |
-| `__bit` | Sí; **diferencia:** XC8 trunca al bit menos significativo (`__bit b = 2;` da 0), PyxPic lo trata como `_Bool` (da 1) |
+| `__bit` | Sí; las conversiones conservan únicamente el bit menos significativo, como XC8 (`__bit b = 2;` da 0) |
 | `__int24` / `__uint24` | **Falta** (error con su línea) |
 | `long long` | Sí, como 32 bits (XC8 lo limita igual fuera de PIC18/gama media mejorada) |
 | `float`/`double` de 32 bits | Sí (software, igual que XC8 con `-mdouble=32`); sin `long double` aparte |
@@ -47,7 +47,7 @@ XC8 cubre unos 600 PIC de 8 bits (10/12/16/18, baseline, gama media, media mejor
 
 ## Orden de trabajo
 
-1. Dialecto de C: `__at`/`@`, `__eeprom`/`__EEPROM_DATA`, `__IDLOC`/`__CONFIG`, `__int24`, `__bit` exacto, duplicación de funciones, `<stdarg.h>` y funciones variádicas, `asm` con variables de C.
+1. Dialecto de C: `__at`/`@`, `__eeprom`/`__EEPROM_DATA`, `__IDLOC`/`__CONFIG`, `__int24`, duplicación de funciones, `<stdarg.h>` y funciones variádicas, `asm` con variables de C.
 2. Cada elemento con un programa de prueba comparado con `xc8-cc`.
 3. Auditoría de PIC‑AS directiva por directiva contra su guía, con `pic-as` como referencia.
 4. Más dispositivos (PIC12F6xx primero).

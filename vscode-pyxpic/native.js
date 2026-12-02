@@ -12,6 +12,11 @@ const kindOf = xc8.kindOf;
 
 /** El `pyxpic.toml` mas cercano (subiendo desde `file`) que incluye `file` como `main` o en `sources`; `undefined` si no hay o no lo incluye. */
 function projectFor(file) {
+  const project = projectPath(file);
+  return project && project.path;
+}
+
+function projectPath(file) {
   let dir = path.dirname(file);
   for (;;) {
     const toml = path.join(dir, "pyxpic.toml");
@@ -33,7 +38,7 @@ function projectFor(file) {
         const suffix = pattern.slice(pattern.indexOf("*") + 1);
         return path.dirname(pattern) === path.dirname(here) && here.endsWith(suffix);
       });
-      return listed ? toml : undefined;
+      return listed ? { path: toml, text } : undefined;
     }
     const up = path.dirname(dir);
     if (up === dir) return undefined;
@@ -41,14 +46,35 @@ function projectFor(file) {
   }
 }
 
+/** Fuentes del proyecto que comparten lenguaje con `file`; expande globs de una carpeta. */
+function projectFiles(file) {
+  const project = projectPath(file);
+  if (!project) return [file];
+  const dir = path.dirname(project.path);
+  const main = /^\s*main\s*=\s*"([^"]+)"/m.exec(project.text)?.[1];
+  const sourceText = /^\s*sources\s*=\s*\[([^\]]*)\]/m.exec(project.text)?.[1] || "";
+  const entries = [...(main ? [main] : []), ...[...sourceText.matchAll(/"([^"]+)"/g)].map((m) => m[1])];
+  const files = [];
+  for (const entry of entries) {
+    if (!entry.includes("*")) files.push(path.resolve(dir, entry));
+    else {
+      const base = path.dirname(entry);
+      const suffix = entry.slice(entry.indexOf("*") + 1).toLowerCase();
+      const folder = path.resolve(dir, base);
+      if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.toLowerCase().endsWith(suffix)) files.push(path.join(folder, name));
+    }
+  }
+  const kind = kindOf(file);
+  return [...new Set(files)].filter((f) => kindOf(f) === kind);
+}
+
 /** La CLI de PyxPic para un archivo de C o ensamblador. `cpu` es el PIC ya normalizado (`16F887`). */
 function command({ file, text, device, hex, extra = [] }) {
+  const project = projectPath(file);
   if (kindOf(file) === "c") {
-    // en un proyecto con `sources`, la CLI compila y enlaza todos los .c del programa
-    const project = projectFor(file);
-    return { args: ["build", file, ...(project ? ["--project", project] : []), ...(device ? [`-mcpu=${device}`] : []), ...extra, "-o", hex] };
+    return { args: ["build", file, ...(project ? ["--project", project.path] : []), ...(device ? [`-mcpu=${device}`] : []), ...extra, "-o", hex] };
   }
-  return { args: ["asm", file, ...(device ? [`-mcpu=${device}`] : []), ...xc8.linkerOptions(text), ...extra, "-o", hex] };
+  return { args: [project ? "build" : "asm", file, ...(device ? [`-mcpu=${device}`] : []), ...xc8.linkerOptions(text), ...extra, "-o", hex] };
 }
 
 /** `ruta:línea:columna: error[CÓDIGO]: texto` (y las líneas `causa:`/`solucion:` que lo explican) del archivo dado. */
@@ -104,4 +130,4 @@ async function build(options, run) {
   return { ok: true, output, hex: out.hex };
 }
 
-module.exports = { kindOf, projectFor, command, diagnostics, diagnosticsByFile, build };
+module.exports = { kindOf, projectFor, projectFiles, command, diagnostics, diagnosticsByFile, build };

@@ -17,6 +17,38 @@ function kindOf(file) {
   return /\.(s|asm)$/i.test(file) ? "asm" : undefined;
 }
 
+/** Fuentes C/ASM del pyxpic.toml que contiene el archivo activo. */
+function projectFiles(file) {
+  let dir = path.dirname(file);
+  for (;;) {
+    const toml = path.join(dir, "pyxpic.toml");
+    if (fs.existsSync(toml)) {
+      let text;
+      try { text = fs.readFileSync(toml, "utf8"); } catch { return [file]; }
+      const main = /^\s*main\s*=\s*"([^"]+)"/m.exec(text)?.[1];
+      const sourceText = /^\s*sources\s*=\s*\[([^\]]*)\]/m.exec(text)?.[1] || "";
+      const entries = [...(main ? [main] : []), ...[...sourceText.matchAll(/"([^"]+)"/g)].map((m) => m[1])];
+      const here = path.resolve(file).toLowerCase();
+      const listed = entries.some((e) => !e.includes("*") ? path.resolve(dir, e).toLowerCase() === here : here.endsWith(e.slice(e.indexOf("*") + 1).toLowerCase()));
+      if (!listed) return [file];
+      const files = [];
+      for (const entry of entries) {
+        if (!entry.includes("*")) files.push(path.resolve(dir, entry));
+        else {
+          const folder = path.resolve(dir, path.dirname(entry));
+          const suffix = entry.slice(entry.indexOf("*") + 1).toLowerCase();
+          if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (name.toLowerCase().endsWith(suffix)) files.push(path.join(folder, name));
+        }
+      }
+      const kind = kindOf(file);
+      return [...new Set(files)].filter((f) => kindOf(f) === kind);
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return [file];
+    dir = up;
+  }
+}
+
 const versions = (dir) => {
   try {
     return fs.readdirSync(dir).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
@@ -96,10 +128,11 @@ function layout(file) {
 function command({ file, text, device, tools, dfp, extra = [] }) {
   const { stem } = layout(file);
   const common = [`-mcpu=${device}`, `-mdfp=${dfp}`];
-  if (kindOf(file) === "c") return { executable: tools.xc8cc, args: [...common, ...extra, "-o", `${stem}.elf`, file] };
+  const files = projectFiles(file);
+  if (kindOf(file) === "c") return { executable: tools.xc8cc, args: [...common, ...extra, "-o", `${stem}.elf`, ...files] };
   // solo `.S` en mayúscula pasa por el preprocesador sin pedirlo (hace falta para `#include <xc.inc>`)
   const preprocess = file.endsWith(".S") ? [] : ["-xassembler-with-cpp"];
-  return { executable: tools.picAs, args: [...common, ...preprocess, ...linkerOptions(text), ...extra, "-o", `${stem}.elf`, file] };
+  return { executable: tools.picAs, args: [...common, ...preprocess, ...linkerOptions(text), ...extra, "-o", `${stem}.elf`, ...files] };
 }
 
 /** `archivo:línea:columna: error: texto` (C) y `archivo:línea:: warning: (n) texto` (PIC-AS), del archivo compilado. */

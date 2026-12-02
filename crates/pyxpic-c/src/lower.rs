@@ -20,7 +20,7 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 fn ir_type(t: CType) -> Type {
     match t {
         CType::Void => Type::Void,
-        CType::Bool => Type::Bool,
+        CType::Bool | CType::Bit => Type::Bool,
         CType::Int { bits, signed } => Type::Int { bits, signed },
         CType::Text { .. } => Type::Int { bits: 8, signed: false },
         CType::Ptr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
@@ -1356,6 +1356,17 @@ impl Lower<'_> {
                 return Ok(Value::Void);
             }
             return self.error("PYC2024", "un float no se convierte a un puntero");
+        }
+        // XC8 `__bit` no convierte por verdad lógica: conserva únicamente el
+        // bit menos significativo (`__bit b = 2` da 0).
+        if let Value::Op(src, from) = v {
+            if to == CType::Bit {
+                let src = self.operand(Value::Op(src, from), UCHAR)?;
+                let masked = self.binary_into(BinOp::BitAnd, src, Operand::Const { value: 1, ty: ir_type(UCHAR) }, UCHAR);
+                let dst = self.temp(CType::Bit);
+                self.emit(Inst::Compare { dst, op: CmpOp::Ne, lhs: masked, rhs: Operand::Const { value: 0, ty: ir_type(UCHAR) } });
+                return Ok(Value::Op(Operand::Place(dst), CType::Bit));
+            }
         }
         Ok(match v {
             _ if to == CType::Void => Value::Void,

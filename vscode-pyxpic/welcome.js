@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("node:crypto");
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
 }
@@ -11,7 +13,7 @@ function row(status) {
 
 function html(webview, extensionUri, data) {
   const css = webview.asWebviewUri(require("vscode").Uri.joinPath(extensionUri, "media", "welcome.css"));
-  const nonce = `${Date.now()}${Math.random()}`;
+  const nonce = crypto.randomBytes(16).toString("base64");
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic IDE</title></head>
 <body><main>
@@ -28,7 +30,7 @@ const STEPS = ["Buscando el compilador de PyxPic", "Leyendo los Device Packs", "
 /** La pantalla de arranque con una barra de carga; `progress` (0 a 100) y `label` llegan por `postMessage({ progress, label })`. */
 function loadingHtml(webview, extensionUri, steps = STEPS) {
   const css = webview.asWebviewUri(require("vscode").Uri.joinPath(extensionUri, "media", "welcome.css"));
-  const nonce = `${Date.now()}${Math.random()}`;
+  const nonce = crypto.randomBytes(16).toString("base64");
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic IDE</title></head>
 <body><main class="splash">
