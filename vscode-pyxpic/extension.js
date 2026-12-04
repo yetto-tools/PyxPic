@@ -52,18 +52,22 @@ function activate(context) {
   const standalone = new Set();
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.command = "pyxpic.mode";
-  // botones de la barra de estado: verificar, compilar y limpiar, visibles mientras hay un archivo PyxPic activo
+  // botones de la barra de estado: siempre visibles, para no tener que abrir la vista de PyxPic
   const buttons = [
     ["$(check) Verificar", "pyxpic.check", "PyxPic: verificar el código (pyxpic check)"],
     ["$(tools) Compilar", "pyxpic.build", "PyxPic: compilar a HEX (pyxpic build)"],
     ["$(zap) Grabar", "pyxpic.buildAndFlash", "PyxPic: compilar y grabar en el PIC con el K150 (PicBrnCraft)"],
+    ["$(plug) COM", "pyxpic.k150Port", "PyxPic: elegir el puerto COM del grabador K150 o el simulador"],
+    ["$(terminal) Serial", "pyxpic.serial.focus", "PyxPic: abrir la terminal serial"],
     ["$(trash) Limpiar", "pyxpic.clean", "PyxPic: borrar los .hex que PyxPic generó"],
   ].map(([text, command, tooltip], index) => {
     const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99 - index);
-    Object.assign(item, { text, command, tooltip });
+    const key = { "pyxpic.check": "V", "pyxpic.build": "B", "pyxpic.buildAndFlash": "F", "pyxpic.k150Port": "K", "pyxpic.serial.focus": "S", "pyxpic.clean": "C" }[command];
+    Object.assign(item, { text, command, tooltip: `${tooltip} · Ctrl+Alt+P ${key}` });
     return item;
   });
   context.subscriptions.push(statusBar, ...buttons);
+  buttons.forEach((button) => button.show());
   const targetKey = (projectFile) => `pyxpic.target:${projectFile}`;
 
   function contextFor(document) {
@@ -77,14 +81,12 @@ function activate(context) {
     const document = editor && editor.document;
     if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) {
       statusBar.hide();
-      buttons.forEach((button) => button.hide());
       return;
     }
     const ctx = contextFor(document);
     statusBar.text = modes.statusText(ctx, ctx.projectFile && path.basename(path.dirname(ctx.projectFile)));
     statusBar.tooltip = modes.statusTooltip(ctx);
     statusBar.show();
-    buttons.forEach((button) => button.show());
   }
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(refreshStatus));
 
@@ -501,8 +503,22 @@ function activate(context) {
     if (document.isDirty && !(await document.save())) return done();
     const file = document.uri.fsPath;
     const config = vscode.workspace.getConfiguration("pyxpic", document.uri);
-    const viaXc8 = config.get("cAsmCompiler", "pyxpic") === "xc8";
-    const tools = viaXc8 ? xc8.findToolchain(config.get("picAsPath", "") || undefined) : undefined;
+    let compiler = config.get("cAsmCompiler", "pyxpic");
+    const installed = compiler === "pyxpic" ? undefined : xc8.findToolchain(config.get("picAsPath", "") || undefined);
+    if (compiler === "ask") {
+      // sin XC8 instalado no hay nada que elegir
+      if (!installed) compiler = "pyxpic";
+      else {
+        const choice = await vscode.window.showQuickPick([
+          { label: "PyxPic", description: "compilador propio", value: "pyxpic" },
+          { label: "XC8 / PIC-AS", description: "Microchip", detail: `Argumentos (pyxpic.xc8Options): ${(config.get("xc8Options", []) || []).join(" ") || "ninguno"}`, value: "xc8" },
+        ], { title: `Compilar ${path.basename(file)} con…` });
+        if (!choice) return done();
+        compiler = choice.value;
+      }
+    }
+    const viaXc8 = compiler === "xc8";
+    const tools = viaXc8 ? installed : undefined;
     if (viaXc8 && !tools) {
       void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. Instálalo desde Microchip, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
       return done();
@@ -519,7 +535,15 @@ function activate(context) {
       if (!device) return done();
       await context.workspaceState.update(deviceKey(file), device);
     }
-    const dfp = viaXc8 ? xc8.findDfp(device, config.get("dfpPath", "") || undefined) : undefined;
+    let dfp;
+    if (viaXc8) {
+      try {
+        dfp = await xc8.resolveDfp(device, config.get("dfpPath", "") || undefined, path.join(context.globalStorageUri.fsPath, "dfp"));
+      } catch (error) {
+        void vscode.window.showErrorMessage(`PyxPic: ${error.message}`);
+        return done();
+      }
+    }
     if (viaXc8 && !dfp) {
       void vscode.window.showErrorMessage(`PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Instálalo con MPLAB X o indica pyxpic.dfpPath.`);
       return done();

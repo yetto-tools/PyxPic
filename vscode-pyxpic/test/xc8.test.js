@@ -91,3 +91,23 @@ for (const device of ["16F887", "16F876A", "16F628A"]) {
     assert.equal(fs.readFileSync(result.hex, "utf8").replace(/\r/g, ""), fs.readFileSync(hex, "utf8").replace(/\r/g, ""));
   });
 }
+
+test("el DFP configurado puede ser un .atpack o una carpeta que lo contiene", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic dfp "));
+  const pack = path.join(base, "Microchip.X_DFP.1.0.0.atpack");
+  fs.writeFileSync(pack, "");
+  const store = path.join(base, "store");
+  let extractions = 0;
+  const unzip = async (_tool, _args, cwd) => {
+    extractions += 1;
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, "pic16f887.h"), "");
+    return {};
+  };
+  const expected = path.join(store, "Microchip.X_DFP.1.0.0", "xc8");
+  assert.equal(await xc8.resolveDfp("16F887", pack, store, unzip), expected);
+  assert.equal(await xc8.resolveDfp("16F887", base, store, unzip), expected);
+  assert.equal(extractions, 1);
+  assert.equal(xc8.findDfp("16F887", path.dirname(expected)), expected);
+});

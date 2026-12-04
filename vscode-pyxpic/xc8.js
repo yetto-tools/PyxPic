@@ -78,19 +78,59 @@ function findToolchain(picAsPath, env = process.env) {
 
 /** La carpeta `xc8` del Device Family Pack más nuevo que conoce el chip. */
 function findDfp(device, configured, home = os.homedir()) {
-  if (configured) return configured;
   const header = path.join("pic", "include", "proc", `pic${device.toLowerCase()}.h`);
+  const known = (dir) => fs.existsSync(path.join(dir, header));
+  const inside = (base) => {
+    for (const family of versions(base).filter((name) => name.endsWith("_DFP"))) {
+      for (const version of versions(path.join(base, family))) {
+        const dfp = path.join(base, family, version, "xc8");
+        if (known(dfp)) return dfp;
+      }
+    }
+    return undefined;
+  };
+  // lo configurado puede ser la carpeta `xc8`, la de la versión o una que contenga varios packs
+  if (configured) return [configured, path.join(configured, "xc8")].find(known) || inside(configured) || configured;
   const packs = [path.join(home, ".mchp_packs", "Microchip")];
   for (const root of [...programFiles().map((p) => path.join(p, "Microchip", "MPLABX")), path.resolve("/Microchip/MPLABX")]) {
     packs.push(...versions(root).map((v) => path.join(root, v, "packs", "Microchip")));
   }
   for (const base of packs) {
-    for (const family of versions(base).filter((name) => name.endsWith("_DFP"))) {
-      for (const version of versions(path.join(base, family))) {
-        const dfp = path.join(base, family, version, "xc8");
-        if (fs.existsSync(path.join(dfp, header))) return dfp;
-      }
+    const dfp = inside(base);
+    if (dfp) return dfp;
+  }
+  return undefined;
+}
+
+/**
+ * Como `findDfp`, pero si lo configurado es un `.atpack` (o una carpeta que solo tiene `.atpack`) lo extrae en `store`.
+ * Un `.atpack` es un ZIP; se extrae una vez y se reutiliza.
+ */
+async function resolveDfp(device, configured, store, run = runTool) {
+  if (!configured) return findDfp(device);
+  let packs = [];
+  if (/\.atpack$/i.test(configured)) packs = [configured];
+  else {
+    const found = findDfp(device, configured);
+    if (found !== configured || fs.existsSync(path.join(found, "pic"))) return found;
+    packs = versions(configured).filter((name) => /\.atpack$/i.test(name)).map((name) => path.join(configured, name));
+  }
+  for (const pack of packs) {
+    const target = path.join(store, path.parse(pack).name);
+    if (!fs.existsSync(target)) {
+      // se extrae aparte y se renombra al final: una extracción a medias no se reutiliza
+      const partial = `${target}.partial`;
+      fs.rmSync(partial, { recursive: true, force: true });
+      fs.mkdirSync(partial, { recursive: true });
+      // en Windows, el tar del sistema (bsdtar) lee ZIP; el de Git, que puede estar antes en el PATH, no
+      const [tool, args] = process.platform === "win32" ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack, "-C", partial]]
+        : process.platform === "darwin" ? ["tar", ["-xf", pack, "-C", partial]] : ["unzip", ["-q", pack, "-d", partial]];
+      const result = await run(tool, args, partial);
+      if (result.error) throw new Error(`no se pudo extraer ${pack}: ${result.stderr || result.error.message}`);
+      fs.renameSync(partial, target);
     }
+    const dfp = findDfp(device, target);
+    if (dfp !== target) return dfp;
   }
   return undefined;
 }
@@ -195,4 +235,4 @@ function runTool(executable, args, cwd) {
   });
 }
 
-module.exports = { kindOf, findToolchain, findDfp, chipName, declaredDevice, linkerOptions, layout, command, diagnostics, hasResetVector, build };
+module.exports = { kindOf, findToolchain, findDfp, resolveDfp, chipName, declaredDevice, linkerOptions, layout, command, diagnostics, hasResetVector, build };
