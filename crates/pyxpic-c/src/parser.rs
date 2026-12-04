@@ -439,6 +439,9 @@ impl Parser<'_> {
                 }
                 loop {
                     let (ty, name, pre) = if self.text() == ":" { (self.pointer(base, s.is_const)?, String::new(), None) } else { self.declarator(base, s.is_const)? };
+                    if ty == CType::Bit {
+                        return self.error("un miembro de struct o union no puede ser __bit (usa un campo de bits)");
+                    }
                     let len = if let Some(Some(e)) = &pre {
                         match self.const_value(e) {
                             Some(n) if (1..=255).contains(&n) => Some(n as u32),

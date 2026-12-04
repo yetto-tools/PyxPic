@@ -472,7 +472,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().chain(std::iter::once(&POINTERS)).enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS]).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -488,17 +488,19 @@ fn programs_behave_like_the_xc8_build() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
-#[test]
-fn xc8_bit_keeps_only_the_least_significant_bit_on_conversion() {
-    let source = source_of(
-        r#"
-__bit even = 2;
-__bit odd = 3;
+/// Programa de `__bit` (#98): tambien entra en la comparacion con XC8.
+const BITS: (&str, &str, &[u8]) = (
+    "__bit",
+    r#"
+__bit even;
+__bit odd;
 void main(void) {
     INIT();
+    even = 2;
+    odd = 3;
     OUT(even);
     OUT(odd);
-    __bit runtime;
+    static __bit runtime;
     runtime = i_de(2);
     OUT(runtime);
     runtime = i_de(3);
@@ -506,8 +508,30 @@ void main(void) {
     FIN();
 }
 "#,
-    );
-    assert_eq!(run(&ours("__bit", &source), "__bit"), vec![0, 1, 0, 1]);
+    &[0, 1, 0, 1],
+);
+
+#[test]
+fn xc8_bit_keeps_only_the_least_significant_bit_on_conversion() {
+    assert_eq!(run(&ours(BITS.0, &source_of(BITS.1)), BITS.0), BITS.2);
+}
+
+/// Lo que XC8 rechaza de `__bit` tambien da error aqui.
+#[test]
+fn xc8_bit_restrictions_are_errors() {
+    for (what, body) in [
+        ("local", "void main(void) { __bit b; b = 1; }"),
+        ("parametro", "void f(__bit b) { PORTB = b; } void main(void) { f(1); }"),
+        ("inicializado", "__bit b = 1; void main(void) {}"),
+        ("static inicializado", "void main(void) { static __bit b = 1; }"),
+        ("arreglo", "__bit b[4]; void main(void) {}"),
+        ("sizeof", "__bit b; void main(void) { PORTB = sizeof(b); }"),
+        ("sizeof de tipo", "void main(void) { PORTB = sizeof(__bit); }"),
+        ("miembro", "struct { __bit a; } s; void main(void) {}"),
+    ] {
+        let source = source_of(body);
+        assert!(pyxpic_c::compile_object("t.c", &source, &options()).is_err(), "{what} compilo");
+    }
 }
 
 #[test]

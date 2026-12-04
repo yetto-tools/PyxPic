@@ -367,6 +367,7 @@ impl Lower<'_> {
                 Some(Symbol::Const(v, t)) => Some(Value::Const(*v, *t)),
                 _ => None,
             },
+            ExprKind::SizeofType(CType::Bit) => return self.error("PYC2026", "sizeof no se aplica a __bit"),
             ExprKind::SizeofType(t) => Some(Value::Const(i128::from(self.type_size(*t)), UINT)),
             ExprKind::Sizeof(inner) => Some(Value::Const(i128::from(self.size_of(inner)?), UINT)),
             ExprKind::Cast(t, inner) => match self.evaluate(inner)? {
@@ -499,6 +500,9 @@ impl Lower<'_> {
     }
 
     fn size_of(&self, e: &Expr) -> Result<u32> {
+        if self.static_type(e) == CType::Bit {
+            return self.error("PYC2026", "sizeof no se aplica a __bit");
+        }
         if let Some(id) = self.struct_id_of(e) {
             return Ok(self.struct_size(id));
         }
@@ -634,6 +638,10 @@ impl Lower<'_> {
     fn static_symbol(&mut self, v: &VarDecl, name: String) -> Result<Symbol> {
         if v.is_eeprom {
             return self.eeprom_var(v);
+        }
+        // las mismas restricciones que XC8 (errores 698 y 732)
+        if v.ty == CType::Bit && (v.init.is_some() || v.array.is_some()) {
+            return self.error("PYC2026", format!("'{}': un __bit no se inicializa al declararlo ni forma arreglos", v.name));
         }
         if matches!(v.ty, CType::Struct { .. }) {
             return self.struct_var(v, name, false);
@@ -1261,6 +1269,9 @@ impl Lower<'_> {
             return self.error("PYC2009", "main no tiene parametros");
         }
         for (name, ty) in &f.params {
+            if *ty == CType::Bit {
+                return self.error("PYC2026", format!("'{name}': un parametro no puede ser __bit"));
+            }
             self.body.locals.push(Local { name: name.clone(), ty: ir_type(*ty), is_param: true });
             let place = Place::Local((self.body.locals.len() - 1) as u32);
             if !name.is_empty() && self.body.scopes[0].insert(name.clone(), Symbol::Var(place, *ty)).is_some() {
@@ -2936,6 +2947,9 @@ impl Lower<'_> {
         self.line = v.line;
         if v.is_extern {
             return self.unsupported("extern dentro de una funcion");
+        }
+        if v.ty == CType::Bit && !v.is_static {
+            return self.error("PYC2026", format!("'{}': una variable __bit tiene que ser global o static", v.name));
         }
         let symbol = if v.is_static || (v.is_const && (v.array.is_some() || v.init.is_some())) {
             // `static` y las constantes viven fuera de la funcion; una `const` con valor no constante se trata como variable
