@@ -109,7 +109,8 @@ pub struct AsmEnv {
     pub data_classes: BTreeMap<String, Vec<(u32, u32)>>,
     /// Opciones `-pNOMBRE=dir[,siguiente...]` del enlazador: psect, direccion y psects que le siguen.
     pub placements: Vec<(String, u32, Vec<String>)>,
-    /// `--fixupoverflow=ignore`: los operandos se truncan en vez de dar error.
+    /// Los operandos que no caben se truncan en vez de dar error. Es lo que hace pic-as 4.00 por omision (comprobado: `clrf` de una variable de
+    /// otro banco o `movlw 256` ensamblan con la mascara); solo `-Wl,--fixupoverflow=error` los vuelve errores.
     pub fixup_ignore: bool,
 }
 
@@ -125,7 +126,7 @@ impl Default for AsmEnv {
             program_words: 0x2000,
             data_classes: BTreeMap::new(),
             placements: Vec::new(),
-            fixup_ignore: false,
+            fixup_ignore: true,
         }
     }
 }
@@ -191,7 +192,11 @@ impl AsmEnv {
                 self.fixup_ignore = true;
                 continue;
             }
-            let body = o.strip_prefix("-p").or_else(|| o.strip_prefix("-P")).ok_or_else(|| format!("opcion del enlazador no soportada: '{o}' (se admiten -pNOMBRE=dir y --fixupoverflow=ignore)"))?;
+            if o == "--fixupoverflow=error" {
+                self.fixup_ignore = false;
+                continue;
+            }
+            let body = o.strip_prefix("-p").or_else(|| o.strip_prefix("-P")).ok_or_else(|| format!("opcion del enlazador no soportada: '{o}' (se admiten -pNOMBRE=dir y --fixupoverflow=ignore|warn|lstwarn|error)"))?;
             let mut parts = body.split(',');
             let first = parts.next().unwrap_or("");
             let (name, addr) = first.split_once('=').ok_or_else(|| format!("'{o}': se esperaba -pNOMBRE=direccion"))?;
@@ -2358,11 +2363,12 @@ fn build(m: &str, ops: &[Vec<T>], ctx: &Ctx, col: usize, ignore: bool) -> Result
         Shape::K => {
             want(1, &format!("{m} k"))?;
             let k = val(0)?;
-            // -128..-1 es el complemento a dos (`addlw -1`), como PIC-AS; lo que no cabe en 8 bits se rechaza
-            if !(-128..=255).contains(&k) {
+            // -128..-1 es el complemento a dos (`addlw -1`). Lo que no cabe en 8 bits se trunca como en pic-as 4.00 (`movlw 256` da 0x3000 y
+            // `movlw -129` da 0x307F, comprobado); con `--fixupoverflow=error` es un error
+            if !ignore && !(-128..=255).contains(&k) {
                 return err(line, opcol(0), "ASM004", format!("literal {k} fuera de -128..=255"));
             }
-            let k = k as u8;
+            let k = (k & 0xFF) as u8;
             match m {
                 "ADDLW" => Addlw(k),
                 "ANDLW" => Andlw(k),

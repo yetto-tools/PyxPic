@@ -427,16 +427,38 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     };
     // el ensamblador en linea usa los nombres como direcciones sin cambiar de banco: lo que nombra se queda en el banco 0
     let asm_texts: Vec<&str> = live.iter().filter_map(|&fi| m.functions[fi].asm.as_ref().map(|a| a.text.as_str())).collect();
+    // las que tienen direccion fija no se reparten: se reservan donde piden
+    let fixed_of = |t: pyxpic_ir::ir::AddrTarget| m.absolute.iter().find(|(x, _)| *x == t).map(|(_, a)| *a);
+    let mut fixed_blocks: Vec<(usize, u16, usize)> = Vec::new();
     let mut globals = Vec::new();
-    for g in &m.globals {
+    for (gi, g) in m.globals.iter().enumerate() {
         if g.is_const {
             globals.push(None); // las constantes se sustituyen por su valor al compilar: no ocupan RAM
             continue;
         }
         let n = size(g.ty)?;
-        globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name)))));
+        match fixed_of(pyxpic_ir::ir::AddrTarget::Global(gi as u32)) {
+            Some(a) => {
+                let b = take(0, false);
+                fixed_blocks.push((b, a, n));
+                globals.push(Some(b));
+            }
+            None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name))))),
+        }
     }
-    let arrays: Vec<usize> = m.arrays.iter().map(|(_, n)| take(*n, false)).collect();
+    let arrays: Vec<usize> = m
+        .arrays
+        .iter()
+        .enumerate()
+        .map(|(ai, (_, n))| match fixed_of(pyxpic_ir::ir::AddrTarget::Array(ai)) {
+            Some(a) => {
+                let b = take(0, false);
+                fixed_blocks.push((b, a, *n));
+                b
+            }
+            None => take(*n, false),
+        })
+        .collect();
     // los locales de una funcion en ensamblador (y todos sin `overlay`) tienen byte fijo; el resto se reparte despues segun cuando estan vivos
     let mut locals: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
     let mut temps: HashMap<usize, Vec<Option<usize>>> = HashMap::new();
@@ -483,8 +505,27 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     let returns32 = |isr: bool| live.iter().filter(|fi| isr_ctx.contains(fi) == isr).any(|&fi| m.functions[fi].ret.bits() == 32);
     let ret_hi = [returns32(false), returns32(true)].map(|r| r.then(|| take(2, true)));
 
-    let addr = place_blocks(&blocks, &opts.ram)?;
+    // la RAM que dejan libre las variables de direccion fija
+    let reserved: BTreeSet<u16> = fixed_blocks.iter().flat_map(|&(_, a, n)| (0..n as u16).map(move |k| a + k)).collect();
+    let mut free_ram: Vec<(u16, u16)> = Vec::new();
+    for &(lo, hi) in &opts.ram {
+        let mut start = lo;
+        for &r in reserved.range(lo..=hi) {
+            if r > start {
+                free_ram.push((start, r - 1));
+            }
+            start = r + 1;
+        }
+        if start <= hi && start >= lo {
+            free_ram.push((start, hi));
+        }
+    }
+    let mut addr = place_blocks(&blocks, &free_ram)?;
+    for &(b, a, _) in &fixed_blocks {
+        addr[b] = a;
+    }
     let mut used: BTreeSet<u16> = blocks.iter().zip(&addr).flat_map(|(b, &a)| (0..b.len as u16).map(move |k| a + k)).collect();
+    used.extend(&reserved);
     let at = |i: Option<usize>| i.map_or(0, |i| addr[i]);
     let all = |v: Vec<usize>| v.into_iter().map(|i| addr[i]).collect::<Vec<u16>>();
     let mut locals: HashMap<usize, Vec<u16>> = locals.into_iter().map(|(f, v)| (f, v.into_iter().map(at).collect())).collect();
@@ -551,6 +592,65 @@ fn place_overlay(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Op
         }
     }
     Ok(graph.items.iter().zip(address).zip(sizes).map(|((&item, a), n)| (item, a.unwrap_or(0), n)).collect())
+}
+
+/// Con varias paginas una funcion no puede cruzar el limite de 2048 palabras, y colocarlas en el orden en que salen deja relleno en cada
+/// pagina. Dentro de cada tramo de funciones seguidas se elige, para el hueco que queda en la pagina, la mas grande que cabe (y si ninguna
+/// cabe, la mas grande en la pagina siguiente). Las funciones no dependen de su posicion: todas las llamadas llevan su `PageSet`.
+fn reorder_functions(items: &mut Vec<Item>) {
+    let words = |it: &Item| match it {
+        Item::Inst(_) | Item::Goto(_) | Item::Call(_) | Item::HighOf(_) | Item::Data(..) => 1u32,
+        Item::PageSet(_) | Item::PageHere => 2,
+        _ => 0,
+    };
+    let n = items.len();
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+    let mut pc = 0u32;
+    let mut i = 0;
+    while i < n {
+        if !matches!(items[i], Item::FuncStart(_)) {
+            match items[i] {
+                Item::Org(a) => pc = a,
+                Item::RomPad(k) => {
+                    let first = pc + 1;
+                    if (first & 0xFF) + k > 256 {
+                        pc = first | 0xFF;
+                    }
+                }
+                ref other => pc += words(other),
+            }
+            order.push(i);
+            i += 1;
+            continue;
+        }
+        // un tramo de funciones seguidas: (inicio, fin sin incluir, palabras)
+        let mut blocks: Vec<(usize, usize, u32)> = Vec::new();
+        let mut j = i;
+        while j < n && matches!(items[j], Item::FuncStart(_)) {
+            let start = j;
+            let mut size = 0;
+            while j < n && !matches!(items[j], Item::FuncEnd) {
+                size += words(&items[j]);
+                j += 1;
+            }
+            j += 1;
+            blocks.push((start, j.min(n), size));
+        }
+        while !blocks.is_empty() {
+            let room = 0x800 - (pc & 0x7FF);
+            let fitting = blocks.iter().enumerate().filter(|(_, b)| b.2 <= room).max_by_key(|(_, b)| b.2).map(|(k, _)| k);
+            let k = fitting.unwrap_or_else(|| blocks.iter().enumerate().max_by_key(|(_, b)| b.2).map(|(k, _)| k).expect("hay bloques"));
+            let (start, end, size) = blocks.remove(k);
+            if (pc & 0x7FF) + size > 0x800 {
+                pc = (pc + 0x7FF) & !0x7FF;
+            }
+            pc += size;
+            order.extend(start..end);
+        }
+        i = j;
+    }
+    let old: Vec<Item> = std::mem::take(items);
+    *items = order.into_iter().map(|k| old[k]).collect();
 }
 
 // ---- grafo de llamadas -----------------------------------------------------------------------
@@ -951,32 +1051,16 @@ impl<'a> Gen<'a> {
                     return self.var_shift(&d, op, signed, lhs, rhs);
                 };
                 let l = self.bytes(lhs)?;
-                for i in 0..n {
-                    self.ld(l[i]);
-                    self.st(d[i]);
-                }
                 let signed = self.m.place_ty(self.f(), dst).is_signed();
-                for _ in 0..k {
-                    match (op, signed) {
-                        (BinOp::Shl, _) => {
-                            self.asm.i(Bcf(STATUS, BIT_C));
-                            for &r in &d {
-                                self.mem(r, |f| Rlf(f, F));
-                            }
-                        }
-                        (_, false) => {
-                            self.asm.i(Bcf(STATUS, BIT_C));
-                            for &r in d.iter().rev() {
-                                self.mem(r, |f| Rrf(f, F));
-                            }
-                        }
-                        (_, true) => {
-                            let hi = *d.last().unwrap();
-                            self.mem(hi, |f| Rlf(f, W)); // C = signo
-                            for &r in d.iter().rev() {
-                                self.mem(r, |f| Rrf(f, F));
-                            }
-                        }
+                if op == BinOp::Shl || !signed {
+                    self.shift_const(&d, &l, op, k.try_into().unwrap_or(usize::MAX));
+                } else {
+                    for i in 0..n {
+                        self.ld(l[i]);
+                        self.st(d[i]);
+                    }
+                    for _ in 0..k {
+                        self.shift_step(&d, op, true);
                     }
                 }
             }
@@ -1436,6 +1520,10 @@ impl<'a> Gen<'a> {
             I::Spi { call, dst, arg } => self.spi(call, *dst, arg.as_ref()),
             I::Uart { call, dst, arg } => self.uart(call, *dst, arg.as_ref()),
             I::RomGet { dst, rom, index } => self.rom_get(*dst, *rom, index),
+            I::FuncAddr { .. } | I::CallIndirect { .. } => return unsupported("un puntero a funcion sin resolver (falta indirect::resolve antes del backend)"),
+            I::AddrOf { dst, target } => self.addr_of(*dst, *target),
+            I::Load { dst, ptr } => self.load_ptr(*dst, ptr),
+            I::Store { ptr, value } => self.store_ptr(ptr, value),
             I::ArrGet { dst, arr, index } => self.arr_get(*dst, *arr, index),
             I::ArrSet { arr, index, value } => self.arr_set(*arr, index, value),
             I::PinCfg { pin, output } => self.pin_cfg(*pin, *output),
@@ -1618,14 +1706,20 @@ impl<'a> Gen<'a> {
 
 /// Compila un modulo de IR a una imagen de memoria de programa lista para escribir como HEX.
 pub fn compile(m: &Module, opts: &Options) -> Result<Compiled, CodegenError> {
-    match compile_mode(m, opts, false) {
+    match compile_mode(m, opts, 0) {
         // no cabe en una pagina de 2048 palabras: se vuelve a generar cargando PCLATH en cada llamada
-        Err(CodegenError::TooLarge { .. }) if opts.program_words as usize > PAGE_WORDS => compile_mode(m, opts, true),
+        Err(CodegenError::TooLarge { .. }) if opts.program_words as usize > PAGE_WORDS => match compile_mode(m, opts, 1) {
+            // y si aun no cabe, con las funciones reordenadas por tamano para perder menos flash en el relleno entre paginas
+            Err(CodegenError::TooLarge { .. }) => compile_mode(m, opts, 2),
+            other => other,
+        },
         other => other,
     }
 }
 
-fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, CodegenError> {
+/// `mode`: 0 una sola pagina, 1 varias paginas, 2 varias paginas con las funciones reordenadas por tamano.
+fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, CodegenError> {
+    let multi = mode > 0;
     if !SUPPORTED_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(&opts.device)) {
         return Err(CodegenError::Device(format!("el backend PIC14 aun no soporta '{}' (soportados: {}): falta su mapa de registros (#22)", opts.device, SUPPORTED_DEVICES.join(", "))));
     }
@@ -1655,7 +1749,7 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     let saves_fsr = live
         .iter()
         .filter(|fi| isr_ctx.contains(fi))
-        .any(|&fi| m.functions[fi].blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. }))));
+        .any(|&fi| m.functions[fi].blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. } | pyxpic_ir::ir::Inst::Load { .. } | pyxpic_ir::ir::Inst::Store { .. }))));
     let mut g = Gen {
         m,
         al,
@@ -1726,7 +1820,7 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
         g.asm.i(Bcf(STATUS, BIT_RP0));
     }
     for (i, gl) in m.globals.iter().enumerate() {
-        if gl.is_const {
+        if gl.is_const || m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Global(i as u32)) {
             continue;
         }
         let n = size(gl.ty)?;
@@ -1744,6 +1838,9 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     }
     // los arreglos de RAM empiezan en cero (o con su inicializador): hasta 4 elementos con CLRF; mas, un bucle con FSR (sin contador)
     for (ai, (_, n)) in m.arrays.iter().enumerate() {
+        if m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Array(ai)) {
+            continue;
+        }
         let base = g.al.arrays[ai];
         if let Some(init) = m.array_inits.get(ai).filter(|v| !v.is_empty()) {
             // con valores iniciales: MOVLW/MOVWF por cada elemento distinto de cero (CLRF para los ceros)
@@ -1793,7 +1890,12 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
         g.call_to(l); // la funcion @init_device va antes de main
     }
     let main_label = g.fn_labels[&main];
-    g.call_to(main_label);
+    let main_returns = m.functions[main].blocks.iter().any(|b| matches!(b.term, Terminator::Return(_)));
+    if main_returns {
+        g.call_to(main_label);
+    } else {
+        g.asm.goto(main_label);
+    }
     g.asm.place(halt);
     g.asm.i(Sleep);
     g.asm.goto(halt);
@@ -1809,6 +1911,9 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     g.emit_runtime();
 
     lower_banks(&mut g.asm)?;
+    if mode == 2 {
+        reorder_functions(&mut g.asm.items);
+    }
 
     // ---- ensamblado: direcciones y etiquetas ----
     let mut addr_of = vec![None::<u32>; g.asm.names.len()];
@@ -1919,6 +2024,16 @@ fn compile_mode(m: &Module, opts: &Options, multi: bool) -> Result<Compiled, Cod
     }
     for (addr, word) in &opts.config {
         image.set(*addr, *word).expect("config");
+    }
+    // datos iniciales de la EEPROM: como XC8, un byte por palabra (byte alto 0) desde la palabra 0x2100
+    for (offset, bytes) in &m.eeprom {
+        for (k, &b) in bytes.iter().enumerate() {
+            let at = *offset as usize + k;
+            if at >= 256 {
+                return unsupported(format!("la EEPROM tiene 256 bytes y los datos llegan a la posicion {at}"));
+            }
+            image.set(0x2100 + at as u32, u16::from(b)).map_err(|_| CodegenError::Unsupported(format!("la posicion {at} de la EEPROM se define dos veces")))?;
+        }
     }
 
     // ---- listado ----
@@ -2210,6 +2325,80 @@ impl<'a> Gen<'a> {
         if high {
             self.asm.i(Bcf(STATUS, BIT_IRP));
         }
+    }
+
+    /// `dst = &objeto`: la direccion (9 bits) como constante de dos bytes.
+    fn addr_of(&mut self, dst: Place, target: pyxpic_ir::ir::AddrTarget) -> Result<(), CodegenError> {
+        use pyxpic_ir::ir::AddrTarget as T;
+        let addr = match target {
+            T::Local(i) => self.place_addr(Place::Local(i)),
+            T::Global(i) => self.place_addr(Place::Global(i)),
+            T::Array(i) => self.al.arrays[i],
+        };
+        let d = self.regs(dst)?;
+        self.ld(B::Imm(addr as u8));
+        self.st(d[0]);
+        self.ld(B::Imm((addr >> 8) as u8));
+        self.st(d[1]);
+        Ok(())
+    }
+
+    /// `FSR` e `IRP` apuntando a `ptr` (u16: el bit 8 es `IRP`). Devuelve si `IRP` pudo quedar en 1 (hay que borrarlo despues).
+    fn point_fsr(&mut self, ptr: &Operand) -> Result<bool, CodegenError> {
+        let b = self.bytes(ptr)?;
+        self.ld(b[0]);
+        self.asm.i(Movwf(FSR));
+        match b[1] {
+            B::Imm(k) => {
+                let high = k & 1 != 0;
+                self.asm.i(if high { Bsf(STATUS, BIT_IRP) } else { Bcf(STATUS, BIT_IRP) });
+                Ok(high)
+            }
+            B::Reg(r) => {
+                // el byte alto pasa por la RAM comun: entre BTFSC y BSF no puede entrar un cambio de banco
+                let s = self.scratch() as u8;
+                self.mem(r, |f| Movf(f, W));
+                self.asm.i(Movwf(s));
+                self.asm.i(Bcf(STATUS, BIT_IRP));
+                self.asm.i(Btfsc(s, 0));
+                self.asm.i(Bsf(STATUS, BIT_IRP));
+                Ok(true)
+            }
+        }
+    }
+
+    /// `dst = *ptr`.
+    fn load_ptr(&mut self, dst: Place, ptr: &Operand) -> Result<(), CodegenError> {
+        let regs = self.regs(dst)?;
+        let high = self.point_fsr(ptr)?;
+        for (k, r) in regs.iter().enumerate() {
+            if k > 0 {
+                self.asm.i(Incf(FSR, F));
+            }
+            self.asm.i(Movf(INDF, W));
+            self.st(*r);
+        }
+        if high {
+            self.asm.i(Bcf(STATUS, BIT_IRP));
+        }
+        Ok(())
+    }
+
+    /// `*ptr = value`.
+    fn store_ptr(&mut self, ptr: &Operand, value: &Operand) -> Result<(), CodegenError> {
+        let v = self.bytes(value)?;
+        let high = self.point_fsr(ptr)?;
+        for (k, b) in v.iter().enumerate() {
+            if k > 0 {
+                self.asm.i(Incf(FSR, F));
+            }
+            self.ld(*b);
+            self.asm.i(Movwf(INDF));
+        }
+        if high {
+            self.asm.i(Bcf(STATUS, BIT_IRP));
+        }
+        Ok(())
     }
 
     /// `dst = ARR[index]`: un indice constante es un acceso directo; uno variable, con `FSR` e `INDF`.
@@ -2882,6 +3071,42 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// Desplazamiento constante optimizado: mueve bytes completos y rota solo el resto de bits.
+    /// La derecha con signo conserva la ruta anterior para no cambiar su extension de signo.
+    fn shift_const(&mut self, d: &[u16], l: &[B], op: BinOp, k: usize) {
+        let n = d.len();
+        let width = n * 8;
+        if k >= width {
+            for &r in d {
+                self.mem(r, Clrf);
+            }
+            return;
+        }
+        let bytes = k / 8;
+        if op == BinOp::Shl {
+            for i in (0..n).rev() {
+                if i >= bytes {
+                    self.ld(l[i - bytes]);
+                    self.st(d[i]);
+                } else {
+                    self.mem(d[i], Clrf);
+                }
+            }
+        } else {
+            for i in 0..n {
+                if i + bytes < n {
+                    self.ld(l[i + bytes]);
+                    self.st(d[i]);
+                } else {
+                    self.mem(d[i], Clrf);
+                }
+            }
+        }
+        for _ in 0..(k % 8) {
+            self.shift_step(d, op, false);
+        }
+    }
+
     /// `x << n` / `x >> n` con `n` en una variable: un bucle en linea (sin CALL ni RAM propia; usa el byte de trabajo del
     /// contexto). La cantidad se acota al ancho del tipo: un desplazamiento de `8 * bytes` o mas da 0 (o el signo).
     fn var_shift(&mut self, d: &[u16], op: BinOp, signed: bool, lhs: &Operand, rhs: &Operand) -> Result<(), CodegenError> {
@@ -2955,9 +3180,7 @@ impl<'a> Gen<'a> {
                                 self.ld(o[i]);
                                 self.st(d[i]);
                             }
-                            for _ in 0..k {
-                                self.shift_step(&d, BinOp::Shl, false);
-                            }
+                            self.shift_const(&d, &o, BinOp::Shl, k as usize);
                         }
                         _ => {
                             for &r in &d {
@@ -2974,9 +3197,7 @@ impl<'a> Gen<'a> {
                             self.ld(l[i]);
                             self.st(d[i]);
                         }
-                        for _ in 0..k {
-                            self.shift_step(&d, BinOp::Shr, false);
-                        }
+                        self.shift_const(&d, &l, BinOp::Shr, k as usize);
                     } else {
                         let mask = (1u64 << k) - 1;
                         for i in 0..n {

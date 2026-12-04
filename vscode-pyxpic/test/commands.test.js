@@ -82,7 +82,7 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   const sections = actionTree.getChildren();
   assert.deepEqual(sections.map((section) => section.label), ["Proyecto", "Construir", "Grabador K150", "Entorno"]);
   assert.deepEqual(actionTree.getChildren(sections[0]).map((action) => action.command), ["pyxpic.welcome", "pyxpic.newProject", "pyxpic.openProject", "pyxpic.openFile", "pyxpic.examples"]);
-  assert.deepEqual(actionTree.getChildren(sections[1]).map((action) => action.command), ["pyxpic.check", "pyxpic.build", "pyxpic.clean", "pyxpic.selectTarget", "pyxpic.retarget", "pyxpic.projectCheck", "pyxpic.status"]);
+  assert.deepEqual(actionTree.getChildren(sections[1]).map((action) => action.command), ["pyxpic.check", "pyxpic.build", "pyxpic.buildAndFlash", "pyxpic.clean", "pyxpic.selectTarget", "pyxpic.retarget", "pyxpic.projectCheck", "pyxpic.status"]);
   assert.deepEqual(actionTree.getChildren(sections[3]).map((action) => action.command), ["pyxpic.selectCompiler", "pyxpic.selectDevices", "pyxpic.selectPicAs", "pyxpic.settings"]);
   assert.ok(webviews.has("pyxpic.pinout"));
   assert.ok(webviews.has("pyxpic.resources"));
@@ -209,4 +209,59 @@ test("PyxPic BASIC (.bas): lenguaje, gramatica, ayuda, completado y dispositivo 
   for (const word of ["device", "clock", "baud", "symbol", "dim", "high", "pause", "readadc10", "read", "write", "pwmout", "sertxd", "serrxd"]) assert.ok(language.basicInfo[word], word);
   const d = language.diagnostics("t.bas:3:6: error[PYB0040]: 300 no cabe en un BYTE (0 a 255)\n", "t.bas");
   assert.deepEqual(d, [{ line: 2, column: 5, severity: "error", code: "PYB0040", message: "300 no cabe en un BYTE (0 a 255)" }]);
+});
+
+test("la pantalla de arranque tiene una barra de carga con sus pasos y se actualiza por mensajes", () => {
+  const Module = require("node:module");
+  const original = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "vscode") return { Uri: { joinPath: (_base, ...parts) => ({ toString: () => parts.join("/") }) } };
+    return original.call(this, request, ...rest);
+  };
+  try {
+    const welcome = require("../welcome");
+    const webview = { cspSource: "csp", asWebviewUri: (u) => u.toString() };
+    const html = welcome.loadingHtml(webview, {});
+    assert.match(html, /role="progressbar"/);
+    assert.match(html, /aria-valuenow="0"/);
+    assert.equal((html.match(/<li data-step=/g) || []).length, welcome.STEPS.length);
+    assert.match(html, /addEventListener\('message'/);
+    assert.match(html, /Content-Security-Policy/);
+    const nonce = /script-src 'nonce-([^']+)'/.exec(html)[1];
+    assert.match(nonce, /^[A-Za-z0-9+/]+={0,2}$/);
+    assert.equal(html.split(`nonce="${nonce}"`).length - 1, 1);
+  } finally {
+    Module._load = original;
+  }
+});
+
+test("la pantalla de bienvenida permite accionar todos sus botones con un nonce CSP valido", () => {
+  const Module = require("node:module");
+  const original = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === "vscode") return { Uri: { joinPath: (_base, ...parts) => ({ toString: () => parts.join("/") }) } };
+    return original.call(this, request, ...rest);
+  };
+  try {
+    const welcome = require("../welcome");
+    const webview = { cspSource: "csp", asWebviewUri: (u) => u.toString() };
+    const output = welcome.html(webview, {}, {
+      projectText: "Proyecto de prueba",
+      device: "PIC16F887",
+      tools: [
+        { name: "Compilador PyxPic", value: "pyxpic", detail: "Listo", state: "Listo", kind: "ready", action: "Elegir compilador", command: "selectCompiler" },
+        { name: "Device Packs", value: "devices", detail: "Listo", state: "Listo", kind: "ready", action: "Elegir carpeta", command: "selectDevices" },
+      ],
+    });
+    for (const command of ["newProject", "openProject", "openFile", "openExample", "check", "build", "refresh", "selectCompiler", "selectDevices"]) {
+      assert.match(output, new RegExp(`data-command="${command}"`), command);
+    }
+    const nonce = /script-src 'nonce-([^']+)'/.exec(output)[1];
+    assert.match(nonce, /^[A-Za-z0-9+/]+={0,2}$/);
+    assert.equal(output.split(`nonce="${nonce}"`).length - 1, 1);
+    assert.match(output, /acquireVsCodeApi\(\)/);
+    assert.match(output, /postMessage\(\{command:control\.dataset\.command\}\)/);
+  } finally {
+    Module._load = original;
+  }
 });

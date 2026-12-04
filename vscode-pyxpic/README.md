@@ -47,7 +47,7 @@ Con **XC8** instalado (y el Device Family Pack del chip), la extensión compila 
 - Salida en `build/` junto al fuente: `nombre.hex` y, en C, `nombre.S` con el ensamblador de XC8. Intermedios en `build/xc8/`.
 - El PIC sale de `PROCESSOR 16F887` (ensamblador) o de un comentario `// PIC: 16F887` (C); si no está, se pregunta una vez.
 - Si el fuente usa `PSECT resetVec` o `intEntry`, se añaden sus opciones `-Wl` (0h y 4h). Otras opciones: `pyxpic.xc8Options`.
-- Se compila **un archivo**: los proyectos de varios fuentes o de MPLAB X no se contemplan. La sintaxis de MPASM antiguo no la admite PIC-AS.
+- En un `pyxpic.toml`, compila `main` y los archivos de `sources` del mismo lenguaje como una unidad; C se enlaza con XC8 y ASM se ensambla/enlaza con PIC-AS. Los proyectos `.X` de MPLAB X no se importan automáticamente y la sintaxis MPASM antiguo no la admite PIC-AS.
 
 ## Registros (`pyxpic.regs`)
 
@@ -78,7 +78,7 @@ El autocompletado y la ayuda también incluyen `CLOCK`, `Internal`, `Crystal`, `
 
 El pinout se elige automáticamente desde el código fuente y, si no hay declaración, desde el perfil activo de `pyxpic.toml`. El selector permanece disponible para inspeccionar cualquier Device Pack instalado y permite volver a **Automático**; esa elección solo cambia la vista y no modifica el proyecto. Esta versión no implementa comprobación continua mientras se escribe, informe de memoria, terminal serie, simulación visual ni depuración. El comando de compilación puede sustituir el HEX seleccionado; el diálogo de guardado es el del editor.
 
-**Seleccionar PIC-AS (opcional)** guarda su ruta para referencia; la extensión todavía no ejecuta PIC-AS ni integra otros toolchains. PyxPic no necesita XC8 para compilar.
+**Seleccionar PIC-AS (opcional)** guarda su ruta para que la extensión encuentre XC8/PIC-AS. Con `pyxpic.cAsmCompiler = "xc8"`, C usa `xc8-cc` y ASM usa `pic-as`; con `"pyxpic"` se usa el compilador local de PyxPic. PyxPic no necesita XC8 para compilar.
 
 Para verificar las pruebas: `npm test` dentro de `vscode-pyxpic` (o `node --test vscode-pyxpic/test/commands.test.js vscode-pyxpic/test/projectmode.test.js` desde la raíz; pasar la carpeta entera falla en Node 24). Necesitan la CLI compilada (`cargo build -p pyxpic-cli`).
 

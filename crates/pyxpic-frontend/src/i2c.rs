@@ -15,7 +15,7 @@ pub const SSPADD_MIN: u32 = 1;
 pub const SSPADD_MAX: u32 = 127;
 
 /// La configuracion resuelta con el reloj del sistema.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct I2cStart {
     /// La frecuencia pedida de SCL en Hz.
     pub freq: u32,
@@ -43,7 +43,7 @@ pub fn solve(fosc_hz: u32, freq: u32) -> Option<u8> {
     (SSPADD_MIN as u64..=SSPADD_MAX as u64).contains(&n).then_some(n as u8)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum I2cOp {
     /// `I2C.start(freq=N)`: SSPADD, SSPSTAT, SSPCON (SSPEN y SSPM = 1000) y SCL y SDA como entradas.
     Start(I2cStart),
@@ -59,7 +59,7 @@ pub enum I2cOp {
     Read,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct I2cCall {
     pub op: I2cOp,
 }

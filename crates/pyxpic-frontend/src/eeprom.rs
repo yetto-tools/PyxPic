@@ -15,7 +15,7 @@ pub const SIZE: usize = 256;
 /// TDEW maximo (D122) en nanosegundos: lo que el simulador tarda en terminar una escritura.
 pub const WRITE_TIME_NS: u64 = 6_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EepromOp {
     /// `EEPROM.read(a)`: el byte de la direccion `a`.
     Read,
@@ -29,7 +29,7 @@ pub enum EepromOp {
     Failed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EepromCall {
     pub op: EepromOp,
 }

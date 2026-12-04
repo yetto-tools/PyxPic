@@ -32,5 +32,5 @@ pub fn declared_device(source: &str) -> Option<String> {
 /// `true` si el programa declara su reloj (`CLOCK ...`).
 pub fn declares_clock(source: &str) -> bool {
     let mut d = Diagnostics::default();
-    parse::parse(source, &mut d).iter().any(|s| matches!(s.kind, parse::BStmtKind::Clock { .. }))
+    parse::parse(source, &mut d).iter().any(|s| matches!(s.kind, parse::BStmtKind::Clock { .. } | parse::BStmtKind::SetFreq { external: true, .. }))
 }

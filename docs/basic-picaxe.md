@@ -53,12 +53,17 @@ PyxPic BASIC parte del BASIC de PICAXE para que sus programas se reconozcan, per
 ```basic
 DEVICE PIC16F887            ' obligatorio: dice para qué PIC está escrito el programa
 CLOCK INTERNAL 8MHZ         ' la fuente y su frecuencia como literal con unidad (como `CLOCK: Internal` y `FREQUENCY: 8MHz` en Python)
+SETFREQ M8                   ' cambia inmediatamente el oscilador interno; valida las frecuencias del Device Pack
 '   CLOCK INTERNAL         -> 4 MHz (el valor de reset)         CLOCK CRYSTAL 11.0592MHZ MODE HS
 '   CLOCK EXTERNAL 8MHZ    -> señal de reloj en CLKIN           CLOCK RESONATOR 8MHZ     CLOCK RC 2MHZ
 '   la forma anterior `CLOCK INTERNAL 4 MHZ` (con espacio) sigue valiendo
 '   ajustes opcionales, uno por línea: PLL 4 · CLOCKDIVIDER 2 · CLOCKOUTPUT ON · FAILSAFE ON · CLOCKSWITCHING ON
 BAUD 9600                   ' velocidad de la UART (8N1): la de SERTXD, SERRXD y UART.write; sin esta línea son 9600
 ```
+
+`SETFREQ` sigue la forma de PICAXE: `SETFREQ K31`, `K125`, `K250`, `K500`, `M1`, `M2`, `M4`, `M8`, `M16`, `M32` o `MDEFAULT`. El cambio interno se emite en tiempo de ejecución mediante `OSCCON` y solo se aceptan las frecuencias internas que declare el Device Pack del PIC.
+
+Para una fuente externa se acepta `SETFREQ EM<n>` (por ejemplo `EM16`, `EM32` o `EM40`). `<n>` no es una lista fija: el Device Pack valida la capacidad real del PIC, selecciona automáticamente el modo compatible (`EC`, `XT`, `HS`...) y reserva los pines del oscilador. Debe aparecer al inicio del programa, antes del código ejecutable, porque el reloj externo se fija mediante las palabras de configuración y no puede cambiarse en ejecución escribiendo `OSCCON`. En el PIC16F887 `EM16` es válido y `EM32` falla porque el modo externo llega hasta 20 MHz.
 
 **Lista de variables.** `pyxpic vars programa.bas` (o `--format json`) muestra, como el IDE de PICAXE, las variables del programa: las declaradas con `DIM` y los alias de `SYMBOL` (con su tipo, la línea donde se declaran y su valor) y las predefinidas `b0`..`b27` y `w0`..`w13`, cada una marcada **usada** o **sin usar**. Solo lee el programa (no lo compila), así que sirve aunque tenga errores. En VS Code, al abrir un `.bas` aparece la vista **Variables** de PyxPic, que sigue lo que escribes sin guardar y lleva a la línea de cada declaración.
 
@@ -227,7 +232,7 @@ Los nombres de los métodos y de los objetos no distinguen mayúsculas. Un méto
 
 ## Errores
 
-Los errores propios de BASIC son `PYB0001`–`PYB0106` y salen con `archivo.bas:línea:columna`. Los demás (tipos, periféricos, pines, pila, interrupciones) son los `PYP...` de Python, con la posición en el `.bas`. Los principales:
+Los errores propios de BASIC son `PYB0001`–`PYB0110` y salen con `archivo.bas:línea:columna`. Los demás (tipos, periféricos, pines, pila, interrupciones) son los `PYP...` de Python, con la posición en el `.bas`. Los principales:
 
 | Código | Qué dice |
 |---|---|
@@ -239,6 +244,8 @@ Los errores propios de BASIC son `PYB0001`–`PYB0106` y salen con `archivo.bas:
 | `PYB0054` | el `FOR` desborda su variable |
 | `PYB0062` | `HIGH`, `LOW`... necesitan un pin (`B.0`, o un nombre de `SYMBOL`) |
 | `PYB0107`–`PYB0109` | `BAUD` repetido, no constante o combinado con `UART.start` |
+| `PYB0110` | `SETFREQ` pide una frecuencia interna que el Device Pack no admite, o el PIC no tiene `OSCCON` |
+| `PYB0111` | `SETFREQ EM<n>` no está al inicio del programa, o se intenta cambiar un reloj externo durante la ejecución |
 | `PYB0074` | uso a la vez de `wN` y `b(2N)`/`b(2N+1)` (se solapan en PICAXE) |
 | `PYP2230` / `PYP2231` | `GOTO` a una etiqueta que no está en la función / etiqueta repetida |
 

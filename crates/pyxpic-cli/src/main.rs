@@ -8,6 +8,8 @@ use pyxpic_pic14::{disassemble, Image};
 mod c;
 mod clean;
 mod debugfile;
+mod elf;
+mod link;
 mod emitasm;
 mod memory;
 mod monitor;
@@ -19,14 +21,18 @@ mod workflow;
 const USAGE: &str = "uso:
   pyxpic check [archivo.py] [opciones]
   pyxpic ir [archivo.py] [opciones]
-  pyxpic build [archivo.py] [-o salida.hex] [--emit asm] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg para depurar
+  pyxpic build [archivo.py] [-o salida.hex] [--emit asm|elf] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg (para depurar) y salida.map (mapa de memoria)
   pyxpic memory [archivo] [--details] [--format text|json] [opciones]   memoria usada por el programa (programa, RAM, pila), sin grabar nada
   pyxpic vars <archivo.bas | -> [--format text|json]     variables de un programa BASIC: predefinidas, DIM y SYMBOL, con tipo, linea y uso (- lee la entrada estandar)
   pyxpic monitor --list | --port COM3 [--baud 9600] | --sim programa     terminal serial (ver pyxpic monitor --help)
   pyxpic clean [archivo.py] [-o salida.hex] [--project pyxpic.toml] [--target perfil] [--dry-run]   borra el .hex que build escribe (solo ese archivo)
+  pyxpic build -c <archivo.c> [-o archivo.o] [--pretty] [opciones de C]   compila un objeto para enlazar despues
+  pyxpic objdump <x.o>   muestra un objeto: simbolos que exporta e importa y su IR
+  pyxpic link <a.o> [<b.o> ...] [-o salida.hex] [--listing] [--timing] [--debug] [--emit elf] [--no-opt] [--config AJUSTE=VALOR] [-mcpu=16F887]   enlaza objetos (docs/enlazador.md)
+  pyxpic build <a.c> <b.c> ... [-o salida.hex]   compila y enlaza varios archivos C
   pyxpic build|check <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]]   C (un subconjunto: docs/plan-c.md); el PIC tambien con // PIC: 16F887
   pyxpic cpp <archivo.c> [-mcpu=16F887] [-I dir] [-D NOMBRE[=valor]] [-o salida.i]   solo el preprocesador de C
-  pyxpic asm <archivo.s> [-mcpu=16F887] [-Wl,-pNOMBRE=dir,...] [-o salida.hex] [--listing]
+  pyxpic asm <archivo.s> [-mcpu=16F887] [-Wl,-pNOMBRE=dir,...] [-o salida.hex] [--listing] [--debug] [--emit elf]
   pyxpic disasm <archivo.hex> [--pic-as] [-mcpu=16F887] [--devices-dir <dir>]
   pyxpic device validate <directorio-del-pack>
   pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock DECLARACION]   crea pyxpic.toml y un main.py de partida
@@ -266,6 +272,8 @@ fn main() -> ExitCode {
         Some("disasm") => disasm(&args[1..]),
         Some("vars") => vars_cmd(&args[1..]),
         Some("asm") => asm_cmd(&args[1..]),
+        Some("link") => link::link_cmd(&args[1..]),
+        Some("objdump") => link::objdump_cmd(&args[1..]),
         Some("cpp") => c::cpp_cmd(&args[1..]),
         Some(c @ ("check" | "ir" | "build" | "memory")) => compile(c, &args[1..]),
         _ => usage(),
@@ -320,6 +328,7 @@ fn asm_cmd(args: &[String]) -> ExitCode {
     let mut out_path: Option<String> = None;
     let mut listing = false;
     let mut debug = false;
+    let mut emit_elf = false;
     let mut cpu: Option<String> = None;
     let mut devices_dir: Option<String> = None;
     let mut link_opts: Vec<String> = Vec::new();
@@ -331,6 +340,13 @@ fn asm_cmd(args: &[String]) -> ExitCode {
             "--from-mpasm" => from_mpasm = true,
             "--listing" => listing = true,
             "--debug" => debug = true,
+            "--emit" => match it.next().map(String::as_str) {
+                Some("elf") => emit_elf = true,
+                _ => {
+                    eprintln!("--emit solo admite 'elf' con asm");
+                    return ExitCode::from(2);
+                }
+            },
             "--devices-dir" => devices_dir = it.next().cloned(),
             "--device" => cpu = it.next().cloned(),
             s if s.starts_with("-mcpu=") => cpu = Some(s["-mcpu=".len()..].to_string()),
@@ -392,11 +408,20 @@ fn asm_cmd(args: &[String]) -> ExitCode {
         eprintln!("no se pudo escribir '{out_path}': {e}");
         return ExitCode::from(2);
     }
-    if debug {
+    if debug || emit_elf {
         let device = name.clone().unwrap_or_default();
         if let Err(e) = debugfile::write_assembly(&out_path, &device, &full_path(&file), &asm) {
             eprintln!("{e}");
             return ExitCode::from(2);
+        }
+    }
+    if emit_elf {
+        match elf::write_for(&out_path, debug) {
+            Ok(path) => println!("{path}: objeto ELF"),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
         }
     }
     if listing {
@@ -548,6 +573,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     let mut listing = false;
     let mut debug = false;
     let mut emit_asm = false;
+    let mut emit_elf = false;
     let mut details = false;
     let mut timing = false;
     let mut optimize = true;
@@ -569,8 +595,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             "--details" => details = true,
             "--emit" => match it.next().map(String::as_str) {
                 Some("asm") => emit_asm = true,
+                Some("elf") => emit_elf = true,
                 _ => {
-                    eprintln!("--emit solo admite 'asm'");
+                    eprintln!("--emit solo admite 'asm' o 'elf'");
                     return ExitCode::from(2);
                 }
             },
@@ -602,7 +629,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
                     }
                 }
             }
+            "--pretty" => c_args.pretty = true,
             s if s.starts_with("--") => return usage(),
+            "-c" => c_args.object = true,
             s if s.starts_with("-mcpu=") => c_args.mcpu = Some(s["-mcpu=".len()..].to_string()),
             s if s.starts_with("-I") || s.starts_with("-D") => {
                 let value = if s.len() > 2 { Some(s[2..].to_string()) } else { it.next().cloned() };
@@ -614,6 +643,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
                 }
             }
             _ if file.is_none() => file = Some(a.clone()),
+            _ if file.as_deref().is_some_and(c::is_c_source) && c::is_c_source(a) => c_args.extra.push(a.clone()),
             _ => return usage(),
         }
     }
@@ -656,7 +686,24 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
             out_path = t.output.as_ref().map(|o| o.to_string_lossy().into_owned());
         }
     }
+    if is_asm_source(&file) {
+        return compile_asm_project(cmd, &file, project.as_ref(), profile.as_ref(), device_dir.as_deref(), devices_dir.as_deref(), c_args.mcpu.as_deref(), out_path.as_deref(), listing, debug, emit_elf, settings);
+    }
     if c::is_c_source(&file) {
+        // un proyecto con `sources`: los demas .c se compilan y enlazan con el principal
+        if let Some(p) = &project {
+            let same = |a: &Path, b: &str| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y);
+            let sources = p.source_files();
+            if p.main.as_deref().is_some_and(|m| same(m, &file)) || sources.iter().any(|s| same(s, &file)) {
+                let mut all: Vec<String> = p.main.iter().chain(&sources).map(|f| f.to_string_lossy().into_owned()).filter(|f| c::is_c_source(f)).collect();
+                all.retain(|f| !same(Path::new(f), &file));
+                for f in all {
+                    if !c_args.extra.contains(&f) {
+                        c_args.extra.push(f);
+                    }
+                }
+            }
+        }
         c_args.device_dir = device_dir;
         c_args.devices_dir = devices_dir;
         c_args.profile_device = profile.as_ref().and_then(|(_, t)| t.device.clone());
@@ -666,7 +713,9 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         c_args.timing = timing;
         c_args.optimize = optimize;
         c_args.json = json;
-        c_args.debug = debug;
+        c_args.debug = debug || emit_elf;
+        c_args.emit_elf = emit_elf;
+        c_args.keep_debug = debug;
         return c::compile(cmd, &file, c_args);
     }
     if c_args.mcpu.is_some() || !c_args.include_dirs.is_empty() || !c_args.defines.is_empty() {
@@ -820,7 +869,11 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     // el listado con lineas del programa necesita la informacion de depuracion (aunque no se escriba el .pyxpicdbg)
-    let want_debug = debug || emit_asm;
+    if emit_elf && (cmd != "build" || file == "-") {
+        eprintln!("--emit elf solo vale con 'build' de un archivo");
+        return ExitCode::from(2);
+    }
+    let want_debug = debug || emit_asm || emit_elf;
     let module = if want_debug {
         pyxpic_ir::lower_debug(&program, &src, &full_path(&file), optimize)
     } else if optimize {
@@ -876,10 +929,19 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         eprintln!("no se pudo escribir '{out_path}': {e}");
         return ExitCode::from(2);
     }
-    if debug {
+    if debug || emit_elf {
         if let Err(e) = debugfile::write(&out_path, &pack.device.name, module.clock_hz, &compiled) {
             eprintln!("{e}");
             return ExitCode::from(2);
+        }
+    }
+    if emit_elf {
+        match elf::write_for(&out_path, debug) {
+            Ok(path) => println!("{path}: objeto ELF"),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
         }
     }
     if emit_asm {
@@ -942,5 +1004,123 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         println!("  Oscilador:     {}", cs.describe_for(pack.registers.get("OSCCON").is_some()));
     }
     println!("  Configuracion: {cfg_text}");
+    ExitCode::SUCCESS
+}
+
+fn is_asm_source(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))
+}
+
+/// Ensambla un proyecto ASM: `main` y sus `sources` se convierten en una unidad PIC-AS.
+/// No intenta mezclar C y ASM: el enlace de objetos C y psect de PIC-AS necesita un ABI común.
+fn compile_asm_project(
+    cmd: &str,
+    file: &str,
+    project: Option<&project::Project>,
+    profile: Option<&(String, project::Target)>,
+    device_dir: Option<&str>,
+    devices_dir: Option<&str>,
+    cpu: Option<&str>,
+    out_arg: Option<&str>,
+    listing: bool,
+    debug: bool,
+    emit_elf: bool,
+    cli_settings: Vec<(String, String)>,
+) -> ExitCode {
+    if emit_elf && cmd != "build" {
+        eprintln!("--emit elf solo vale con build");
+        return ExitCode::from(2);
+    }
+    let same = |a: &Path, b: &str| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y);
+    let mut files = vec![PathBuf::from(file)];
+    if let Some(p) = project {
+        let sources = p.source_files();
+        if p.main.as_deref().is_some_and(|m| same(m, file)) || sources.iter().any(|s| same(s, file)) {
+            files = p.main.iter().chain(&sources).filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))).cloned().collect();
+            if files.is_empty() {
+                eprintln!("{}: el proyecto no tiene fuentes ASM (.s/.asm)", p.file.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let mut source = String::new();
+    for f in &files {
+        match std::fs::read_to_string(f) {
+            Ok(s) => {
+                source.push_str(&format!("\n; --- {} ---\n", f.display()));
+                source.push_str(&s);
+                source.push('\n');
+            }
+            Err(e) => {
+                eprintln!("no se pudo leer '{}': {e}", f.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let profile_device = profile.and_then(|(_, t)| t.device.as_deref());
+    let declared = cpu.map(str::to_string).or_else(|| pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n)));
+    let name = declared.or_else(|| profile_device.map(pic_name));
+    let pack = match device_dir {
+        Some(dir) => match load_pack(dir) { Ok(p) => p, Err(code) => return code },
+        None => match name.as_deref() { Some(n) => match find_pack(n, devices_dir) { Ok(p) => p, Err(code) => return code }, None => {
+            eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
+            return ExitCode::from(2);
+        } },
+    };
+    if let Some((_, t)) = profile {
+        if let Some(d) = &t.device {
+            let declared = pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n));
+            if declared.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case(d)) {
+                eprintln!("{file}: el PROCESSOR del programa no coincide con el dispositivo del perfil");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    let mut prefix = String::new();
+    if pyxpic_pic14::declared_processor(&source).is_none() {
+        prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name));
+    }
+    let mut settings = profile.map(|(_, t)| t.config.clone()).unwrap_or_default();
+    settings.extend(cli_settings);
+    if let Some((_, t)) = profile {
+        if let Some(clock) = &t.clock {
+            match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
+                Ok(c) => prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)),
+                Err(e) => { eprintln!("[target] clock = \"{clock}\": {e}"); return ExitCode::from(1); }
+            }
+        }
+    }
+    for (n, v) in settings {
+        prefix.push_str(&format!("CONFIG {n} = {v}\n"));
+    }
+    source = prefix + &source;
+    let env = pyxpic_pic14::AsmEnv::from_pack(&pack);
+    let assembled = match pyxpic_pic14::assemble_with(&source, &env) {
+        Ok(a) => a,
+        Err(errors) => { eprint!("{}", pyxpic_pic14::render_errors(&errors, file)); return ExitCode::from(1); }
+    };
+    if cmd == "check" {
+        println!("{file}: ok");
+        return ExitCode::SUCCESS;
+    }
+    let out_path = out_arg.map(PathBuf::from).or_else(|| profile.and_then(|(_, t)| t.output.clone())).unwrap_or_else(|| Path::new(file).with_extension("hex"));
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("no se pudo crear la carpeta de salida '{}': {e}", parent.display());
+            return ExitCode::from(2);
+        }
+    }
+    if let Err(e) = std::fs::write(&out_path, assembled.image.to_intel_hex(16)) {
+        eprintln!("no se pudo escribir '{}': {e}", out_path.display());
+        return ExitCode::from(2);
+    }
+    if listing { print!("{}", assembled.listing); }
+    if debug {
+        if let Err(e) = debugfile::write_assembly(&out_path.to_string_lossy(), &pack.device.name, &full_path(file), &assembled) { eprintln!("{e}"); return ExitCode::from(2); }
+    }
+    if emit_elf {
+        match elf::write_for(&out_path.to_string_lossy(), debug) { Ok(path) => println!("{path}: objeto ELF"), Err(e) => { eprintln!("{e}"); return ExitCode::from(2); } }
+    }
+    println!("{}: {} palabras", out_path.display(), assembled.image.len());
     ExitCode::SUCCESS
 }

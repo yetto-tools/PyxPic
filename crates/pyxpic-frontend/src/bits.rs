@@ -4,7 +4,7 @@
 //! `clear_carry`/`set_carry` = `BCF`/`BSF STATUS,C`, `bit_set`/`bit_clear` = `BSF`/`BCF` sobre la variable y
 //! `bit_test` = `BTFSC` + guardar el resultado.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BitsOp {
     /// `swap(x)`: intercambia los nibbles (u8).
     Swap,

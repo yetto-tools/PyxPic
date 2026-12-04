@@ -12,27 +12,35 @@ pub use pyxpic_frontend::{
 
 pub type BlockId = usize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnaryOp {
     Neg,
     Invert,
     Not,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Place {
     Temp(u32),
     Local(u32),
     Global(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Operand {
     Const { value: i128, ty: Type },
     Place(Place),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Lo que apunta un `AddrOf`: una variable de RAM o un arreglo (su primer byte).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AddrTarget {
+    Local(u32),
+    Global(u32),
+    Array(usize),
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Inst {
     /// Marca de depuracion (solo al compilar con informacion de depuracion): lo que sigue sale de esta linea del fuente `Module::files[file]`.
     /// No lee ni escribe nada y no genera codigo.
@@ -131,6 +139,38 @@ pub enum Inst {
         rom: usize,
         index: Operand,
     },
+    /// `dst = &funcion`: el numero (u8, desde 1; 0 es "ninguna") de una funcion cuya direccion se toma. Lo asigna `indirect::resolve` al final
+    /// del enlace, cuando se sabe que funciones tienen la direccion tomada en todo el programa.
+    FuncAddr {
+        dst: Place,
+        func: usize,
+    },
+    /// Llamada por un puntero a funcion: `ptr` (u8) es un numero de `FuncAddr`. `indirect::resolve` la cambia por una cadena de comparaciones y
+    /// llamadas directas a las funciones con la misma firma (`ret`, `params`); un numero que no es de ninguna deja `dst` en 0.
+    CallIndirect {
+        dst: Option<Place>,
+        ptr: Operand,
+        args: Vec<Operand>,
+        ret: Type,
+        params: Vec<Type>,
+    },
+    /// `dst = &objeto`: la direccion de datos (9 bits, en un u16) de una variable o arreglo. Una local cuya direccion se toma no comparte RAM
+    /// con otras (el reparto la trata como siempre viva) y el optimizador no la sigue.
+    AddrOf {
+        dst: Place,
+        target: AddrTarget,
+    },
+    /// `dst = *ptr`: lee `size(dst)` bytes (bajo primero) desde la direccion `ptr` (u16) de la RAM de datos. Sin comprobacion de rango:
+    /// como en C, un puntero malo lee lo que haya.
+    Load {
+        dst: Place,
+        ptr: Operand,
+    },
+    /// `*ptr = value`: escribe `size(value)` bytes (bajo primero) en la direccion `ptr` (u16).
+    Store {
+        ptr: Operand,
+        value: Operand,
+    },
     /// `dst = ARREGLO[index]`: un indice mayor que la capacidad se satura a la ultima posicion (comportamiento definido).
     ArrGet {
         dst: Place,
@@ -191,7 +231,7 @@ pub enum Inst {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Terminator {
     Jump(BlockId),
     Branch {
@@ -204,13 +244,13 @@ pub enum Terminator {
     Unreachable,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub insts: Vec<Inst>,
     pub term: Terminator,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Local {
     pub name: String,
     pub ty: Type,
@@ -218,14 +258,14 @@ pub struct Local {
 }
 
 /// Cuerpo de una funcion `@asm_function`: texto ensamblador que el backend ensambla en su sitio.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AsmBlock {
     pub text: String,
     /// Linea del fuente donde empieza `text`, para ubicar los errores del ensamblador.
     pub first_line: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Function {
     pub name: String,
     pub is_interrupt: bool,
@@ -242,7 +282,7 @@ pub struct Function {
     pub asm: Option<AsmBlock>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Global {
     pub name: String,
     pub ty: Type,
@@ -250,8 +290,16 @@ pub struct Global {
     pub is_const: bool,
 }
 
+/// Una funcion cuya direccion es el valor inicial de `target` (una variable, o un byte de un arreglo en `offset`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InitFunc {
+    pub target: AddrTarget,
+    pub offset: usize,
+    pub func: usize,
+}
+
 /// Pin de E/S usado por el programa (importado de `pyxpic.periph.gpio`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pin {
     pub name: String,
     pub port: char,
@@ -260,7 +308,7 @@ pub struct Pin {
     pub analog: Option<u8>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     /// Los archivos fuente a los que se refieren las marcas `Inst::Line`.
     pub files: Vec<String>,
@@ -273,6 +321,17 @@ pub struct Module {
     pub arrays: Vec<(String, usize)>,
     /// Los valores iniciales de cada arreglo; vacio si empieza en cero.
     pub array_inits: Vec<Vec<u8>>,
+    /// Valores iniciales que son la direccion de una funcion (`void (*f)(void) = g;`): `indirect::resolve` los escribe en la variable o arreglo.
+    pub init_funcs: Vec<InitFunc>,
+    /// Variables y arreglos `__persistent`: el arranque no los pone a cero ni les da su valor inicial (conservan lo que tengan tras un reinicio).
+    #[serde(default)]
+    pub persistent: Vec<AddrTarget>,
+    /// Variables y arreglos en una direccion de datos fija (`__at(0x30)`, `@ 0x30`).
+    #[serde(default)]
+    pub absolute: Vec<(AddrTarget, u16)>,
+    /// Datos iniciales de la EEPROM (`__eeprom`, `__EEPROM_DATA`): (direccion en la EEPROM, bytes). Van al `.hex`, no al arranque.
+    #[serde(default)]
+    pub eeprom: Vec<(u16, Vec<u8>)>,
     pub functions: Vec<Function>,
     pub pins: Vec<Pin>,
     /// Dispositivo declarado en el programa (`from pyxpic.device import PIC16F887`).

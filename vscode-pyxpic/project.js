@@ -49,6 +49,8 @@ async function create(vscode, init, devices) {
     [
       { label: "Python", detail: "main.py con la sintaxis de PyxPic", value: "python" },
       { label: "BASIC", detail: "main.bas, estilo PICAXE", value: "basic" },
+      { label: "C (XC8)", detail: "main.c, sintaxis compatible con XC8", value: "c" },
+      { label: "ASM (PIC-AS)", detail: "main.s, sintaxis de MPLAB PIC-AS", value: "asm" },
     ],
     { title: "PyxPic · Lenguaje", placeHolder: "¿En qué lenguaje vas a programar?" },
   );
@@ -65,9 +67,10 @@ async function create(vscode, init, devices) {
     // La ausencia es la precondición para crear un proyecto nuevo.
   }
   await vscode.workspace.fs.createDirectory(root);
-  const main = vscode.Uri.joinPath(root, language.value === "basic" ? "main.bas" : "main.py");
+  const mainFile = { python: "main.py", basic: "main.bas", c: "main.c", asm: "main.s" }[language.value];
+  const main = vscode.Uri.joinPath(root, mainFile);
   if (init) {
-    // la CLI escribe pyxpic.toml y main.py (un proyecto, no un archivo suelto)
+    // la CLI escribe pyxpic.toml y el programa principal del lenguaje elegido.
     try {
       await init(root.fsPath, name, target.device, target.clock, language.value);
     } catch (error) {

@@ -6,3 +6,4 @@ license.workspace = true
 description = "PyxPic compiler frontend: lexer, parser, subset validation and type checking (host-side only)"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }

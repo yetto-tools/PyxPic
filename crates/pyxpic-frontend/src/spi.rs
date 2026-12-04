@@ -11,7 +11,7 @@
 pub const DIVIDERS: [(u32, u8); 3] = [(4, 0), (16, 1), (64, 2)];
 
 /// La configuracion resuelta con el reloj del sistema.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SpiStart {
     /// La frecuencia maxima pedida de SCK en Hz.
     pub freq: u32,
@@ -43,7 +43,7 @@ pub fn solve(fosc_hz: u32, freq: u32) -> Option<u8> {
     DIVIDERS.iter().find(|(d, _)| fosc_hz as u64 <= freq as u64 * *d as u64).map(|(_, m)| *m)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpiOp {
     /// `SPI.start(freq=N, mode=M)`: SSPSTAT, direcciones de los pines y SSPCON.
     Start(SpiStart),
@@ -51,7 +51,7 @@ pub enum SpiOp {
     Transfer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SpiCall {
     pub op: SpiOp,
 }

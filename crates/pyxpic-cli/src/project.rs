@@ -25,6 +25,9 @@ pub struct Project {
     pub file: PathBuf,
     pub name: Option<String>,
     pub main: Option<PathBuf>,
+    /// Los demas archivos `.c`, `.s` o `.asm` del programa (con `*.c`/`*.s` se toman los de esa carpeta).
+    /// Los C se compilan y enlazan; los ASM se ensamblan juntos con `main`.
+    pub sources: Vec<PathBuf>,
     pub devices_dir: Option<PathBuf>,
     pub default_target: Option<String>,
     pub targets: BTreeMap<String, Target>,
@@ -73,9 +76,15 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, String> {
                     match k.as_str() {
                         "name" => p.name = Some(string(path, "project", k, v)?),
                         "main" => p.main = Some(dir.join(string(path, "project", k, v)?)),
+                        "sources" => {
+                            let toml::Value::Array(list) = v else { return Err(format!("{}: [project] 'sources' es una lista de archivos: sources = [\"lib.c\", \"util/*.c\", \"asm/*.s\"]", path.display())) };
+                            for item in list {
+                                p.sources.push(dir.join(string(path, "project", k, item)?));
+                            }
+                        }
                         "devices_dir" => p.devices_dir = Some(dir.join(string(path, "project", k, v)?)),
                         "default_target" => p.default_target = Some(string(path, "project", k, v)?),
-                        _ => return Err(bad_key(path, "project", k, &["name", "main", "devices_dir", "default_target"])),
+                        _ => return Err(bad_key(path, "project", k, &["name", "main", "sources", "devices_dir", "default_target"])),
                     }
                 }
             }
@@ -128,6 +137,27 @@ fn names(p: &Project) -> String {
 }
 
 impl Project {
+    /// Los archivos de `sources` ya expandidos (`dir/*.c`, `dir/*.s`), sin repetir y en orden.
+    pub fn source_files(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for s in &self.sources {
+            let name = s.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if let Some(ext) = name.strip_prefix('*') {
+                let Ok(entries) = std::fs::read_dir(s.parent().unwrap_or(Path::new("."))) else { continue };
+                let mut found: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(ext))).collect();
+                found.sort();
+                for f in found {
+                    if !out.contains(&f) {
+                        out.push(f);
+                    }
+                }
+            } else if !out.contains(s) {
+                out.push(s.clone());
+            }
+        }
+        out
+    }
+
     /// El perfil pedido con `--target`, o el `default_target`, o el unico que haya; `None` si el proyecto no define ninguno.
     pub fn target(&self, wanted: Option<&str>) -> Result<Option<(String, Target)>, String> {
         if let Some(w) = wanted {
@@ -169,10 +199,22 @@ mod tests {
     }
 
     #[test]
+    fn sources_lists_the_c_files_of_the_program() {
+        let p = load("[project]
+main = \"main.c\"
+sources = [\"lib.c\", \"lib.c\", \"util/uart.c\"]
+").unwrap();
+        assert_eq!(p.source_files(), vec![PathBuf::from("/p/lib.c"), PathBuf::from("/p/util/uart.c")]);
+        assert!(load("[project]
+sources = \"a.c\"
+").unwrap_err().contains("'sources' es una lista"));
+    }
+
+    #[test]
     fn typos_and_wrong_types_are_errors_that_name_the_valid_keys() {
         for (text, frag) in [
             ("[proyecto]\n", "la seccion 'proyecto' no existe (admite: project, target)"),
-            ("[project]\nmian = \"a.py\"\n", "la clave 'mian' no existe (admite: name, main, devices_dir, default_target)"),
+            ("[project]\nmian = \"a.py\"\n", "la clave 'mian' no existe (admite: name, main, sources, devices_dir, default_target)"),
             ("[target.a]\ndevce = \"PIC16F887\"\n", "[target.a] la clave 'devce' no existe (admite: device, clock, config, output)"),
             ("[target.a]\ndevice = 5\n", "'device' es un texto no vacio"),
             ("[target.a]\nconfig = \"WDTE=ON\"\n", "'config' es una tabla"),

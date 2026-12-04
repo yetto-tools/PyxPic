@@ -12,7 +12,7 @@
 //!    tension y la temperatura, asi que se parte del valor tipico y se puede fijar con `acquisition_us=`.
 
 /// Reloj de conversion (`ADCS<1:0>`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AdcClock {
     Fosc2 = 0,
     Fosc8 = 1,
@@ -33,7 +33,7 @@ impl AdcClock {
 }
 
 /// Condiciones que asume el programa: tiempo de adquisicion y si la alimentacion es menor de 3,0 V.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AdcConfig {
     pub acq_ns: u32,
     pub low_voltage: bool,
@@ -102,7 +102,7 @@ pub fn acquisition_cycles(fosc_hz: u32, clocks_per_cycle: u32, acq_ns: u32) -> u
     ((acq_ns as f64 / cycle_ns) - 1e-9).ceil().max(1.0) as u64
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AdcOp {
     /// `ADC.start()`: ADCON1 (a la derecha, VDD/VSS) y ADCON0 (reloj, canal 0, ADON). `None` hasta resolver el reloj automatico.
     Start(Option<AdcClock>),
@@ -118,7 +118,7 @@ pub enum AdcOp {
     Read(u8),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AdcCall {
     pub op: AdcOp,
 }

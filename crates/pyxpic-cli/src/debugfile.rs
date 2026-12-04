@@ -41,7 +41,59 @@ fn hex_name(hex: &str) -> String {
 fn save(hex: &str, document: &Value) -> Result<(), String> {
     let path = Path::new(hex).with_extension("pyxpicdbg");
     let text = serde_json::to_string(document).expect("JSON valido");
-    std::fs::write(&path, text).map_err(|e| format!("no se pudo escribir '{}': {e}", path.display()))
+    std::fs::write(&path, text).map_err(|e| format!("no se pudo escribir '{}': {e}", path.display()))?;
+    let map = path.with_extension("map");
+    std::fs::write(&map, map_text(document)).map_err(|e| format!("no se pudo escribir '{}': {e}", map.display()))
+}
+
+/// El mapa de memoria en texto (`salida.map`): funciones y etiquetas con su direccion en flash, y variables con su direccion en RAM.
+pub fn map_text(doc: &Value) -> String {
+    let get = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let mut out = format!(
+        "PyxPic mapa de memoria
+Dispositivo: {}
+Imagen:      {}
+Fuentes:     {}
+
+",
+        doc["device"].as_str().unwrap_or("?"),
+        doc["hex"].as_str().unwrap_or("?"),
+        doc["files"].as_array().map(|f| f.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+    );
+    let mut functions: Vec<&Value> = doc["functions"].as_array().map(|f| f.iter().collect()).unwrap_or_default();
+    functions.sort_by_key(|f| get(f, "start"));
+    out.push_str("Memoria de programa (palabras)
+  inicio  fin     tamano  nombre
+");
+    let mut total = 0;
+    for f in &functions {
+        let (a, b) = (get(f, "start"), get(f, "end"));
+        total += b.saturating_sub(a);
+        let tag = if f["interrupt"].as_bool().unwrap_or(false) { "  (interrupcion)" } else { "" };
+        out.push_str(&format!("  {a:#06X}  {b:#06X}  {:<6}  {}{tag}
+", b.saturating_sub(a), f["name"].as_str().unwrap_or("?")));
+    }
+    out.push_str(&format!("  total en funciones: {total} palabras
+
+RAM (bytes)
+  direccion  tamano  nombre
+"));
+    let mut vars: Vec<&Value> = doc["variables"].as_array().map(|v| v.iter().collect()).unwrap_or_default();
+    vars.sort_by_key(|v| (get(v, "address"), v["name"].as_str().unwrap_or("").to_string()));
+    for v in &vars {
+        let name = v["name"].as_str().unwrap_or("?");
+        let name = match v["function"].as_str() {
+            Some(f) => format!("{f}.{name}"),
+            None => name.to_string(),
+        };
+        out.push_str(&format!("  {:#06X}     {:<6}  {name}
+", get(v, "address"), get(v, "bytes")));
+    }
+    let lines = doc["lines"].as_array().map_or(0, Vec::len);
+    out.push_str(&format!("
+Lineas de fuente asociadas a codigo: {lines}
+"));
+    out
 }
 
 /// Escribe `salida.pyxpicdbg` junto a `salida.hex`.

@@ -46,6 +46,32 @@ fn a_basic_error_names_the_bas_file_and_line() {
 }
 
 #[test]
+fn setfreq_changes_the_internal_clock_and_rejects_unsupported_rates() {
+    let dir = tmp("setfreq");
+    std::fs::write(dir.join("ok.bas"), "DEVICE PIC16F887\nSETFREQ M8\nmain:\n  GOTO main\n").unwrap();
+    let r = pyxpic(&dir, &["check", "ok.bas", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = pyxpic(&dir, &["build", "ok.bas", "-o", "ok.hex", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert!(r.status.success() && dir.join("ok.hex").is_file(), "{}", text(&r));
+
+    std::fs::write(dir.join("bad.bas"), "DEVICE PIC16F887\nSETFREQ M20\nmain:\n  GOTO main\n").unwrap();
+    let r = pyxpic(&dir, &["check", "bad.bas", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+    assert!(text(&r).contains("PYB") || text(&r).contains("PYP2194"), "{}", text(&r));
+
+    std::fs::write(dir.join("external.bas"), "DEVICE PIC16F887\nSETFREQ EM16\nmain:\n  GOTO main\n").unwrap();
+    let r = pyxpic(&dir, &["check", "external.bas", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = pyxpic(&dir, &["build", "external.bas", "-o", "external.hex", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert!(r.status.success() && dir.join("external.hex").is_file(), "{}", text(&r));
+
+    std::fs::write(dir.join("too-fast.bas"), "DEVICE PIC16F887\nSETFREQ EM32\nmain:\n  GOTO main\n").unwrap();
+    let r = pyxpic(&dir, &["check", "too-fast.bas", "--devices-dir", root().join("devices").to_str().unwrap()]);
+    assert_eq!(r.status.code(), Some(1), "{}", text(&r));
+    assert!(text(&r).contains("PYP2194") || text(&r).contains("20 MHz"), "{}", text(&r));
+}
+
+#[test]
 fn a_project_can_use_a_bas_main_and_clean_removes_its_hex() {
     let dir = tmp("project");
     std::fs::write(dir.join("main.bas"), std::fs::read_to_string(root().join("examples/basic/gpio/parpadeo.bas")).unwrap()).unwrap();

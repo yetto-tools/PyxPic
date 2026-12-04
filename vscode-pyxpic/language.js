@@ -88,6 +88,7 @@ const info = {
 const basicInfo = {
   device: "`DEVICE PIC16F887`: el PIC para el que esta escrito el programa. Obligatorio.",
   clock: "`CLOCK INTERNAL 8MHZ` o `CLOCK CRYSTAL 11.0592MHZ [MODE HS]`: la fuente (INTERNAL, CRYSTAL, EXTERNAL, RESONATOR, RC) y su frecuencia como literal con unidad. Con un oscilador externo RA6 y RA7 son del oscilador.",
+  setfreq: "`SETFREQ K31`, `K125`, `K250`, `K500`, `M1`, `M2`, `M4`, `M8`, `M16`, `M32` o `MDEFAULT`: cambia inmediatamente el oscilador interno; el Device Pack valida si el PIC admite esa frecuencia.",
   pll: "`PLL 4`: multiplicador de la PLL del dispositivo (el PIC16F887 no tiene).",
   clockdivider: "`CLOCKDIVIDER 2`: divisor de la frecuencia del reloj (el PIC16F887 no tiene).",
   clockoutput: "`CLOCKOUTPUT ON`: saca el reloj por CLKOUT (RA6 con INTERNAL o RC en el PIC16F887).",
@@ -129,7 +130,7 @@ const members = {
 };
 
 /** Palabras que se sugieren en un programa BASIC; despues de `OBJETO.` van los metodos del SDK. */
-const basicWords = ["DEVICE", "CLOCK", "BAUD", "SYMBOL", "DIM", "AS", "BYTE", "WORD", "BIT", "LET", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "FOR", "TO", "STEP", "NEXT", "DO", "LOOP", "WHILE", "WEND", "UNTIL", "SELECT CASE", "CASE", "END SELECT", "GOTO", "GOSUB", "RETURN", "EXIT", "END", "HIGH", "LOW", "TOGGLE", "OUTPUT", "INPUT", "PAUSE", "PAUSEUS", "READADC", "READADC10", "READ", "WRITE", "PWMOUT", "SERTXD", "SERRXD", "ON INTERRUPT", "ENABLE INTERRUPTS", "DISABLE INTERRUPTS", "ASM", "END ASM", "AND", "OR", "XOR", "NOT", "MOD", "INTERNAL", "CRYSTAL", "EXTERNAL", "RESONATOR", "RC", "MODE", "PLL", "CLOCKDIVIDER", "CLOCKOUTPUT", "FAILSAFE", "CLOCKSWITCHING", "MHZ", "KHZ", "HZ", "CR", "LF", "TAB"];
+const basicWords = ["DEVICE", "CLOCK", "SETFREQ", "BAUD", "SYMBOL", "DIM", "AS", "BYTE", "WORD", "BIT", "LET", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "FOR", "TO", "STEP", "NEXT", "DO", "LOOP", "WHILE", "WEND", "UNTIL", "SELECT CASE", "CASE", "END SELECT", "GOTO", "GOSUB", "RETURN", "EXIT", "END", "HIGH", "LOW", "TOGGLE", "OUTPUT", "INPUT", "PAUSE", "PAUSEUS", "READADC", "READADC10", "READ", "WRITE", "PWMOUT", "SERTXD", "SERRXD", "ON INTERRUPT", "ENABLE INTERRUPTS", "DISABLE INTERRUPTS", "ASM", "END ASM", "AND", "OR", "XOR", "NOT", "MOD", "INTERNAL", "CRYSTAL", "EXTERNAL", "RESONATOR", "RC", "MODE", "PLL", "CLOCKDIVIDER", "CLOCKOUTPUT", "FAILSAFE", "CLOCKSWITCHING", "MHZ", "KHZ", "HZ", "CR", "LF", "TAB"];
 
 function basicCompletions(prefix) {
   const match = /\b(ADC|UART|EEPROM|PWM[12])\.\w*$/i.exec(prefix);

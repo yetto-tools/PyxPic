@@ -66,3 +66,7 @@ El intérprete de la IR no solapa nada y sirve de referencia. `Options { overlay
 - **Una interrupción inyectada tras cada instrucción posible de `main`** no altera su resultado (verifica el guardado de W, STATUS y PCLATH).
 
 El simulador es del host y no modela periféricos; **no sustituye a Proteus ni al hardware**.
+
+## Acceso indirecto (punteros)
+
+La IR tiene `AddrOf { dst, target }` (la dirección de datos de 9 bits de una global, una local o un arreglo, en un `u16`), `Load { dst, ptr }` y `Store { ptr, value }` (`ptr` es `u16`; lee o escribe el ancho del dato, byte bajo primero, sin comprobar rango). El backend los emite con `FSR`/`INDF`: `FSR` = byte bajo, `IRP` = bit 8 (puesto solo durante el acceso y borrado después, como en los arreglos), `INCF FSR` entre bytes. Una interrupción que los use guarda y restaura `FSR`. Una local cuya dirección se toma (`opt::escaped`) se queda con su byte (no comparte RAM, #26) y el optimizador no la propaga ni la quita. El intérprete de referencia da direcciones virtuales a globales y arreglos (no a locales).

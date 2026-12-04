@@ -19,7 +19,10 @@ fn ok(body: &str) -> Assembled {
 }
 
 fn errs(body: &str) -> Vec<AsmError> {
-    assemble_with(&abs(body), &env()).expect_err("esperaba errores")
+    // en modo estricto: por omision pic-as 4.00 trunca los operandos que no caben
+    let mut e = env();
+    e.add_link_options(&["--fixupoverflow=error".to_string()]).unwrap();
+    assemble_with(&abs(body), &e).expect_err("esperaba errores")
 }
 
 fn w(a: &Assembled, addr: u32) -> u16 {

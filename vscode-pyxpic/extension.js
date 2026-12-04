@@ -12,6 +12,8 @@ const k150 = require("./k150");
 const configure = require("./configure");
 const asmfile = require("./asmfile");
 const xc8 = require("./xc8");
+const native = require("./native");
+const fuses = require("./fuses");
 const regs = require("./regs");
 const welcome = require("./welcome");
 const pinout = require("./pinout");
@@ -27,6 +29,7 @@ const welcomeCommands = Object.freeze({
   openProject: "pyxpic.openProject",
   openExample: "pyxpic.examples",
   check: "pyxpic.check",
+  build: "pyxpic.build",
   selectCompiler: "pyxpic.selectCompiler",
   selectDevices: "pyxpic.selectDevices",
   selectPicAs: "pyxpic.selectPicAs",
@@ -217,6 +220,42 @@ function activate(context) {
     }, "."),
   );
   for (const document of vscode.workspace.textDocuments) detect(document);
+
+  // Fusibles de C (`#pragma config`) y ensamblador (`CONFIG`): solo los del PIC que declara el archivo.
+  const fuseDiagnostics = vscode.languages.createDiagnosticCollection("pyxpic-fuses");
+  context.subscriptions.push(fuseDiagnostics);
+  const fuseSelector = [{ scheme: "file", pattern: "**/*.{c,C,h,s,S,asm,ASM}" }];
+  function fuseSettings(document) {
+    const kind = xc8.kindOf(document.uri.fsPath);
+    const device = kind && xc8Device(document);
+    if (!device) return {};
+    return { kind, settings: fuses.load(environment(document).tools.devices, device), device };
+  }
+  function refreshFuses(document) {
+    if (document.uri.scheme !== "file" || !xc8.kindOf(document.uri.fsPath)) return;
+    const { kind, settings } = fuseSettings(document);
+    if (!kind || !settings) return fuseDiagnostics.delete(document.uri);
+    fuseDiagnostics.set(document.uri, fuses.check(kind, document.getText(), settings).map((item) => {
+      const diagnostic = new vscode.Diagnostic(new vscode.Range(item.line, item.column, item.line, item.column + item.length), item.message, vscode.DiagnosticSeverity.Error);
+      diagnostic.source = "PyxPic fusibles";
+      return diagnostic;
+    }));
+  }
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument(refreshFuses),
+    vscode.workspace.onDidChangeTextDocument((event) => refreshFuses(event.document)),
+    vscode.workspace.onDidCloseTextDocument((document) => fuseDiagnostics.delete(document.uri)),
+    vscode.languages.registerCompletionItemProvider(fuseSelector, {
+      provideCompletionItems(document, position) {
+        const { kind, settings, device } = fuseSettings(document);
+        const found = kind && fuses.completions(kind, document.lineAt(position.line).text.slice(0, position.character), settings);
+        if (!found) return undefined;
+        const items = (found.names || []).map((name) => Object.assign(new vscode.CompletionItem(name, vscode.CompletionItemKind.Property), { detail: `fusible de PIC${device}` }));
+        return items.concat((found.values || []).map(({ name, detail }) => Object.assign(new vscode.CompletionItem(name, vscode.CompletionItemKind.EnumMember), { detail: detail || `${found.setting} de PIC${device}` })));
+      },
+    }, " ", "="),
+  );
+  for (const document of vscode.workspace.textDocuments) refreshFuses(document);
 
   sidebar.register(vscode, context);
   async function currentHardware() {
@@ -447,6 +486,8 @@ function activate(context) {
     return Boolean(document && document.uri.scheme === "file" && !SOURCE_LANGUAGES.includes(document.languageId) && xc8.kindOf(document.uri.fsPath));
   }
 
+  /** Los documentos que tienen errores de la ultima compilacion nativa (para limpiarlos en la siguiente). */
+  const nativeDiagnosed = new Set();
   const deviceKey = (file) => `pyxpic.device:${file}`;
 
   /** El PIC de un archivo: el que declara o el que se eligió antes. */
@@ -460,8 +501,9 @@ function activate(context) {
     if (document.isDirty && !(await document.save())) return done();
     const file = document.uri.fsPath;
     const config = vscode.workspace.getConfiguration("pyxpic", document.uri);
-    const tools = xc8.findToolchain(config.get("picAsPath", "") || undefined);
-    if (!tools) {
+    const viaXc8 = config.get("cAsmCompiler", "pyxpic") === "xc8";
+    const tools = viaXc8 ? xc8.findToolchain(config.get("picAsPath", "") || undefined) : undefined;
+    if (viaXc8 && !tools) {
       void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. Instálalo desde Microchip, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
       return done();
     }
@@ -477,19 +519,43 @@ function activate(context) {
       if (!device) return done();
       await context.workspaceState.update(deviceKey(file), device);
     }
-    const dfp = xc8.findDfp(device, config.get("dfpPath", "") || undefined);
-    if (!dfp) {
+    const dfp = viaXc8 ? xc8.findDfp(device, config.get("dfpPath", "") || undefined) : undefined;
+    if (viaXc8 && !dfp) {
       void vscode.window.showErrorMessage(`PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Instálalo con MPLAB X o indica pyxpic.dfpPath.`);
       return done();
     }
     output.clear();
-    output.appendLine(`XC8 build: ${file} (PIC${device})`);
+    output.appendLine(`${viaXc8 ? "XC8" : "PyxPic"} build: ${file} (PIC${device})`);
     output.show(true);
-    const result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
+    let result;
+    let nativeEnv;
+    if (viaXc8) {
+      result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
+      diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
+    } else {
+      // El compilador propio de PyxPic: sin XC8, PIC-AS ni MPLAB X.
+      nativeEnv = environment(document);
+      const devicesArgs = nativeEnv.tools.devices ? ["--devices-dir", nativeEnv.tools.devices] : [];
+      result = await native.build({ file, text: document.getText(), device, extra: [...devicesArgs, ...(config.get("nativeOptions", []) || [])] }, (args, cwd) => cli(nativeEnv.tools, args, cwd));
+      result.warnings = [];
+      // un proyecto de varios .c da errores en cada archivo: cada uno en su propio documento
+      for (const uri of nativeDiagnosed) diagnostics.delete(uri);
+      nativeDiagnosed.clear();
+      diagnostics.delete(document.uri);
+      for (const [other, items] of native.diagnosticsByFile(result.output, path.dirname(file))) {
+        const uri = vscode.Uri.file(other);
+        diagnostics.set(uri, items.map(toDiagnostic));
+        nativeDiagnosed.add(uri);
+      }
+    }
+    if (!viaXc8 && result.ok && nativeEnv) {
+      const generated = await asmfile.write(result.hex, asmfile.builtDevice(result.output) || device, (args, cwd) => cli(nativeEnv.tools, args, cwd), nativeEnv.tools.devices);
+      if (generated.file) result.asm = generated.file;
+      else if (generated.reason) result.warnings.push(generated.reason);
+    }
     output.append(result.output);
-    diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
     if (!result.ok) {
-      void vscode.window.showErrorMessage("PyxPic: XC8 no pudo compilar. Consulta Problemas y la salida PyxPic.");
+      void vscode.window.showErrorMessage(`PyxPic: ${viaXc8 ? "XC8" : "el compilador"} no pudo compilar. Consulta Problemas y la salida PyxPic.`);
       return done();
     }
     result.warnings.forEach((warning) => output.appendLine(`Aviso: ${warning}`));
@@ -577,6 +643,33 @@ function activate(context) {
     welcomePanel.webview.html = welcome.html(welcomePanel.webview, context.extensionUri, { tools: data.rows, projectText: data.projectText, device: data.device });
   }
 
+  /** La pantalla de arranque: una barra de carga mientras se comprueba el entorno paso a paso, y despues el panel de inicio. */
+  async function loadWelcome() {
+    const panel = welcomePanel;
+    if (!panel) return;
+    panel.webview.html = welcome.loadingHtml(panel.webview, context.extensionUri);
+    const document = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+    const total = welcome.STEPS.length;
+    const tick = async (done, label) => {
+      if (welcomePanel !== panel) return false;
+      await panel.webview.postMessage({ progress: (done / total) * 100, label });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return welcomePanel === panel;
+    };
+    // cada paso hace su comprobacion de verdad (la CLI se ejecuta, los packs se leen) antes de avanzar la barra
+    if (!(await tick(0, welcome.STEPS[0]))) return;
+    const env = environment(document);
+    const cliResult = await cli(env.tools, ["devices", "--format", "json", ...(env.tools.devices ? ["--devices-dir", env.tools.devices] : [])], env.tools.cwd || process.cwd());
+    if (!(await tick(1, welcome.STEPS[1]))) return;
+    require("node:fs").existsSync(env.tools.devices || "");
+    if (!(await tick(2, welcome.STEPS[2]))) return;
+    xc8.findToolchain(vscode.workspace.getConfiguration("pyxpic").get("picAsPath", "") || undefined);
+    if (!(await tick(3, welcome.STEPS[3]))) return;
+    void cliResult;
+    if (!(await tick(4, "Listo"))) return;
+    renderWelcome();
+  }
+
   function openWelcome() {
     if (welcomePanel) {
       welcomePanel.reveal(vscode.ViewColumn.Active);
@@ -585,13 +678,13 @@ function activate(context) {
     }
     welcomePanel = vscode.window.createWebviewPanel("pyxpic.welcome", "PyxPic: Inicio", vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "media")] });
     welcomePanel.onDidDispose(() => { welcomePanel = undefined; }, undefined, context.subscriptions);
+    void loadWelcome();
     welcomePanel.webview.onDidReceiveMessage(async (message) => {
       const command = message && message.command;
       if (command === "refresh") renderWelcome();
       else if (Object.hasOwn(welcomeCommands, command)) await vscode.commands.executeCommand(welcomeCommands[command]);
       renderWelcome();
     }, undefined, context.subscriptions);
-    renderWelcome();
   }
 
   async function newProject() {
@@ -603,7 +696,7 @@ function activate(context) {
     // un proyecto de verdad: `pyxpic init` escribe pyxpic.toml (dispositivo, reloj y salida) y un main.py de partida valido
     const init = async (dir, name, device, clock, lang) => {
       // sin --language para Python: sirve también una CLI anterior
-      const result = await cli(tools, ["init", dir, "--name", name, "--device", device, "--clock", clock, ...(lang === "basic" ? ["--language", "basic"] : []), ...(tools.devices ? ["--devices-dir", tools.devices] : [])], dir);
+      const result = await cli(tools, ["init", dir, "--name", name, "--device", device, "--clock", clock, ...(lang !== "python" ? ["--language", lang] : []), ...(tools.devices ? ["--devices-dir", tools.devices] : [])], dir);
       output.clear();
       output.append(`${result.stdout}${result.stderr}`);
       if (result.error) {

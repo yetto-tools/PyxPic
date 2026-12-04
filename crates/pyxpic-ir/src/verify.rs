@@ -192,6 +192,43 @@ fn verify_fn(m: &Module, f: &Function, errs: &mut Vec<String>) {
                         e(format!("{}: ArrSet mal formado", at(i)));
                     }
                 }
+                Inst::FuncAddr { dst, func } => {
+                    if *func >= m.functions.len() || !valid(*dst) || m.place_ty(f, *dst) != (Type::Int { bits: 8, signed: false }) {
+                        e(format!("{}: FuncAddr mal formado", at(i)));
+                    }
+                }
+                Inst::CallIndirect { dst, ptr, args, ret, params } => {
+                    let bad_dst = match dst {
+                        Some(d) => !valid(*d) || m.place_ty(f, *d) != *ret,
+                        None => *ret != Type::Void,
+                    };
+                    if bad_dst || ty(ptr) != (Type::Int { bits: 8, signed: false }) || args.len() != params.len() || args.iter().zip(params).any(|(a, p)| ty(a) != *p) {
+                        e(format!("{}: CallIndirect mal formado", at(i)));
+                    }
+                }
+                Inst::AddrOf { dst, target } => {
+                    let u16_ty = Type::Int { bits: 16, signed: false };
+                    let ok = match target {
+                        AddrTarget::Local(l) => (*l as usize) < f.locals.len(),
+                        AddrTarget::Global(g) => (*g as usize) < m.globals.len(),
+                        AddrTarget::Array(a) => *a < m.arrays.len(),
+                    };
+                    if !ok || !valid(*dst) || m.place_ty(f, *dst) != u16_ty {
+                        e(format!("{}: AddrOf mal formado", at(i)));
+                    }
+                }
+                Inst::Load { dst, ptr } => {
+                    let u16_ty = Type::Int { bits: 16, signed: false };
+                    if !valid(*dst) || ty(ptr) != u16_ty || !matches!(m.place_ty(f, *dst), Type::Int { .. } | Type::Bool) {
+                        e(format!("{}: Load mal formado", at(i)));
+                    }
+                }
+                Inst::Store { ptr, value } => {
+                    let u16_ty = Type::Int { bits: 16, signed: false };
+                    if ty(ptr) != u16_ty || !matches!(ty(value), Type::Int { .. } | Type::Bool) {
+                        e(format!("{}: Store mal formado", at(i)));
+                    }
+                }
                 Inst::RomGet { dst, rom, index } => {
                     let u8_ty = Type::Int { bits: 8, signed: false };
                     if *rom >= m.roms.len() || !valid(*dst) || m.place_ty(f, *dst) != u8_ty || ty(index) != u8_ty {

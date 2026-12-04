@@ -20,6 +20,7 @@ const sections = [
     actions: [
     { label: "Verificar código", command: "pyxpic.check", icon: "check" },
     { label: "Compilar a HEX", command: "pyxpic.build", icon: "tools" },
+    { label: "Compilar y grabar", command: "pyxpic.buildAndFlash", icon: "zap" },
     { label: "Limpiar compilación", command: "pyxpic.clean", icon: "trash" },
     { label: "Perfil de destino", command: "pyxpic.selectTarget", icon: "target" },
     { label: "Configurar PIC…", command: "pyxpic.retarget", icon: "arrow-swap" },
@@ -46,7 +47,8 @@ const sections = [
 
 function item(vscode, action) {
   const isSection = Object.hasOwn(action, "actions");
-  const treeItem = new vscode.TreeItem(action.label, isSection ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+  const state = isSection && action.label === "Construir" ? vscode.TreeItemCollapsibleState.Expanded : isSection ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None;
+  const treeItem = new vscode.TreeItem(action.label, state);
   treeItem.iconPath = new vscode.ThemeIcon(action.icon);
   if (!isSection) treeItem.command = { command: action.command, title: action.label };
   return treeItem;

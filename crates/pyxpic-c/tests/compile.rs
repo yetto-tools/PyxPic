@@ -34,6 +34,169 @@ const PRELUDE: &str = r#"
 /// (nombre, programa, bytes esperados)
 const PROGRAMS: &[(&str, &str, &[u8])] = &[
     (
+        "variables absolutas y __eeprom",
+        r#"
+__EEPROM_DATA(0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80);
+__eeprom unsigned char tag[3] = { 0xA1, 0xA2, 0xA3 };
+__eeprom unsigned int counter = 0x1234;
+__eeprom long big = 0x01020304L;
+uint8_t ab __at(0x30);
+uint16_t wide __at(0x34);
+uint8_t arr[4] __at(0x40);
+void absolutas(void) {
+    ab = 5; wide = 0x0A0B; arr[2] = 9;
+    OUT(*(volatile uint8_t *)0x30); OUT(*(volatile uint8_t *)0x34); OUT(*(volatile uint8_t *)0x35); OUT(*(volatile uint8_t *)0x42);  // 5 B A 9
+}
+void leer(void) {
+    OUT(eeprom_read(0)); OUT(eeprom_read(7));                                  // 10 80
+    OUT(tag[0]); OUT(tag[2]); OUT(counter); OUT(counter >> 8);                 // A1 A3 34 12
+    OUT(big); OUT(big >> 24);                                                  // 4 1
+}
+void escribir(void) {
+    counter += 1; tag[1] = 0x55; big = 0x0A0B0C0DL;
+}
+void releer(void) {
+    OUT(counter); OUT(tag[1]); OUT(tag[0]); OUT(eeprom_read(13)); OUT(eeprom_read(16)); OUT(big >> 16); // 35 55 A1 y lo que XC8 deja en 13 y 16 (big, tag, counter por tamano): 55 12; 0B
+}
+void main(void) {
+    INIT();
+    absolutas(); leer(); escribir(); releer();
+    FIN();
+}
+"#,
+        &[5, 0x0B, 0x0A, 9, 0x10, 0x80, 0xA1, 0xA3, 0x34, 0x12, 4, 1, 0x35, 0x55, 0xA1, 0x55, 0x12, 0x0B],
+    ),
+    (
+        "punteros a funcion",
+        r#"
+typedef uint8_t (*op_t)(uint8_t);
+typedef void (*cb_t)(uint8_t);
+uint8_t dbl(uint8_t x) { return x * 2; }
+uint8_t inc(uint8_t x) { return x + 1; }
+uint8_t neg(uint8_t x) { return (uint8_t)-x; }
+op_t table[3] = { dbl, inc, neg };
+struct Handler { cb_t cb; uint8_t arg; };
+volatile uint8_t sink;
+void store(uint8_t v) { sink = v; }
+void twice(uint8_t v) { sink = v + v; }
+struct Handler h = { store, 7 };
+uint8_t apply(op_t f, uint8_t v) { if (f) return f(v); return 99; }
+op_t chosen = inc;
+void main(void) {
+    INIT();
+    OUT(table[0](5)); OUT(table[1](5)); OUT(table[2](1));  // 10 6 255
+    OUT(apply(dbl, 8)); OUT(apply(0, 8));                  // 16 99
+    OUT(chosen(1));                                        // 2
+    chosen = dbl; OUT(chosen(1)); OUT((*chosen)(4));       // 2 8
+    h.cb(h.arg); OUT(sink);                                // 7
+    h.cb = twice; h.cb(21); OUT(sink);                     // 42
+    op_t p = &neg; OUT(p == neg); OUT(p == inc);           // 1 0
+    for (uint8_t i = 0; i < 3; i++) OUT(table[i](10));     // 20 11 246
+    FIN();
+}
+"#,
+        &[10, 6, 255, 16, 99, 2, 2, 8, 7, 42, 1, 0, 20, 11, 246],
+    ),
+    (
+        "struct, union, campos de bits y ->",
+        r#"
+struct P { uint8_t x; uint8_t y; };
+typedef struct { uint8_t a; uint16_t b; int8_t c; } T;
+struct N { uint8_t v; struct N *next; };
+struct F { unsigned a:1; unsigned b:3; unsigned c:4; };
+union U { uint16_t w; uint8_t b[2]; };
+struct Q { uint8_t id; char name[4]; uint16_t vals[2]; };
+struct P pa = {7, 8};
+T t = {1, 0x1234, -2};
+struct N n1, n2, n3;
+struct F f;
+union U u;
+struct P arr[3];
+struct Q q;
+void clr(struct P *p) { p->x = 0; p->y = 0; }
+uint8_t sumn(struct N *p) { uint8_t s = 0; while (p) { s += p->v; p = p->next; } return s; }
+void main(void) {
+    INIT();
+    OUT(pa.x); OUT(pa.y);                                   // 7 8
+    OUT16(t.b); OUT(t.a); OUT(t.c);                         // 34 12 1 254
+    t.b += 0x0101; OUT16(t.b);                              // 35 13
+    n1.v = 1; n2.v = 2; n3.v = 3; n1.next = &n2; n2.next = &n3; n3.next = 0;
+    OUT(sumn(&n1));                                         // 6
+    OUT(n1.next->next->v);                                  // 3
+    f.a = 1; f.b = 5; f.c = 9; OUT(f.a); OUT(f.b); OUT(f.c); // 1 5 9
+    f.b = 2; OUT(f.a); OUT(f.b); OUT(f.c);                  // 1 2 9
+    u.w = 0x1234; OUT(u.b[0]); OUT(u.b[1]);                 // 34 12
+    for (uint8_t i = 0; i < 3; i++) { arr[i].x = i; arr[i].y = i * 2 + 1; }
+    OUT(arr[2].x); OUT(arr[1].y);                           // 2 3
+    struct P *pp = &arr[1]; pp->y = 50; OUT(arr[1].y); pp++; OUT(pp->x); // 50 2
+    clr(&pa); OUT(pa.x + pa.y);                             // 0
+    struct P loc = {4, 5}; pa = loc; OUT(pa.y);             // 5
+    OUT(sizeof(struct P)); OUT(sizeof(T));                  // 2 4
+    q.id = 9; q.name[0] = 'h'; q.name[3] = 'i'; q.vals[1] = 0xBEEF;
+    OUT(q.name[3]); OUT16(q.vals[1]); OUT(sizeof(q));       // 105 EF BE 9
+    struct Q *qp = &q; qp->vals[0] = 0x0102; OUT16(q.vals[0]); OUT(qp->name[0]); // 02 01 104
+    FIN();
+}
+"#,
+        &[7, 8, 0x34, 0x12, 1, 254, 0x35, 0x13, 6, 3, 1, 5, 9, 1, 2, 9, 0x34, 0x12, 2, 3, 50, 2, 0, 5, 2, 4, 105, 0xEF, 0xBE, 9, 0x02, 0x01, 104],
+    ),
+    (
+        "punteros a RAM",
+        r#"
+uint8_t buf[8];
+uint8_t a0[60], a1[60], a2[60], a3[60];
+uint16_t gw;
+void put(uint8_t *p, uint8_t v) { *p = v; }
+void swap(uint8_t *a, uint8_t *b) { uint8_t t = *a; *a = *b; *b = t; }
+uint8_t sum(uint8_t *p, uint8_t n) { uint8_t s = 0; while (n--) s += *p++; return s; }
+void set16(uint16_t *p, uint16_t v) { *p = v; }
+void fill(uint8_t *p, uint8_t v) { p[59] = v; }
+void main(void) {
+    INIT();
+    for (uint8_t i = 0; i < 8; i++) buf[i] = i * 3;
+    OUT(sum(buf, 8));                                       // 84
+    put(&buf[2], 99); OUT(buf[2]);                          // 99
+    uint8_t x = 5, y = 9; swap(&x, &y); OUT(x); OUT(y);     // 9 5
+    uint8_t *p = buf + 3; OUT(*p); OUT(p[2]); OUT(*(p + 1)); // 9 15 12
+    OUT(p - buf);                                           // 3
+    p--; OUT(*p--); OUT(*p);                                // 99 3
+    set16(&gw, 0x1234); OUT16(gw);                          // 34 12
+    uint16_t loc = 0; set16(&loc, 0xABCD); OUT16(loc);      // CD AB
+    p = 0; OUT(p == 0); OUT(p != buf);                      // 1 1
+    fill(a0, 1); fill(a1, 2); fill(a2, 3); fill(a3, 4);
+    OUT(a0[59]); OUT(a1[59]); OUT(a2[59]); OUT(a3[59]);     // 1 2 3 4
+    *(a3 + 10) = 77; OUT(a3[10]);                           // 77
+    FIN();
+}
+"#,
+        &[84, 99, 9, 5, 9, 15, 12, 3, 99, 3, 0x34, 0x12, 0xCD, 0xAB, 1, 1, 1, 2, 3, 4, 77],
+    ),
+    (
+        "goto, asm y EEPROM",
+        r#"
+volatile uint8_t k = 0;
+void main(void) {
+    INIT();
+    uint8_t n = 0;
+otra:
+    n++;
+    if (n < 5) goto otra;
+    OUT(n);                                                 // 5
+    asm("nop");
+    asm("clrwdt");
+    eeprom_write(3, 0x5A);
+    eeprom_write(4, n + 1);
+    OUT(eeprom_read(3)); OUT(eeprom_read(4));              // 0x5A 6
+    if (k) goto fuera;
+    OUT(7);
+fuera:
+    OUT(8);
+    FIN();
+}
+"#,
+        &[5, 0x5A, 6, 7, 8],
+    ),
+    (
         "promociones y truncado",
         r#"
 volatile uint8_t a = 200, b = 100;
@@ -326,6 +489,28 @@ fn programs_behave_like_the_xc8_build() {
 }
 
 #[test]
+fn xc8_bit_keeps_only_the_least_significant_bit_on_conversion() {
+    let source = source_of(
+        r#"
+__bit even = 2;
+__bit odd = 3;
+void main(void) {
+    INIT();
+    OUT(even);
+    OUT(odd);
+    __bit runtime;
+    runtime = i_de(2);
+    OUT(runtime);
+    runtime = i_de(3);
+    OUT(runtime);
+    FIN();
+}
+"#,
+    );
+    assert_eq!(run(&ours("__bit", &source), "__bit"), vec![0, 1, 0, 1]);
+}
+
+#[test]
 fn the_interrupt_runs_and_shares_volatile_variables_with_main() {
     let source = source_of(
         r#"
@@ -389,21 +574,18 @@ fn delays_take_exactly_the_requested_cycles() {
 #[test]
 fn unsupported_and_wrong_code_is_reported_with_its_line() {
     let cases: &[(&str, &str)] = &[
-        ("uint8_t *p;", "PYC2001"),
-        ("void f(char *s) {} void main(void) {}", "PYC2001"),
-        ("struct a { int x; }; void main(void) {}", "PYC2001"),
-        ("float f; void main(void) {}", "PYC2001"),
-        ("void main(void) { goto fin; fin: ; }", "PYC2001"),
+        ("uint8_t **p;", "PYC2001"),
+        ("struct a { int x; }; void f(struct a v) {} void main(void) {}", "PYC2001"),
+        ("__int24 f; void main(void) {}", "PYC2001"),
+        ("void main(void) { goto fin; }", "PYC2017"),
         ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
         ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),
         ("void main(void) { const char *p = \"a\"; p = p * 2; }", "PYC2024"),
         ("const char **p; void main(void) {}", "PYC2001"),
-        ("uint16_t *f(void); void main(void) {}", "PYC2001"),
+        ("const char *f(void); void main(void) {}", "PYC2001"),
         ("uint16_t t[4]; void main(void) {}", "PYC2001"),
-        ("uint8_t x; void main(void) { uint8_t v = *&x; }", "PYC2001"),
-        ("void main(void) { asm(\"nop\"); }", "PYC2001"),
-        ("uint8_t x; void main(void) { x = x * 1.5; }", "PYC2001"),
-        ("uint8_t x; void main(void) { x += 1.5; }", "PYC2001"),
+        ("void main(void) { asm(5); }", "PYC2001"),
+        ("uint8_t x; void main(void) { x = x % 1.5; }", "PYC2004"),
         ("void main(void) { x = 1; }", "PYC2006"),
         ("void main(void) { printf(\"hola\"); }", "PYC2006"),
         ("const uint8_t k = 1; void main(void) { k = 2; }", "PYC2011"),
@@ -415,7 +597,6 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         ("void main(void) { break; }", "PYC2017"),
         ("void f(void) {}", "PYC2018"),
         ("void f(uint8_t n) { if (n) f(n - 1); } void main(void) { f(3); }", "PYC2019"),
-        ("void f(void) {} void __interrupt() isr(void) { f(); } void main(void) { f(); }", "PYC2020"),
         ("void a(void){} void b(void){a();} void c(void){b();} void d(void){c();} void e(void){d();} void f(void){e();} void g(void){f();} void h(void){g();} void main(void){h();}", "PYC2021"),
         ("#pragma config NOEXISTE = ON\nvoid main(void) {}", ""),
         ("void main(void) { int x = ; }", "PYC2001"),
@@ -433,4 +614,98 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         // "falta main" no tiene una linea que señalar
         assert!(found.line >= 1 || *code == "PYC2018", "{body}: {found}");
     }
+}
+
+/// `__persistent`: tras un reinicio (el simulador conserva la RAM al reiniciarse) el arranque no borra esas variables y si las demas.
+#[test]
+fn persistent_variables_survive_a_reset() {
+    let source = source_of(
+        r#"
+__persistent uint8_t kept;
+__persistent uint8_t table[3];
+uint8_t plain = 0;
+uint8_t plain_table[3];
+void main(void) {
+    INIT();
+    OUT(kept); OUT(table[1]); OUT(plain); OUT(plain_table[2]);
+    kept++; table[1] += 2; plain = 9; plain_table[2] = 9;
+    FIN();
+}
+"#,
+    );
+    let compiled = build("persistent", &source);
+    let first = run(&compiled.image, "persistent");
+    assert_eq!(first, [0, 0, 0, 0]);
+    // segunda vez: se reinicia sin borrar la RAM (como un MCLR o un reinicio del perro guardian)
+    let mut s = Sim::new(&compiled.image);
+    let (mut out, mut strobe) = (Vec::new(), 0u8);
+    for pass in 0..2 {
+        for _ in 0..3_000_000 {
+            s.step();
+            let c = s.read(0x07);
+            if (c ^ strobe) & 1 != 0 {
+                if s.read(0x87) & 1 == 0 {
+                    out.push(s.read(0x08));
+                }
+                strobe = c;
+            }
+            if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+                break;
+            }
+        }
+        if pass == 0 {
+            out.clear();
+            // un reinicio que no corta la alimentacion: la RAM de datos se conserva y los registros vuelven a su valor de reset
+            let saved: Vec<(usize, u8)> = [0x20usize..0x80, 0xA0..0xF0, 0x110..0x170, 0x190..0x1F0].into_iter().flatten().map(|a| (a, s.read(a))).collect();
+            s.reset();
+            for (a, v) in saved {
+                s.write(a, v);
+            }
+            strobe = 0;
+        }
+    }
+    // la segunda pasada ve lo que dejo la primera: kept = 1 y table[1] = 2; las demas, a cero otra vez
+    assert_eq!(out, [1, 2, 0, 0]);
+}
+
+/// Una funcion que llaman `main` y la interrupcion (directa e indirectamente) se duplica, como en XC8, en vez de rechazarse.
+#[test]
+fn functions_shared_by_main_and_the_interrupt_are_duplicated() {
+    let source = source_of(
+        r#"
+volatile uint8_t ticks;
+volatile uint16_t total;
+uint16_t add(uint16_t a, uint8_t b) { uint16_t t = a; t += b; return t; }
+void bump(void) { total = add(total, 2); }
+void __interrupt() isr(void) {
+    if (PIR1bits.TMR2IF) { PIR1bits.TMR2IF = 0; ticks++; bump(); }
+}
+void main(void) {
+    INIT();
+    bump();
+    while (ticks < 3) {}
+    OUT((uint8_t)total);
+    FIN();
+}
+"#,
+    );
+    let image = ours("duplicada", &source);
+    let mut s = Sim::new(&image);
+    let (mut raised, mut out) = (0, Vec::new());
+    for step in 0..400_000 {
+        s.step();
+        if step % 700 == 699 && raised < 3 && s.read(0x87) == 0 {
+            s.write(0x0C, 0x02);
+            s.write(0x0B, 0x80);
+            s.interrupt();
+            raised += 1;
+        }
+        if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+            out = vec![s.read(0x08)];
+            break;
+        }
+    }
+    assert_eq!(raised, 3);
+    // 2 de la llamada de main y 3 x 2 de las interrupciones, cada una con su copia de `add`
+    assert_eq!(out, [8], "el programa no termino o sumo mal");
 }

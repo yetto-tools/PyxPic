@@ -14,6 +14,8 @@ pub struct Parser<'a> {
     typedefs: BTreeMap<String, CType>,
     /// Los `typedef union {...}` del dispositivo: solo se usan en las declaraciones que se saltan.
     opaque: BTreeSet<String>,
+    /// Etiquetas de `struct`/`union` -> numero en `unit.structs`.
+    tags: BTreeMap<String, u16>,
     unit: Unit,
 }
 
@@ -24,6 +26,8 @@ struct Specifiers {
     is_extern: bool,
     is_typedef: bool,
     is_interrupt: bool,
+    is_persistent: bool,
+    is_eeprom: bool,
 }
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -69,12 +73,25 @@ const KEYWORDS: &[&str] = &[
     "__uint24",
     "__interrupt",
     "__at",
+    "__persistent",
+    "__near",
+    "__far",
+    "__bank",
+    "__section",
+    "__attribute__",
+    "__ram",
+    "__rom",
+    "__eeprom",
+    "__EEPROM_DATA",
+    "__reentrant",
+    "__nonreentrant",
+    "__pack",
     "asm",
     "__asm",
 ];
 
 pub fn parse(tokens: &[Token]) -> std::result::Result<Unit, Diagnostic> {
-    let mut p = Parser { t: tokens, i: 0, typedefs: BTreeMap::new(), opaque: BTreeSet::new(), unit: Unit::default() };
+    let mut p = Parser { t: tokens, i: 0, typedefs: BTreeMap::new(), opaque: BTreeSet::new(), tags: BTreeMap::new(), unit: Unit::default() };
     while p.i < p.t.len() {
         p.external()?;
     }
@@ -187,6 +204,16 @@ impl Parser<'_> {
                 | "__uint24"
                 | "inline"
                 | "__interrupt"
+                | "__persistent"
+                | "__near"
+                | "__far"
+                | "__bank"
+                | "__section"
+                | "__attribute__"
+                | "__ram"
+                | "__rom"
+                | "__reentrant"
+                | "__nonreentrant"
         ) || self.typedefs.contains_key(self.text())
     }
 
@@ -200,7 +227,16 @@ impl Parser<'_> {
                 "extern" => s.is_extern = true,
                 "typedef" => s.is_typedef = true,
                 "const" => s.is_const = true,
-                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__persistent" => {}
+                "__persistent" => s.is_persistent = true,
+                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__far" | "__ram" | "__rom" | "__reentrant" | "__nonreentrant" | "__pack" => {}
+                // con `-maddrqual=ignore` (el valor por omision de XC8) estos calificadores no tienen efecto y no dan error ni aviso
+                "__bank" | "__section" | "__attribute__" => {
+                    self.i += 1;
+                    if self.text() == "(" {
+                        self.skip_group();
+                    }
+                    continue;
+                }
                 "__interrupt" => {
                     s.is_interrupt = true;
                     self.i += 1;
@@ -212,16 +248,19 @@ impl Parser<'_> {
                 "void" => base = Some("void"),
                 "char" => base = Some("char"),
                 "int" => base = base.or(Some("int")),
-                "_Bool" | "__bit" => named = Some(CType::Bool),
+                "_Bool" => named = Some(CType::Bool),
+                "__bit" => named = Some(CType::Bit),
                 "short" => short = true,
                 "long" => longs += 1,
                 "signed" => signed = true,
                 "unsigned" => unsigned = true,
-                "float" | "double" => return self.unsupported("variables de punto flotante (float, double)"),
+                "float" | "double" => named = Some(CType::Float),
                 "__int24" | "__uint24" => return self.unsupported("los enteros de 24 bits"),
-                "struct" | "union" => return self.unsupported("struct y union propias"),
-                "__bank" => return self.unsupported("__bank()"),
-                "__eeprom" => return self.unsupported("__eeprom"),
+                "struct" | "union" => {
+                    named = Some(self.struct_specifier()?);
+                    continue;
+                }
+                "__eeprom" => s.is_eeprom = true,
                 "enum" => {
                     named = Some(self.enum_specifier()?);
                     continue;
@@ -243,9 +282,8 @@ impl Parser<'_> {
             } else {
                 UCHAR
             }
-        } else if longs > 1 {
-            return self.unsupported("long long");
-        } else if longs == 1 {
+        } else if longs >= 1 {
+            // `long long` mide 32 bits en estos PIC (XC8 lo limita igual fuera de PIC18 y gama media mejorada)
             if unsigned {
                 ULONG
             } else {
@@ -304,10 +342,6 @@ impl Parser<'_> {
         if self.text() != "*" {
             return Ok(ty);
         }
-        let signed = match ty {
-            CType::Int { bits: 8, signed } if is_const => signed,
-            _ => return self.unsupported("punteros que no sean 'const char *' o 'const uint8_t *'"),
-        };
         self.i += 1;
         while matches!(self.text(), "const" | "volatile") {
             self.i += 1;
@@ -315,7 +349,262 @@ impl Parser<'_> {
         if self.text() == "*" {
             return self.unsupported("punteros a punteros");
         }
-        Ok(CType::Text { signed })
+        self.pointer_to(ty, is_const)
+    }
+
+    /// El tipo "puntero a `ty`": `const char *` y `const uint8_t *` apuntan a la memoria de programa; los demas, a la RAM de datos.
+    fn pointer_to(&self, ty: CType, is_const: bool) -> Result<CType> {
+        Ok(match ty {
+            CType::Int { bits: 8, signed } if is_const => CType::Text { signed },
+            CType::Int { bits, signed } => CType::Ptr { bits, signed },
+            CType::Void => CType::Ptr { bits: 8, signed: false },
+            CType::Struct { id, size } => CType::StructPtr { id, size },
+            CType::Float => return self.unsupported("punteros a float"),
+            _ => return self.unsupported("punteros a _Bool"),
+        })
+    }
+
+    /// El valor entero constante de una expresion de literales (largos de arreglo y anchos de campo de bits).
+    fn const_value(&self, e: &Expr) -> Option<i128> {
+        Some(match &e.kind {
+            ExprKind::Int { value, .. } => *value,
+            ExprKind::Cast(_, a) | ExprKind::Unary(UnaryKind::Plus, a) => self.const_value(a)?,
+            ExprKind::Unary(UnaryKind::Neg, a) => -self.const_value(a)?,
+            ExprKind::Binary(op, a, b) => {
+                let (x, y) = (self.const_value(a)?, self.const_value(b)?);
+                match op {
+                    BinaryOp::Add => x + y,
+                    BinaryOp::Sub => x - y,
+                    BinaryOp::Mul => x * y,
+                    BinaryOp::Div if y != 0 => x / y,
+                    BinaryOp::Shl => x << y,
+                    _ => return None,
+                }
+            }
+            ExprKind::Ident(name) => self.unit.enumerators.iter().find(|(n, _)| n == name).and_then(|(_, v)| self.const_value(v))?,
+            _ => return None,
+        })
+    }
+
+    /// `struct etiqueta { miembros }`, `union ...` o solo `struct etiqueta`. Los miembros van uno tras otro sin relleno; en una `union`, todos en 0.
+    fn struct_specifier(&mut self) -> Result<CType> {
+        let is_union = self.text() == "union";
+        self.i += 1;
+        let tag = if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) {
+            let n = self.text().to_string();
+            self.i += 1;
+            Some(n)
+        } else {
+            None
+        };
+        let id = match tag.as_ref().and_then(|t| self.tags.get(t)) {
+            Some(&id) => id,
+            None => {
+                self.unit.structs.push(StructDef { name: tag.clone(), is_union, ..StructDef::default() });
+                let id = (self.unit.structs.len() - 1) as u16;
+                if let Some(t) = &tag {
+                    self.tags.insert(t.clone(), id);
+                }
+                id
+            }
+        };
+        if self.eat("{") {
+            if self.unit.structs[id as usize].complete {
+                return self.error("el struct o union ya esta definido");
+            }
+            let mut members: Vec<Member> = Vec::new();
+            let (mut at, mut size) = (0u32, 0u32);
+            // el byte con campos de bits abiertos: (posicion del byte, bits usados)
+            let mut open: Option<(u32, u8)> = None;
+            while !self.eat("}") {
+                if self.i >= self.t.len() {
+                    return self.error("falta '}' al final del struct");
+                }
+                let (s, base) = self.specifiers()?;
+                if self.eat(";") {
+                    // `union { ... };` sin nombre: sus miembros pasan al contenedor
+                    let CType::Struct { id: inner, .. } = base else { return self.error("declaracion sin nombre en un struct") };
+                    let inner = self.unit.structs[inner as usize].clone();
+                    let base_at = if is_union { 0 } else { at };
+                    for m in &inner.members {
+                        members.push(Member { offset: base_at + m.offset, ..m.clone() });
+                    }
+                    open = None;
+                    if is_union {
+                        size = size.max(inner.size);
+                    } else {
+                        at += inner.size;
+                    }
+                    continue;
+                }
+                loop {
+                    let (ty, name, pre) = if self.text() == ":" { (self.pointer(base, s.is_const)?, String::new(), None) } else { self.declarator(base, s.is_const)? };
+                    let len = if let Some(Some(e)) = &pre {
+                        match self.const_value(e) {
+                            Some(n) if (1..=255).contains(&n) => Some(n as u32),
+                            _ => return self.error("el largo de un arreglo dentro de un struct tiene que ser una constante de 1 a 255"),
+                        }
+                    } else if pre.is_none() && self.eat("[") {
+                        let e = self.conditional()?;
+                        self.expect("]")?;
+                        match self.const_value(&e) {
+                            Some(n) if (1..=255).contains(&n) => Some(n as u32),
+                            _ => return self.error("el largo de un arreglo dentro de un struct tiene que ser una constante de 1 a 255"),
+                        }
+                    } else {
+                        None
+                    };
+                    if len.is_some() && self.text() == "[" {
+                        return self.unsupported("arreglos de mas de una dimension");
+                    }
+                    let width = if self.eat(":") {
+                        let e = self.conditional()?;
+                        match self.const_value(&e) {
+                            Some(w) if (0..=8).contains(&w) && matches!(ty, CType::Int { .. } | CType::Bool) && len.is_none() => Some(w as u8),
+                            _ => return self.unsupported("campos de bits de mas de 8 bits o de un tipo que no es entero"),
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(w) = width {
+                        // campos de bits: de menos a mas significativo; si no caben en el byte abierto, empieza otro
+                        let (byte, bit) = match (is_union, open) {
+                            (false, Some((byte, used))) if used + w <= 8 => (byte, used),
+                            _ => {
+                                let byte = if is_union { 0 } else { at };
+                                if !is_union {
+                                    at += 1;
+                                }
+                                (byte, 0)
+                            }
+                        };
+                        open = Some((byte, bit + w));
+                        size = size.max(byte + 1);
+                        if !name.is_empty() {
+                            members.push(Member { name, ty, offset: byte, len: None, bits: Some((bit, w)) });
+                        }
+                    } else {
+                        open = None;
+                        if matches!(ty, CType::Struct { .. }) && self.unit.structs[match ty {
+                            CType::Struct { id, .. } => id as usize,
+                            _ => 0,
+                        }]
+                        .size
+                            == 0
+                        {
+                            return self.error("un struct dentro de otro tiene que estar completo");
+                        }
+                        let bytes = ty.size() * len.unwrap_or(1);
+                        let offset = if is_union { 0 } else { at };
+                        if !is_union {
+                            at += bytes;
+                        }
+                        size = size.max(offset + bytes);
+                        members.push(Member { name, ty, offset, len, bits: None });
+                    }
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.expect(";")?;
+            }
+            let def = &mut self.unit.structs[id as usize];
+            def.is_union = is_union;
+            def.members = members;
+            def.size = if is_union { size } else { at.max(size) };
+            def.complete = true;
+        }
+        let size = self.unit.structs[id as usize].size;
+        Ok(CType::Struct { id, size: size as u16 })
+    }
+
+    /// Una firma de puntero a funcion, sin repetir.
+    fn intern_sig(&mut self, ret: CType, params: Vec<CType>) -> u16 {
+        let sig = FnSig { ret, params };
+        match self.unit.fn_sigs.iter().position(|s| *s == sig) {
+            Some(i) => i as u16,
+            None => {
+                self.unit.fn_sigs.push(sig);
+                (self.unit.fn_sigs.len() - 1) as u16
+            }
+        }
+    }
+
+    /// `( parametros )` de una funcion o de un puntero a funcion: (nombre, tipo) de cada uno.
+    fn param_list(&mut self) -> Result<Vec<(String, CType)>> {
+        self.expect("(")?;
+        let mut params = Vec::new();
+        if self.text() == "void" && self.at(1) == ")" {
+            self.i += 1;
+        }
+        while !self.eat(")") {
+            if self.text() == "..." {
+                return self.unsupported("funciones con argumentos variables");
+            }
+            let (s, ty) = self.specifiers()?;
+            let (ty, pname, pre) = self.declarator(ty, s.is_const)?;
+            let ty = if pre.is_none() && self.eat("[") {
+                // `uint8_t buf[]` o `buf[8]` como parametro es un puntero
+                while !matches!(self.text(), "]" | "") {
+                    self.i += 1;
+                }
+                self.expect("]")?;
+                self.pointer_to(ty, s.is_const)?
+            } else {
+                ty
+            };
+            params.push((pname, ty));
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        Ok(params)
+    }
+
+    /// El `*`, el nombre y lo que sigue: un puntero a funcion `ret (*nombre)(parametros)` (con `[N]` si es un arreglo) o un nombre simple.
+    /// El nombre puede faltar en un parametro (`void (*)(void)`). El ultimo valor es el tamano de arreglo ya leido.
+    fn declarator(&mut self, base: CType, is_const: bool) -> Result<(CType, String, Option<Option<Box<Expr>>>)> {
+        let declared = self.pointer(base, is_const)?;
+        if self.text() == "(" && self.at(1) == "*" {
+            self.i += 2;
+            while matches!(self.text(), "const" | "volatile") {
+                self.i += 1;
+            }
+            let name = if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) {
+                let n = self.text().to_string();
+                self.i += 1;
+                n
+            } else {
+                String::new()
+            };
+            let array = if self.eat("[") {
+                let e = if self.text() == "]" { None } else { Some(Box::new(self.conditional()?)) };
+                self.expect("]")?;
+                Some(e)
+            } else {
+                None
+            };
+            self.expect(")")?;
+            if self.text() != "(" {
+                return self.unsupported("punteros a punteros o a arreglos");
+            }
+            let params: Vec<CType> = self.param_list()?.into_iter().map(|p| p.1).collect();
+            let sig = self.intern_sig(declared, params);
+            return Ok((CType::FnPtr { sig }, name, array));
+        }
+        // un parametro puede no tener nombre (`uint8_t f(uint8_t);`)
+        let name = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
+        self.skip_attributes();
+        Ok((declared, name, None))
+    }
+
+    /// `__attribute__((...))` o `__section("...")` tras un declarador: sin efecto.
+    fn skip_attributes(&mut self) {
+        while matches!(self.text(), "__attribute__" | "__section" | "__bank") && self.at(1) == "(" {
+            self.i += 1;
+            self.skip_group();
+        }
     }
 
     fn declarator_name(&mut self) -> Result<String> {
@@ -342,6 +631,21 @@ impl Parser<'_> {
         if self.eat(";") {
             return Ok(());
         }
+        if self.text() == "__EEPROM_DATA" && self.at(1) == "(" {
+            let line = self.line();
+            self.i += 2;
+            let mut values = Vec::new();
+            while !self.eat(")") {
+                values.push(self.assignment()?);
+                if !self.eat(",") {
+                    self.expect(")")?;
+                    break;
+                }
+            }
+            self.unit.eeprom_data.push((line, values));
+            self.eat(";");
+            return Ok(());
+        }
         if matches!(self.text(), "asm" | "__asm") && self.at(1) == "(" {
             // el encabezado del dispositivo declara `asm("PORTA equ 05h");` para el ensamblador
             self.i += 1;
@@ -350,7 +654,11 @@ impl Parser<'_> {
             return Ok(());
         }
         // `typedef union { ... } PORTAbits_t;` y `extern volatile ... __at(a)` del encabezado del dispositivo
-        if self.text() == "typedef" && matches!(self.at(1), "union" | "struct") && self.at(2) == "{" {
+        let in_device_header = {
+            let file = self.t[self.i].file.replace('\\', "/");
+            file.rsplit('/').next().is_some_and(|n| n.to_ascii_lowercase().starts_with("pic"))
+        };
+        if in_device_header && self.text() == "typedef" && matches!(self.at(1), "union" | "struct") && self.at(2) == "{" {
             self.i += 2;
             self.skip_group();
             let name = self.identifier()?;
@@ -389,15 +697,17 @@ impl Parser<'_> {
                     self.skip_group();
                 }
             }
-            let declared = self.pointer(ty, s.is_const)?;
-            let name = self.declarator_name()?;
+            let (declared, name, pre) = self.declarator(ty, s.is_const)?;
             if self.text() == "(" {
-                if declared != ty {
-                    return self.unsupported("funciones que devuelven un puntero");
+                if declared != ty && !matches!(declared, CType::Ptr { .. } | CType::StructPtr { .. }) {
+                    return self.unsupported("funciones que devuelven un puntero a la memoria de programa");
                 }
-                return self.function(name, ty, s, line);
+                if matches!(declared, CType::Struct { .. }) {
+                    return self.unsupported("funciones que devuelven un struct por valor");
+                }
+                return self.function(name, declared, s, line);
             }
-            let mut decl = self.variable(name, declared, s, line)?;
+            let mut decl = self.variable(name, declared, s, line, pre)?;
             // en `const char *p` lo constante es el texto, no la variable `p`
             if matches!(declared, CType::Text { .. }) {
                 if decl.array.is_some() {
@@ -409,7 +719,7 @@ impl Parser<'_> {
                 if decl.array.is_some() {
                     return self.unsupported("typedef de arreglos");
                 }
-                self.typedefs.insert(decl.name.clone(), ty);
+                self.typedefs.insert(decl.name.clone(), declared);
             } else {
                 self.unit.items.push(Item::Var(decl));
             }
@@ -419,31 +729,31 @@ impl Parser<'_> {
         }
     }
 
-    fn variable(&mut self, name: String, ty: CType, s: Specifiers, line: u32) -> Result<VarDecl> {
-        let mut array = None;
-        if self.eat("[") {
+    fn variable(&mut self, name: String, ty: CType, s: Specifiers, line: u32, pre: Option<Option<Box<Expr>>>) -> Result<VarDecl> {
+        let mut array = pre;
+        if array.is_none() && self.eat("[") {
             array = Some(if self.text() == "]" { None } else { Some(Box::new(self.conditional()?)) });
             self.expect("]")?;
             if self.text() == "[" {
                 return self.unsupported("arreglos de mas de una dimension");
             }
         }
-        if self.text() == "__at" {
-            return self.unsupported("__at() en variables propias");
-        }
+        // direccion fija: `x __at(0x30)` o `x @ 0x30`
+        let at = if self.text() == "__at" && self.at(1) == "(" {
+            self.i += 2;
+            let e = self.conditional()?;
+            self.expect(")")?;
+            Some(e)
+        } else if self.text() == "@" {
+            self.i += 1;
+            Some(self.conditional()?)
+        } else {
+            None
+        };
         let init = if self.eat("=") {
             if self.eat("{") {
                 let mut list = Vec::new();
-                while !self.eat("}") {
-                    if self.text() == "{" || self.text() == "." || self.text() == "[" {
-                        return self.unsupported("inicializadores anidados o designados");
-                    }
-                    list.push(self.assignment()?);
-                    if !self.eat(",") {
-                        self.expect("}")?;
-                        break;
-                    }
-                }
+                self.init_list(&mut list)?;
                 Some(Initializer::List(list))
             } else {
                 Some(Initializer::Expr(self.assignment()?))
@@ -451,31 +761,31 @@ impl Parser<'_> {
         } else {
             None
         };
-        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, array, init })
+        Ok(VarDecl { name, ty, line, is_static: s.is_static, is_const: s.is_const, is_extern: s.is_extern, is_persistent: s.is_persistent, is_eeprom: s.is_eeprom, at, array, init })
     }
 
-    fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
-        self.expect("(")?;
-        let mut params = Vec::new();
-        if self.text() == "void" && self.at(1) == ")" {
-            self.i += 1;
-        }
-        while !self.eat(")") {
-            if self.text() == "..." {
-                return self.unsupported("funciones con argumentos variables");
+    /// Los valores de una lista `{...}` ya abierta, hasta su `}`; las listas anidadas se aplanan (C permite omitir esas llaves).
+    fn init_list(&mut self, out: &mut Vec<Expr>) -> Result<()> {
+        while !self.eat("}") {
+            if self.text() == "." || self.text() == "[" {
+                return self.unsupported("inicializadores designados");
             }
-            let (s, ty) = self.specifiers()?;
-            let ty = self.pointer(ty, s.is_const)?;
-            let pname = if matches!(self.text(), "," | ")") { String::new() } else { self.declarator_name()? };
-            if self.text() == "[" {
-                return self.unsupported("arreglos como parametro (son punteros)");
+            if self.eat("{") {
+                self.init_list(out)?;
+            } else {
+                out.push(self.assignment()?);
             }
-            params.push((pname, ty));
             if !self.eat(",") {
-                self.expect(")")?;
+                self.expect("}")?;
                 break;
             }
         }
+        Ok(())
+    }
+
+    fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
+        let params = self.param_list()?;
+        self.skip_attributes();
         let body = if self.eat(";") {
             None
         } else {
@@ -489,7 +799,7 @@ impl Parser<'_> {
             }
             Some(v)
         };
-        self.unit.items.push(Item::Function(FunctionDef { name, ret, line, params, is_interrupt: s.is_interrupt, body }));
+        self.unit.items.push(Item::Function(FunctionDef { name, ret, line, params, is_interrupt: s.is_interrupt, is_static: s.is_static, body }));
         Ok(())
     }
 
@@ -586,12 +896,38 @@ impl Parser<'_> {
                 self.expect(";")?;
                 StmtKind::Return(value)
             }
-            "goto" => return self.unsupported("goto"),
-            "asm" | "__asm" => return self.unsupported("ensamblador en linea (asm)"),
+            "goto" => {
+                self.i += 1;
+                let name = self.text().to_string();
+                if !self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) {
+                    return self.error("goto espera el nombre de una etiqueta");
+                }
+                self.i += 1;
+                self.expect(";")?;
+                StmtKind::Goto(name)
+            }
+            "asm" | "__asm" => {
+                self.i += 1;
+                self.expect("(")?;
+                let mut bytes = Vec::new();
+                if !self.t.get(self.i).is_some_and(|t| t.kind == Kind::Str) {
+                    return self.error("asm() espera una cadena de texto con ensamblador");
+                }
+                while let Some(s) = self.t.get(self.i).filter(|t| t.kind == Kind::Str) {
+                    self.string(&s.text, &mut bytes)?;
+                    self.i += 1;
+                }
+                self.expect(")")?;
+                self.expect(";")?;
+                StmtKind::Asm(String::from_utf8_lossy(&bytes).into_owned())
+            }
             _ if self.is_type_start() => StmtKind::Decl(self.local_declaration()?),
             _ => {
                 if self.t.get(self.i).is_some_and(|t| t.kind == Kind::Ident) && self.at(1) == ":" {
-                    return self.unsupported("etiquetas y goto");
+                    let name = self.text().to_string();
+                    self.i += 2;
+                    let inner = if self.text() == "}" { Stmt { kind: StmtKind::Empty, line } } else { self.statement()? };
+                    return Ok(Stmt { kind: StmtKind::Label(name, Box::new(inner)), line });
                 }
                 let e = self.expression()?;
                 self.expect(";")?;
@@ -609,12 +945,11 @@ impl Parser<'_> {
             return Ok(out);
         }
         loop {
-            let declared = self.pointer(ty, s.is_const)?;
-            let name = self.declarator_name()?;
+            let (declared, name, pre) = self.declarator(ty, s.is_const)?;
             if self.text() == "(" {
                 return self.unsupported("prototipos dentro de una funcion");
             }
-            let mut decl = self.variable(name, declared, s, line)?;
+            let mut decl = self.variable(name, declared, s, line, pre)?;
             if matches!(declared, CType::Text { .. }) {
                 if decl.array.is_some() {
                     return self.unsupported("arreglos de punteros");
@@ -724,10 +1059,8 @@ impl Parser<'_> {
             self.i -= 1;
             return Ok(None);
         }
-        let (_, ty) = self.specifiers()?;
-        if self.text() == "*" {
-            return self.unsupported("punteros");
-        }
+        let (s, ty) = self.specifiers()?;
+        let ty = self.pointer(ty, s.is_const)?;
         self.expect(")")?;
         Ok(Some(ty))
     }
@@ -753,7 +1086,11 @@ impl Parser<'_> {
                 let e = Box::new(self.unary()?);
                 make(ExprKind::Unary(op, e))
             }
-            "&" => self.unsupported("tomar la direccion de una variable (&x): son punteros"),
+            "&" => {
+                self.i += 1;
+                let e = Box::new(self.unary()?);
+                make(ExprKind::Unary(UnaryKind::AddrOf, e))
+            }
             "*" => {
                 self.i += 1;
                 let pointer = Box::new(self.unary()?);
@@ -787,8 +1124,7 @@ impl Parser<'_> {
             let line = self.line();
             match self.text() {
                 "(" => {
-                    let ExprKind::Ident(name) = &e.kind else { return self.unsupported("llamar a algo que no es el nombre de una funcion") };
-                    let name = name.clone();
+                    let callee = e;
                     self.i += 1;
                     let mut args = Vec::new();
                     while !self.eat(")") {
@@ -798,7 +1134,10 @@ impl Parser<'_> {
                             break;
                         }
                     }
-                    e = Expr { kind: ExprKind::Call(name, args), line };
+                    e = match callee.kind {
+                        ExprKind::Ident(name) => Expr { kind: ExprKind::Call(name, args), line },
+                        _ => Expr { kind: ExprKind::CallPtr(Box::new(callee), args), line },
+                    };
                 }
                 "[" => {
                     self.i += 1;
@@ -811,7 +1150,14 @@ impl Parser<'_> {
                     let field = self.identifier()?;
                     e = Expr { kind: ExprKind::Member(Box::new(e), field), line };
                 }
-                "->" => return self.unsupported("punteros (->)"),
+                "->" => {
+                    // `p->m` es `(*p).m`
+                    self.i += 1;
+                    let field = self.identifier()?;
+                    let zero = Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line });
+                    let whole = Expr { kind: ExprKind::Index(Box::new(e), zero), line };
+                    e = Expr { kind: ExprKind::Member(Box::new(whole), field), line };
+                }
                 "++" | "--" => {
                     let delta = if self.text() == "++" { 1 } else { -1 };
                     self.i += 1;
