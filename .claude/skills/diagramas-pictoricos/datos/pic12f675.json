@@ -1,0 +1,96 @@
+{
+ "id": "pic12f675",
+ "nombre": "PIC12F675",
+ "familia": "pic",
+ "tipo": "dip",
+ "paquete": "PDIP8",
+ "alimentacion": "2,0 a 5,5 V",
+ "logica": "la de VDD",
+ "tolerante_5v": null,
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "VDD",
+   "funciones": [],
+   "tipo": "power"
+  },
+  {
+   "n": 2,
+   "nombre": "GP5",
+   "funciones": [
+    "T1CKI",
+    "OSC1",
+    "CLKIN"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 3,
+   "nombre": "GP4",
+   "funciones": [
+    "AN3",
+    "T1G",
+    "OSC2",
+    "CLKOUT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 4,
+   "nombre": "GP3",
+   "funciones": [
+    "MCLR",
+    "VPP"
+   ],
+   "tipo": "reset",
+   "entrada": true
+  },
+  {
+   "n": 5,
+   "nombre": "GP2",
+   "funciones": [
+    "AN2",
+    "T0CKI",
+    "INT",
+    "COUT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 6,
+   "nombre": "GP1",
+   "funciones": [
+    "AN1",
+    "CIN-",
+    "VREF",
+    "ICSPCLK"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 7,
+   "nombre": "GP0",
+   "funciones": [
+    "AN0",
+    "CIN+",
+    "ICSPDAT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 8,
+   "nombre": "VSS",
+   "funciones": [],
+   "tipo": "gnd"
+  }
+ ],
+ "notas": [
+  "GP3 es solo entrada (MCLR si MCLRE está activado).",
+  "Los pines arrancan como analógicos: ANSEL = 0 para usarlos como digitales."
+ ],
+ "advertencias": [],
+ "fuentes": [
+  "DS41190G p.4 (PIC12F629/675), diagrama de pines 8-pin PDIP"
+ ],
+ "verificado": "completo"
+}

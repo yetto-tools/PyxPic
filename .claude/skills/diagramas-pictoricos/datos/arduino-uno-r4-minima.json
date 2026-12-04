@@ -1,0 +1,369 @@
+{
+ "id": "arduino-uno-r4-minima",
+ "nombre": "Arduino UNO R4 Minima",
+ "familia": "arduino",
+ "tipo": "modulo",
+ "paquete": "UNO R4 Minima (vista superior, USB-C y jack arriba)",
+ "alimentacion": "USB-C o VIN de 6 a 24 V",
+ "logica": "5 V",
+ "tolerante_5v": true,
+ "dibujo": {
+  "estilo": "uno-r4",
+  "usb": "arriba"
+ },
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "BOOT",
+   "funciones": [
+    "arranque"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 4
+  },
+  {
+   "n": 2,
+   "nombre": "IOREF",
+   "funciones": [
+    "referencia de E/S (5 V)"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 5
+  },
+  {
+   "n": 3,
+   "nombre": "RESET",
+   "funciones": [],
+   "tipo": "reset",
+   "lado": "izq",
+   "fila": 6
+  },
+  {
+   "n": 4,
+   "nombre": "3V3",
+   "funciones": [
+    "salida de 3,3 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 7
+  },
+  {
+   "n": 5,
+   "nombre": "5V",
+   "funciones": [
+    "salida de 5 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 8
+  },
+  {
+   "n": 6,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 9
+  },
+  {
+   "n": 7,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 10
+  },
+  {
+   "n": 8,
+   "nombre": "VIN",
+   "funciones": [
+    "entrada de 6 a 24 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 11
+  },
+  {
+   "n": 9,
+   "nombre": "A0",
+   "funciones": [
+    "P014",
+    "AN009"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 13
+  },
+  {
+   "n": 10,
+   "nombre": "A1",
+   "funciones": [
+    "P000",
+    "AN000"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 14
+  },
+  {
+   "n": 11,
+   "nombre": "A2",
+   "funciones": [
+    "P001",
+    "AN001"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 15
+  },
+  {
+   "n": 12,
+   "nombre": "A3",
+   "funciones": [
+    "P002",
+    "AN002"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 16
+  },
+  {
+   "n": 13,
+   "nombre": "A4",
+   "funciones": [
+    "P101",
+    "AN021",
+    "= D14/SDA"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 17
+  },
+  {
+   "n": 14,
+   "nombre": "A5",
+   "funciones": [
+    "P100",
+    "AN022",
+    "= D15/SCL"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 18
+  },
+  {
+   "n": 15,
+   "nombre": "D15/SCL",
+   "funciones": [
+    "P100",
+    "IIC_SCL1",
+    "A5"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 0
+  },
+  {
+   "n": 16,
+   "nombre": "D14/SDA",
+   "funciones": [
+    "P101",
+    "IIC_SDA1",
+    "A4"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 1
+  },
+  {
+   "n": 17,
+   "nombre": "AREF",
+   "funciones": [
+    "referencia analógica"
+   ],
+   "tipo": "especial",
+   "lado": "der",
+   "fila": 2
+  },
+  {
+   "n": 18,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 3
+  },
+  {
+   "n": 19,
+   "nombre": "D13",
+   "funciones": [
+    "P111",
+    "RSPCKB",
+    "LED_BUILTIN"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 4
+  },
+  {
+   "n": 20,
+   "nombre": "D12",
+   "funciones": [
+    "P110",
+    "CIPOB"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 5
+  },
+  {
+   "n": 21,
+   "nombre": "D11",
+   "funciones": [
+    "P109",
+    "COPIB",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 6
+  },
+  {
+   "n": 22,
+   "nombre": "D10",
+   "funciones": [
+    "P112",
+    "SSLB0",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 7
+  },
+  {
+   "n": 23,
+   "nombre": "D9",
+   "funciones": [
+    "P303",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 8
+  },
+  {
+   "n": 24,
+   "nombre": "D8",
+   "funciones": [
+    "P304"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 9
+  },
+  {
+   "n": 25,
+   "nombre": "D7",
+   "funciones": [
+    "P107"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 11
+  },
+  {
+   "n": 26,
+   "nombre": "D6",
+   "funciones": [
+    "P106",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 12
+  },
+  {
+   "n": 27,
+   "nombre": "D5",
+   "funciones": [
+    "P102",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 13
+  },
+  {
+   "n": 28,
+   "nombre": "D4",
+   "funciones": [
+    "P103"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 14
+  },
+  {
+   "n": 29,
+   "nombre": "D3",
+   "funciones": [
+    "P104",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 15
+  },
+  {
+   "n": 30,
+   "nombre": "D2",
+   "funciones": [
+    "P105"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 16
+  },
+  {
+   "n": 31,
+   "nombre": "D1/TX",
+   "funciones": [
+    "P302",
+    "SCI_TXD2"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 17
+  },
+  {
+   "n": 32,
+   "nombre": "D0/RX",
+   "funciones": [
+    "P301",
+    "SCI_RXD2"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 18
+  }
+ ],
+ "notas": [
+  "La cabecera izquierda es la de potencia y analógica (BOOT…VIN, A0 a A5) y la derecha la digital (D15/SCL… D0/RX), como en el pinout oficial.",
+  "A4 y A5 son los mismos pines que D14/SDA y D15/SCL: solo un periférico a la vez.",
+  "LED_BUILTIN es D13 (P111); hay también LED de TX (P012) y RX (P013).",
+  "Numeración de los datos: izquierda 1 a 14 y derecha 15 a 32, de arriba abajo."
+ ],
+ "advertencias": [
+  "Placa de 5 V (documentación oficial).",
+  "Máximo 8 mA por pin y 60 mA en total (PDF oficial): para un LED usa una resistencia de al menos 330 Ω.",
+  "Solo se cubre el UNO R4 Minima: el UNO R4 WiFi (con ESP32-S3) no se verificó y puede diferir."
+ ],
+ "fuentes": [
+  "https://docs.arduino.cc/resources/pinouts/ABX00080-full-pinout.pdf (pinout oficial, vista superior)",
+  "https://docs.arduino.cc/hardware/uno-r4-minima/ (5 V, USB-C, RA4M1)"
+ ],
+ "verificado": "completo"
+}

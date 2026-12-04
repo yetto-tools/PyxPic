@@ -1,0 +1,176 @@
+{
+ "id": "picaxe-14m2",
+ "nombre": "PICAXE-14M2",
+ "familia": "picaxe",
+ "tipo": "dip",
+ "paquete": "DIL14",
+ "alimentacion": "3 V, 4,5 V o 5 V (según picaxe.com)",
+ "logica": "la de +V",
+ "tolerante_5v": null,
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "+V",
+   "funciones": [],
+   "tipo": "power"
+  },
+  {
+   "n": 2,
+   "nombre": "C.5",
+   "funciones": [
+    "Serial In",
+    "In"
+   ],
+   "tipo": "gpio",
+   "entrada": true
+  },
+  {
+   "n": 3,
+   "nombre": "C.4",
+   "funciones": [
+    "Touch",
+    "ADC",
+    "Out",
+    "In"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 4,
+   "nombre": "C.3",
+   "funciones": [
+    "In"
+   ],
+   "tipo": "gpio",
+   "entrada": true
+  },
+  {
+   "n": 5,
+   "nombre": "C.2",
+   "funciones": [
+    "kb clk",
+    "hpwm A",
+    "pwm",
+    "Out",
+    "In"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 6,
+   "nombre": "C.1",
+   "funciones": [
+    "kb data",
+    "hpwm B",
+    "Out",
+    "In"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 7,
+   "nombre": "C.0",
+   "funciones": [
+    "hpwm C",
+    "pwm",
+    "Touch",
+    "ADC",
+    "Out",
+    "In"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 8,
+   "nombre": "B.5",
+   "funciones": [
+    "In",
+    "Out",
+    "ADC",
+    "Touch",
+    "hpwm D"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 9,
+   "nombre": "B.4",
+   "funciones": [
+    "In",
+    "Out",
+    "ADC",
+    "Touch",
+    "pwm",
+    "hi2c sda"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 10,
+   "nombre": "B.3",
+   "funciones": [
+    "In",
+    "Out",
+    "ADC",
+    "Touch",
+    "hi2c scl"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 11,
+   "nombre": "B.2",
+   "funciones": [
+    "In",
+    "Out",
+    "ADC",
+    "Touch",
+    "pwm",
+    "SRQ"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 12,
+   "nombre": "B.1",
+   "funciones": [
+    "In",
+    "Out",
+    "ADC",
+    "Touch",
+    "SRI",
+    "hserin"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 13,
+   "nombre": "B.0",
+   "funciones": [
+    "Serial Out",
+    "Out",
+    "hserout",
+    "DAC"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 14,
+   "nombre": "0V",
+   "funciones": [],
+   "tipo": "gnd"
+  }
+ ],
+ "notas": [
+  "C.5 y C.3 son solo entrada en el diagrama oficial.",
+  "Hasta 12 entradas/salidas, 7 con ADC/táctil."
+ ],
+ "advertencias": [
+  "La pata de descarga «Serial In» y la de «Serial Out» se usan para programar con el cable: consulta el circuito de descarga en el manual 1 de PICAXE (no se dibuja aquí)."
+ ],
+ "fuentes": [
+  "https://picaxe.com/what-is-picaxe/picaxe-pinouts/ (diagrama oficial pinout14m2)",
+  "https://www.picaxe.com/docs/picaxe_manual1.pdf"
+ ],
+ "verificado": "completo"
+}

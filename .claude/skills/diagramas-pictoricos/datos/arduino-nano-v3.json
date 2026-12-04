@@ -1,0 +1,352 @@
+{
+ "id": "arduino-nano-v3",
+ "nombre": "Arduino Nano (v3, ATmega328P)",
+ "familia": "arduino",
+ "tipo": "modulo",
+ "paquete": "Nano (30 pines, USB mini-B arriba)",
+ "alimentacion": "USB o VIN de 7 a 12 V",
+ "logica": "5 V",
+ "tolerante_5v": true,
+ "dibujo": {
+  "estilo": "nano",
+  "usb": "arriba"
+ },
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "D13",
+   "funciones": [
+    "PB5",
+    "LED_BUILTIN"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 0
+  },
+  {
+   "n": 2,
+   "nombre": "3V3",
+   "funciones": [
+    "+3V3, máx. 50 mA"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 1
+  },
+  {
+   "n": 3,
+   "nombre": "AREF",
+   "funciones": [
+    "referencia analógica"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 2
+  },
+  {
+   "n": 4,
+   "nombre": "A0",
+   "funciones": [
+    "PC0",
+    "D14",
+    "ADC0"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 3
+  },
+  {
+   "n": 5,
+   "nombre": "A1",
+   "funciones": [
+    "PC1",
+    "D15",
+    "ADC1"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 4
+  },
+  {
+   "n": 6,
+   "nombre": "A2",
+   "funciones": [
+    "PC2",
+    "D16",
+    "ADC2"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 5
+  },
+  {
+   "n": 7,
+   "nombre": "A3",
+   "funciones": [
+    "PC3",
+    "D17",
+    "ADC3"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 6
+  },
+  {
+   "n": 8,
+   "nombre": "A4",
+   "funciones": [
+    "PC4",
+    "D18",
+    "ADC4"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 7
+  },
+  {
+   "n": 9,
+   "nombre": "A5",
+   "funciones": [
+    "PC5",
+    "D19",
+    "ADC5"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 8
+  },
+  {
+   "n": 10,
+   "nombre": "A6",
+   "funciones": [
+    "ADC6",
+    "solo analógico"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 9
+  },
+  {
+   "n": 11,
+   "nombre": "A7",
+   "funciones": [
+    "ADC7",
+    "solo analógico"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 10
+  },
+  {
+   "n": 12,
+   "nombre": "5V",
+   "funciones": [
+    "+5V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 11
+  },
+  {
+   "n": 13,
+   "nombre": "RESET",
+   "funciones": [
+    "PC6"
+   ],
+   "tipo": "reset",
+   "lado": "izq",
+   "fila": 12
+  },
+  {
+   "n": 14,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 13
+  },
+  {
+   "n": 15,
+   "nombre": "VIN",
+   "funciones": [
+    "entrada de 7 a 12 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 14
+  },
+  {
+   "n": 16,
+   "nombre": "D12",
+   "funciones": [
+    "PB4",
+    "CIPO"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 0
+  },
+  {
+   "n": 17,
+   "nombre": "D11",
+   "funciones": [
+    "PB3",
+    "COPI",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 1
+  },
+  {
+   "n": 18,
+   "nombre": "D10",
+   "funciones": [
+    "PB2",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 2
+  },
+  {
+   "n": 19,
+   "nombre": "D9",
+   "funciones": [
+    "PB1",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 3
+  },
+  {
+   "n": 20,
+   "nombre": "D8",
+   "funciones": [
+    "PB0"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 4
+  },
+  {
+   "n": 21,
+   "nombre": "D7",
+   "funciones": [
+    "PD7"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 5
+  },
+  {
+   "n": 22,
+   "nombre": "D6",
+   "funciones": [
+    "PD6",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 6
+  },
+  {
+   "n": 23,
+   "nombre": "D5",
+   "funciones": [
+    "PD5",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 7
+  },
+  {
+   "n": 24,
+   "nombre": "D4",
+   "funciones": [
+    "PD4"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 8
+  },
+  {
+   "n": 25,
+   "nombre": "D3",
+   "funciones": [
+    "PD3",
+    "PWM"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 9
+  },
+  {
+   "n": 26,
+   "nombre": "D2",
+   "funciones": [
+    "PD2"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 10
+  },
+  {
+   "n": 27,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 11
+  },
+  {
+   "n": 28,
+   "nombre": "RESET",
+   "funciones": [
+    "PC6"
+   ],
+   "tipo": "reset",
+   "lado": "der",
+   "fila": 12
+  },
+  {
+   "n": 29,
+   "nombre": "D0",
+   "funciones": [
+    "PD0",
+    "RX"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 13
+  },
+  {
+   "n": 30,
+   "nombre": "D1",
+   "funciones": [
+    "PD1",
+    "TX"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 14
+  }
+ ],
+ "notas": [
+  "LED_BUILTIN es D13 (PB5). Además hay LED de TX, RX y de alimentación.",
+  "Numeración de los datos: columna izquierda 1 a 15 y derecha 16 a 30, de arriba abajo con el USB arriba.",
+  "Según el ATmega328P (no figura en el PDF oficial): A4 y A5 son SDA y SCL (I²C), D2 y D3 admiten interrupción externa, D13/D12/D11/D10 son SCK/MISO/MOSI/SS."
+ ],
+ "advertencias": [
+  "Máximo 20 mA por pin de E/S y 50 mA en el pin 3V3 (PDF oficial).",
+  "Las salidas son de 5 V: no las conectes directamente a entradas de 3,3 V.",
+  "A6 y A7 son solo entradas analógicas (no son E/S digitales)."
+ ],
+ "fuentes": [
+  "https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf (pinout oficial; VIN 7-12 V, 20 mA por pin)",
+  "https://docs.arduino.cc/hardware/nano/ (conector mini-B, 45 x 18 mm)"
+ ],
+ "verificado": "parcial"
+}
