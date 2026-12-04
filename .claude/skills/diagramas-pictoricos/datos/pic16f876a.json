@@ -1,0 +1,245 @@
+{
+ "id": "pic16f876a",
+ "nombre": "PIC16F876A",
+ "familia": "pic",
+ "tipo": "dip",
+ "paquete": "PDIP28",
+ "alimentacion": "2,0 a 5,5 V",
+ "logica": "la de VDD",
+ "tolerante_5v": null,
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "MCLR",
+   "funciones": [
+    "MCLR",
+    "VPP"
+   ],
+   "tipo": "reset",
+   "entrada": true
+  },
+  {
+   "n": 2,
+   "nombre": "RA0",
+   "funciones": [
+    "AN0"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 3,
+   "nombre": "RA1",
+   "funciones": [
+    "AN1"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 4,
+   "nombre": "RA2",
+   "funciones": [
+    "AN2",
+    "VREF-",
+    "CVREF"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 5,
+   "nombre": "RA3",
+   "funciones": [
+    "AN3",
+    "VREF+"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 6,
+   "nombre": "RA4",
+   "funciones": [
+    "T0CKI",
+    "C1OUT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 7,
+   "nombre": "RA5",
+   "funciones": [
+    "AN4",
+    "SS",
+    "C2OUT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 8,
+   "nombre": "VSS",
+   "funciones": [],
+   "tipo": "gnd"
+  },
+  {
+   "n": 9,
+   "nombre": "OSC1",
+   "funciones": [
+    "OSC1",
+    "CLKIN"
+   ],
+   "tipo": "especial"
+  },
+  {
+   "n": 10,
+   "nombre": "OSC2",
+   "funciones": [
+    "OSC2",
+    "CLKOUT"
+   ],
+   "tipo": "especial"
+  },
+  {
+   "n": 11,
+   "nombre": "RC0",
+   "funciones": [
+    "T1OSO",
+    "T1CKI"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 12,
+   "nombre": "RC1",
+   "funciones": [
+    "T1OSI",
+    "CCP2"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 13,
+   "nombre": "RC2",
+   "funciones": [
+    "CCP1"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 14,
+   "nombre": "RC3",
+   "funciones": [
+    "SCK",
+    "SCL"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 15,
+   "nombre": "RC4",
+   "funciones": [
+    "SDI",
+    "SDA"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 16,
+   "nombre": "RC5",
+   "funciones": [
+    "SDO"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 17,
+   "nombre": "RC6",
+   "funciones": [
+    "TX",
+    "CK"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 18,
+   "nombre": "RC7",
+   "funciones": [
+    "RX",
+    "DT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 19,
+   "nombre": "VSS",
+   "funciones": [],
+   "tipo": "gnd"
+  },
+  {
+   "n": 20,
+   "nombre": "VDD",
+   "funciones": [],
+   "tipo": "power"
+  },
+  {
+   "n": 21,
+   "nombre": "RB0",
+   "funciones": [
+    "INT"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 22,
+   "nombre": "RB1",
+   "funciones": [],
+   "tipo": "gpio"
+  },
+  {
+   "n": 23,
+   "nombre": "RB2",
+   "funciones": [],
+   "tipo": "gpio"
+  },
+  {
+   "n": 24,
+   "nombre": "RB3",
+   "funciones": [
+    "PGM"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 25,
+   "nombre": "RB4",
+   "funciones": [],
+   "tipo": "gpio"
+  },
+  {
+   "n": 26,
+   "nombre": "RB5",
+   "funciones": [],
+   "tipo": "gpio"
+  },
+  {
+   "n": 27,
+   "nombre": "RB6",
+   "funciones": [
+    "PGC"
+   ],
+   "tipo": "gpio"
+  },
+  {
+   "n": 28,
+   "nombre": "RB7",
+   "funciones": [
+    "PGD"
+   ],
+   "tipo": "gpio"
+  }
+ ],
+ "notas": [],
+ "advertencias": [],
+ "fuentes": [
+  "DS39582C p.2",
+  "Device Pack de PyxPic: devices/pic16f876a/pins.json (DS39582C p.2 (diagrama) y p.8-9 (Tabla 1-2))"
+ ],
+ "verificado": "completo"
+}

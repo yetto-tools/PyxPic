@@ -1,0 +1,350 @@
+{
+ "id": "esp8266-nodemcu-v1",
+ "nombre": "NodeMCU v1.0 (ESP8266)",
+ "familia": "esp8266",
+ "tipo": "modulo",
+ "paquete": "NodeMCU v1.0 ESP-12E (30 pines, USB arriba)",
+ "alimentacion": "USB 5 V o VIN; 3V3 regulado",
+ "logica": "3,3 V",
+ "tolerante_5v": false,
+ "dibujo": {
+  "estilo": "nodemcu",
+  "usb": "arriba",
+  "giro180": true
+ },
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "A0",
+   "funciones": [
+    "ADC0",
+    "TOUT",
+    "0 a 3,3 V (divisor 220k/100k)"
+   ],
+   "tipo": "especial",
+   "lado": "izq",
+   "fila": 0
+  },
+  {
+   "n": 2,
+   "nombre": "RSV",
+   "funciones": [
+    "reservado"
+   ],
+   "tipo": "nc",
+   "lado": "izq",
+   "fila": 1
+  },
+  {
+   "n": 3,
+   "nombre": "RSV",
+   "funciones": [
+    "reservado"
+   ],
+   "tipo": "nc",
+   "lado": "izq",
+   "fila": 2
+  },
+  {
+   "n": 4,
+   "nombre": "SD3",
+   "funciones": [
+    "GPIO10",
+    "SDD3"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 3
+  },
+  {
+   "n": 5,
+   "nombre": "SD2",
+   "funciones": [
+    "GPIO9",
+    "SDD2"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 4
+  },
+  {
+   "n": 6,
+   "nombre": "SD1",
+   "funciones": [
+    "MOSI",
+    "SDD1"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 5
+  },
+  {
+   "n": 7,
+   "nombre": "CMD",
+   "funciones": [
+    "CS",
+    "SDCMD"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 6
+  },
+  {
+   "n": 8,
+   "nombre": "SD0",
+   "funciones": [
+    "MISO",
+    "SDD0"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 7
+  },
+  {
+   "n": 9,
+   "nombre": "CLK",
+   "funciones": [
+    "SCLK",
+    "SDCLK"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 8
+  },
+  {
+   "n": 10,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 9
+  },
+  {
+   "n": 11,
+   "nombre": "3V3",
+   "funciones": [
+    "3,3 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 10
+  },
+  {
+   "n": 12,
+   "nombre": "EN",
+   "funciones": [
+    "habilita el chip"
+   ],
+   "tipo": "reset",
+   "lado": "izq",
+   "fila": 11
+  },
+  {
+   "n": 13,
+   "nombre": "RST",
+   "funciones": [
+    "reset"
+   ],
+   "tipo": "reset",
+   "lado": "izq",
+   "fila": 12
+  },
+  {
+   "n": 14,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 13
+  },
+  {
+   "n": 15,
+   "nombre": "VIN",
+   "funciones": [
+    "5 V del USB"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 14
+  },
+  {
+   "n": 16,
+   "nombre": "D0",
+   "funciones": [
+    "GPIO16",
+    "USER (LED)",
+    "WAKE",
+    "sin interrupción ni PWM/I2C"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 0
+  },
+  {
+   "n": 17,
+   "nombre": "D1",
+   "funciones": [
+    "GPIO5",
+    "SCL habitual"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 1
+  },
+  {
+   "n": 18,
+   "nombre": "D2",
+   "funciones": [
+    "GPIO4",
+    "SDA habitual"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 2
+  },
+  {
+   "n": 19,
+   "nombre": "D3",
+   "funciones": [
+    "GPIO0",
+    "FLASH",
+    "arranque"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 3
+  },
+  {
+   "n": 20,
+   "nombre": "D4",
+   "funciones": [
+    "GPIO2",
+    "TXD1",
+    "arranque"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 4
+  },
+  {
+   "n": 21,
+   "nombre": "3V3",
+   "funciones": [
+    "3,3 V"
+   ],
+   "tipo": "power",
+   "lado": "der",
+   "fila": 5
+  },
+  {
+   "n": 22,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 6
+  },
+  {
+   "n": 23,
+   "nombre": "D5",
+   "funciones": [
+    "GPIO14",
+    "HSCLK"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 7
+  },
+  {
+   "n": 24,
+   "nombre": "D6",
+   "funciones": [
+    "GPIO12",
+    "HMISO"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 8
+  },
+  {
+   "n": 25,
+   "nombre": "D7",
+   "funciones": [
+    "GPIO13",
+    "RXD2",
+    "HMOSI"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 9
+  },
+  {
+   "n": 26,
+   "nombre": "D8",
+   "funciones": [
+    "GPIO15",
+    "TXD2",
+    "HCS",
+    "arranque"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 10
+  },
+  {
+   "n": 27,
+   "nombre": "D9",
+   "funciones": [
+    "GPIO3",
+    "RXD0"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 11
+  },
+  {
+   "n": 28,
+   "nombre": "D10",
+   "funciones": [
+    "GPIO1",
+    "TXD0"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 12
+  },
+  {
+   "n": 29,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 13
+  },
+  {
+   "n": 30,
+   "nombre": "3V3",
+   "funciones": [
+    "3,3 V"
+   ],
+   "tipo": "power",
+   "lado": "der",
+   "fila": 14
+  }
+ ],
+ "notas": [
+  "El dibujo gira la placa 180° respecto al mapa oficial (USB arriba, como en las fotos): la cabecera con A0/RSV/SD3… queda a la derecha y la de D0…D10 a la izquierda.",
+  "GPIO0 (D3), GPIO2 (D4) y GPIO15 (D8) fijan el modo de arranque: GPIO0 a GND = descarga; GPIO2 debe estar en alto; GPIO15 debe estar en bajo.",
+  "El LED azul de usuario del NodeMCU está en D0 (GPIO16) según el mapa oficial; el módulo ESP-12E suele llevar otro en GPIO2."
+ ],
+ "advertencias": [
+  "Los GPIO son de 3,3 V. No se confirmó en las fuentes leídas si toleran 5 V: trátalos como NO tolerantes (máx. 3,6 V).",
+  "A0 admite 0 a 3,3 V en esta placa gracias a su divisor interno (el chip solo admite 0 a 1 V).",
+  "SD0 a SD3, CMD y CLK son de la flash: no los uses."
+ ],
+ "fuentes": [
+  "https://github.com/nodemcu/nodemcu-devkit-v1.0 (Documents/NODEMCU_DEVKIT_V1.0_PINMAP.png)",
+  "https://randomnerdtutorials.com/esp8266-pinout-reference-gpios/ (D-etiqueta -> GPIO, pines de arranque)"
+ ],
+ "verificado": "completo"
+}

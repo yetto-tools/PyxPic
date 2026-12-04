@@ -1,0 +1,496 @@
+{
+ "id": "rp2040-pico",
+ "nombre": "Raspberry Pi Pico",
+ "familia": "rp2040",
+ "tipo": "modulo",
+ "paquete": "Pico (40 pines, USB arriba)",
+ "alimentacion": "USB 5 V (VBUS) o VSYS",
+ "logica": "3,3 V",
+ "tolerante_5v": false,
+ "numerar": true,
+ "dibujo": {
+  "estilo": "pico",
+  "usb": "arriba"
+ },
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "GP0",
+   "funciones": [
+    "SPI0 RX",
+    "UART0 TX",
+    "I2C0 SDA",
+    "PWM0A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 0
+  },
+  {
+   "n": 2,
+   "nombre": "GP1",
+   "funciones": [
+    "SPI0 CSn",
+    "UART0 RX",
+    "I2C0 SCL",
+    "PWM0B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 1
+  },
+  {
+   "n": 3,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 2
+  },
+  {
+   "n": 4,
+   "nombre": "GP2",
+   "funciones": [
+    "SPI0 SCK",
+    "UART0 CTS",
+    "I2C1 SDA",
+    "PWM1A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 3
+  },
+  {
+   "n": 5,
+   "nombre": "GP3",
+   "funciones": [
+    "SPI0 TX",
+    "UART0 RTS",
+    "I2C1 SCL",
+    "PWM1B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 4
+  },
+  {
+   "n": 6,
+   "nombre": "GP4",
+   "funciones": [
+    "SPI0 RX",
+    "UART1 TX",
+    "I2C0 SDA",
+    "PWM2A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 5
+  },
+  {
+   "n": 7,
+   "nombre": "GP5",
+   "funciones": [
+    "SPI0 CSn",
+    "UART1 RX",
+    "I2C0 SCL",
+    "PWM2B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 6
+  },
+  {
+   "n": 8,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 7
+  },
+  {
+   "n": 9,
+   "nombre": "GP6",
+   "funciones": [
+    "SPI0 SCK",
+    "UART1 CTS",
+    "I2C1 SDA",
+    "PWM3A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 8
+  },
+  {
+   "n": 10,
+   "nombre": "GP7",
+   "funciones": [
+    "SPI0 TX",
+    "UART1 RTS",
+    "I2C1 SCL",
+    "PWM3B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 9
+  },
+  {
+   "n": 11,
+   "nombre": "GP8",
+   "funciones": [
+    "SPI1 RX",
+    "UART1 TX",
+    "I2C0 SDA",
+    "PWM4A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 10
+  },
+  {
+   "n": 12,
+   "nombre": "GP9",
+   "funciones": [
+    "SPI1 CSn",
+    "UART1 RX",
+    "I2C0 SCL",
+    "PWM4B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 11
+  },
+  {
+   "n": 13,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 12
+  },
+  {
+   "n": 14,
+   "nombre": "GP10",
+   "funciones": [
+    "SPI1 SCK",
+    "UART1 CTS",
+    "I2C1 SDA",
+    "PWM5A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 13
+  },
+  {
+   "n": 15,
+   "nombre": "GP11",
+   "funciones": [
+    "SPI1 TX",
+    "UART1 RTS",
+    "I2C1 SCL",
+    "PWM5B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 14
+  },
+  {
+   "n": 16,
+   "nombre": "GP12",
+   "funciones": [
+    "SPI1 RX",
+    "UART0 TX",
+    "I2C0 SDA",
+    "PWM6A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 15
+  },
+  {
+   "n": 17,
+   "nombre": "GP13",
+   "funciones": [
+    "SPI1 CSn",
+    "UART0 RX",
+    "I2C0 SCL",
+    "PWM6B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 16
+  },
+  {
+   "n": 18,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 17
+  },
+  {
+   "n": 19,
+   "nombre": "GP14",
+   "funciones": [
+    "SPI1 SCK",
+    "UART0 CTS",
+    "I2C1 SDA",
+    "PWM7A"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 18
+  },
+  {
+   "n": 20,
+   "nombre": "GP15",
+   "funciones": [
+    "SPI1 TX",
+    "UART0 RTS",
+    "I2C1 SCL",
+    "PWM7B"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 19
+  },
+  {
+   "n": 21,
+   "nombre": "GP16",
+   "funciones": [
+    "SPI0 RX",
+    "UART0 TX",
+    "I2C0 SDA",
+    "PWM0A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 19
+  },
+  {
+   "n": 22,
+   "nombre": "GP17",
+   "funciones": [
+    "SPI0 CSn",
+    "UART0 RX",
+    "I2C0 SCL",
+    "PWM0B"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 18
+  },
+  {
+   "n": 23,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 17
+  },
+  {
+   "n": 24,
+   "nombre": "GP18",
+   "funciones": [
+    "SPI0 SCK",
+    "UART0 CTS",
+    "I2C1 SDA",
+    "PWM1A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 16
+  },
+  {
+   "n": 25,
+   "nombre": "GP19",
+   "funciones": [
+    "SPI0 TX",
+    "UART0 RTS",
+    "I2C1 SCL",
+    "PWM1B"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 15
+  },
+  {
+   "n": 26,
+   "nombre": "GP20",
+   "funciones": [
+    "SPI0 RX",
+    "UART1 TX",
+    "I2C0 SDA",
+    "PWM2A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 14
+  },
+  {
+   "n": 27,
+   "nombre": "GP21",
+   "funciones": [
+    "SPI0 CSn",
+    "UART1 RX",
+    "I2C0 SCL",
+    "PWM2B"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 13
+  },
+  {
+   "n": 28,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 12
+  },
+  {
+   "n": 29,
+   "nombre": "GP22",
+   "funciones": [
+    "SPI0 SCK",
+    "UART1 CTS",
+    "I2C1 SDA",
+    "PWM3A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 11
+  },
+  {
+   "n": 30,
+   "nombre": "RUN",
+   "funciones": [
+    "habilita el RP2040; pull-up interno de ~50 kΩ"
+   ],
+   "tipo": "reset",
+   "lado": "der",
+   "fila": 10
+  },
+  {
+   "n": 31,
+   "nombre": "GP26",
+   "funciones": [
+    "ADC0",
+    "SPI1 SCK",
+    "UART1 CTS",
+    "I2C1 SDA",
+    "PWM5A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 9
+  },
+  {
+   "n": 32,
+   "nombre": "GP27",
+   "funciones": [
+    "ADC1",
+    "SPI1 TX",
+    "UART1 RTS",
+    "I2C1 SCL",
+    "PWM5B"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 8
+  },
+  {
+   "n": 33,
+   "nombre": "AGND",
+   "funciones": [
+    "tierra analógica"
+   ],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 7
+  },
+  {
+   "n": 34,
+   "nombre": "GP28",
+   "funciones": [
+    "ADC2",
+    "SPI1 RX",
+    "UART0 TX",
+    "I2C0 SDA",
+    "PWM6A"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 6
+  },
+  {
+   "n": 35,
+   "nombre": "ADC_VREF",
+   "funciones": [
+    "referencia del ADC"
+   ],
+   "tipo": "especial",
+   "lado": "der",
+   "fila": 5
+  },
+  {
+   "n": 36,
+   "nombre": "3V3(OUT)",
+   "funciones": [
+    "salida regulada, máx. ~300 mA"
+   ],
+   "tipo": "power",
+   "lado": "der",
+   "fila": 4
+  },
+  {
+   "n": 37,
+   "nombre": "3V3_EN",
+   "funciones": [
+    "a GND apaga la placa"
+   ],
+   "tipo": "reset",
+   "lado": "der",
+   "fila": 3
+  },
+  {
+   "n": 38,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 2
+  },
+  {
+   "n": 39,
+   "nombre": "VSYS",
+   "funciones": [
+    "entrada de sistema"
+   ],
+   "tipo": "power",
+   "lado": "der",
+   "fila": 1
+  },
+  {
+   "n": 40,
+   "nombre": "VBUS",
+   "funciones": [
+    "5 V del USB"
+   ],
+   "tipo": "power",
+   "lado": "der",
+   "fila": 0
+  }
+ ],
+ "notas": [
+  "GP25 maneja el LED de la placa (no sale a la cabecera).",
+  "GP26 a GP28 son entradas ADC; GP29 mide VSYS."
+ ],
+ "advertencias": [
+  "Los GPIO son de 3,3 V y NO toleran 5 V: usa un convertidor de nivel con señales de 5 V."
+ ],
+ "fuentes": [
+  "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf (pinout y pines 30, 33, 35-40)",
+  "Datasheet RP2040, tabla de selección de función (SPI/UART/I2C/PWM generadas por regla)"
+ ],
+ "verificado": "completo"
+}

@@ -1,0 +1,459 @@
+{
+ "id": "esp32-devkitc-v4",
+ "nombre": "ESP32-DevKitC V4",
+ "familia": "esp32",
+ "tipo": "modulo",
+ "paquete": "DevKitC V4 (38 pines, USB arriba)",
+ "alimentacion": "USB 5 V o pin 5V; 3V3 regulado",
+ "logica": "3,3 V",
+ "tolerante_5v": false,
+ "dibujo": {
+  "estilo": "esp32-devkitc",
+  "usb": "arriba",
+  "giro180": true
+ },
+ "pines": [
+  {
+   "n": 1,
+   "nombre": "3V3",
+   "funciones": [
+    "3,3 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 0
+  },
+  {
+   "n": 2,
+   "nombre": "EN",
+   "funciones": [
+    "CHIP_PU",
+    "reset"
+   ],
+   "tipo": "reset",
+   "lado": "izq",
+   "fila": 1
+  },
+  {
+   "n": 3,
+   "nombre": "VP",
+   "funciones": [
+    "GPIO36",
+    "ADC1_CH0",
+    "S_VP"
+   ],
+   "tipo": "gpio",
+   "entrada": true,
+   "lado": "izq",
+   "fila": 2
+  },
+  {
+   "n": 4,
+   "nombre": "VN",
+   "funciones": [
+    "GPIO39",
+    "ADC1_CH3",
+    "S_VN"
+   ],
+   "tipo": "gpio",
+   "entrada": true,
+   "lado": "izq",
+   "fila": 3
+  },
+  {
+   "n": 5,
+   "nombre": "IO34",
+   "funciones": [
+    "GPIO34",
+    "ADC1_CH6",
+    "VDET_1"
+   ],
+   "tipo": "gpio",
+   "entrada": true,
+   "lado": "izq",
+   "fila": 4
+  },
+  {
+   "n": 6,
+   "nombre": "IO35",
+   "funciones": [
+    "GPIO35",
+    "ADC1_CH7",
+    "VDET_2"
+   ],
+   "tipo": "gpio",
+   "entrada": true,
+   "lado": "izq",
+   "fila": 5
+  },
+  {
+   "n": 7,
+   "nombre": "IO32",
+   "funciones": [
+    "GPIO32",
+    "ADC1_CH4",
+    "TOUCH_CH9",
+    "XTAL_32K_P"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 6
+  },
+  {
+   "n": 8,
+   "nombre": "IO33",
+   "funciones": [
+    "GPIO33",
+    "ADC1_CH5",
+    "TOUCH_CH8",
+    "XTAL_32K_N"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 7
+  },
+  {
+   "n": 9,
+   "nombre": "IO25",
+   "funciones": [
+    "GPIO25",
+    "ADC2_CH8",
+    "DAC_1"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 8
+  },
+  {
+   "n": 10,
+   "nombre": "IO26",
+   "funciones": [
+    "GPIO26",
+    "ADC2_CH9",
+    "DAC_2"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 9
+  },
+  {
+   "n": 11,
+   "nombre": "IO27",
+   "funciones": [
+    "GPIO27",
+    "ADC2_CH7",
+    "TOUCH_CH7"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 10
+  },
+  {
+   "n": 12,
+   "nombre": "IO14",
+   "funciones": [
+    "GPIO14",
+    "ADC2_CH6",
+    "TOUCH_CH6",
+    "MTMS"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 11
+  },
+  {
+   "n": 13,
+   "nombre": "IO12",
+   "funciones": [
+    "GPIO12",
+    "ADC2_CH5",
+    "TOUCH_CH5",
+    "MTDI"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 12
+  },
+  {
+   "n": 14,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "izq",
+   "fila": 13
+  },
+  {
+   "n": 15,
+   "nombre": "IO13",
+   "funciones": [
+    "GPIO13",
+    "ADC2_CH4",
+    "TOUCH_CH4",
+    "MTCK"
+   ],
+   "tipo": "gpio",
+   "lado": "izq",
+   "fila": 14
+  },
+  {
+   "n": 16,
+   "nombre": "D2",
+   "funciones": [
+    "GPIO9",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 15
+  },
+  {
+   "n": 17,
+   "nombre": "D3",
+   "funciones": [
+    "GPIO10",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 16
+  },
+  {
+   "n": 18,
+   "nombre": "CMD",
+   "funciones": [
+    "GPIO11",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "izq",
+   "fila": 17
+  },
+  {
+   "n": 19,
+   "nombre": "5V",
+   "funciones": [
+    "5 V"
+   ],
+   "tipo": "power",
+   "lado": "izq",
+   "fila": 18
+  },
+  {
+   "n": 20,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 0
+  },
+  {
+   "n": 21,
+   "nombre": "IO23",
+   "funciones": [
+    "GPIO23"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 1
+  },
+  {
+   "n": 22,
+   "nombre": "IO22",
+   "funciones": [
+    "GPIO22"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 2
+  },
+  {
+   "n": 23,
+   "nombre": "TX",
+   "funciones": [
+    "GPIO1",
+    "U0TXD"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 3
+  },
+  {
+   "n": 24,
+   "nombre": "RX",
+   "funciones": [
+    "GPIO3",
+    "U0RXD"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 4
+  },
+  {
+   "n": 25,
+   "nombre": "IO21",
+   "funciones": [
+    "GPIO21"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 5
+  },
+  {
+   "n": 26,
+   "nombre": "GND",
+   "funciones": [],
+   "tipo": "gnd",
+   "lado": "der",
+   "fila": 6
+  },
+  {
+   "n": 27,
+   "nombre": "IO19",
+   "funciones": [
+    "GPIO19"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 7
+  },
+  {
+   "n": 28,
+   "nombre": "IO18",
+   "funciones": [
+    "GPIO18"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 8
+  },
+  {
+   "n": 29,
+   "nombre": "IO5",
+   "funciones": [
+    "GPIO5"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 9
+  },
+  {
+   "n": 30,
+   "nombre": "IO17",
+   "funciones": [
+    "GPIO17",
+    "solo WROOM/SOLO-1"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 10
+  },
+  {
+   "n": 31,
+   "nombre": "IO16",
+   "funciones": [
+    "GPIO16",
+    "solo WROOM/SOLO-1"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 11
+  },
+  {
+   "n": 32,
+   "nombre": "IO4",
+   "funciones": [
+    "GPIO4",
+    "ADC2_CH0",
+    "TOUCH_CH0"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 12
+  },
+  {
+   "n": 33,
+   "nombre": "IO0",
+   "funciones": [
+    "GPIO0",
+    "ADC2_CH1",
+    "TOUCH_CH1",
+    "Boot"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 13
+  },
+  {
+   "n": 34,
+   "nombre": "IO2",
+   "funciones": [
+    "GPIO2",
+    "ADC2_CH2",
+    "TOUCH_CH2"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 14
+  },
+  {
+   "n": 35,
+   "nombre": "IO15",
+   "funciones": [
+    "GPIO15",
+    "ADC2_CH3",
+    "TOUCH_CH3",
+    "MTDO"
+   ],
+   "tipo": "gpio",
+   "lado": "der",
+   "fila": 15
+  },
+  {
+   "n": 36,
+   "nombre": "D1",
+   "funciones": [
+    "GPIO8",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "der",
+   "fila": 16
+  },
+  {
+   "n": 37,
+   "nombre": "D0",
+   "funciones": [
+    "GPIO7",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "der",
+   "fila": 17
+  },
+  {
+   "n": 38,
+   "nombre": "CLK",
+   "funciones": [
+    "GPIO6",
+    "flash SPI"
+   ],
+   "tipo": "flash",
+   "lado": "der",
+   "fila": 18
+  }
+ ],
+ "notas": [
+  "El dibujo gira la placa 180° respecto a la guía de Espressif (USB arriba, como en las fotos): la cabecera J2 (3V3, EN, VP…) queda a la derecha y J3 (GND, IO23…) a la izquierda. Los números de pin de los datos son J2 = 1 a 19 y J3 = 20 a 38.",
+  "VP, VN, IO34 e IO35 son solo entrada.",
+  "IO0 es el pin de arranque (Boot): a GND al reiniciar entra en modo de descarga."
+ ],
+ "advertencias": [
+  "D0, D1, D2, D3, CMD y CLK (GPIO6 a GPIO11) comunican con la flash SPI: no los uses.",
+  "Los GPIO son de 3,3 V y no toleran 5 V.",
+  "GPIO16 y GPIO17 solo están libres con los módulos WROOM y SOLO-1 (en WROVER van a la PSRAM)."
+ ],
+ "fuentes": [
+  "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html (tablas J2 y J3)"
+ ],
+ "verificado": "completo"
+}
