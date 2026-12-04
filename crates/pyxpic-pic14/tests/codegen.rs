@@ -195,6 +195,13 @@ fn constant_shifts() {
     }
 }
 
+#[test]
+fn wide_constant_shifts_move_bytes_before_rotating_bits() {
+    let src = "from pyxpic.device import PIC16F887\nCLOCK_HZ: Const[uint32] = 4_000_000\na: uint32 = 0x12345678\nr: uint32 = 0\ndef main() -> None:\n    global r\n    r = a << 24\n";
+    let (_, c) = build(src);
+    assert!(c.listing.matches("RLF").count() <= 1, "el desplazamiento de 24 bits no debe rotar 24 veces:\n{}", c.listing);
+}
+
 // ---- programas con control de flujo, llamadas y globales --------------------------------------
 
 #[test]

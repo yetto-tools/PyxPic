@@ -1051,32 +1051,16 @@ impl<'a> Gen<'a> {
                     return self.var_shift(&d, op, signed, lhs, rhs);
                 };
                 let l = self.bytes(lhs)?;
-                for i in 0..n {
-                    self.ld(l[i]);
-                    self.st(d[i]);
-                }
                 let signed = self.m.place_ty(self.f(), dst).is_signed();
-                for _ in 0..k {
-                    match (op, signed) {
-                        (BinOp::Shl, _) => {
-                            self.asm.i(Bcf(STATUS, BIT_C));
-                            for &r in &d {
-                                self.mem(r, |f| Rlf(f, F));
-                            }
-                        }
-                        (_, false) => {
-                            self.asm.i(Bcf(STATUS, BIT_C));
-                            for &r in d.iter().rev() {
-                                self.mem(r, |f| Rrf(f, F));
-                            }
-                        }
-                        (_, true) => {
-                            let hi = *d.last().unwrap();
-                            self.mem(hi, |f| Rlf(f, W)); // C = signo
-                            for &r in d.iter().rev() {
-                                self.mem(r, |f| Rrf(f, F));
-                            }
-                        }
+                if op == BinOp::Shl || !signed {
+                    self.shift_const(&d, &l, op, k.try_into().unwrap_or(usize::MAX));
+                } else {
+                    for i in 0..n {
+                        self.ld(l[i]);
+                        self.st(d[i]);
+                    }
+                    for _ in 0..k {
+                        self.shift_step(&d, op, true);
                     }
                 }
             }
@@ -1906,7 +1890,12 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         g.call_to(l); // la funcion @init_device va antes de main
     }
     let main_label = g.fn_labels[&main];
-    g.call_to(main_label);
+    let main_returns = m.functions[main].blocks.iter().any(|b| matches!(b.term, Terminator::Return(_)));
+    if main_returns {
+        g.call_to(main_label);
+    } else {
+        g.asm.goto(main_label);
+    }
     g.asm.place(halt);
     g.asm.i(Sleep);
     g.asm.goto(halt);
@@ -3082,6 +3071,42 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// Desplazamiento constante optimizado: mueve bytes completos y rota solo el resto de bits.
+    /// La derecha con signo conserva la ruta anterior para no cambiar su extension de signo.
+    fn shift_const(&mut self, d: &[u16], l: &[B], op: BinOp, k: usize) {
+        let n = d.len();
+        let width = n * 8;
+        if k >= width {
+            for &r in d {
+                self.mem(r, Clrf);
+            }
+            return;
+        }
+        let bytes = k / 8;
+        if op == BinOp::Shl {
+            for i in (0..n).rev() {
+                if i >= bytes {
+                    self.ld(l[i - bytes]);
+                    self.st(d[i]);
+                } else {
+                    self.mem(d[i], Clrf);
+                }
+            }
+        } else {
+            for i in 0..n {
+                if i + bytes < n {
+                    self.ld(l[i + bytes]);
+                    self.st(d[i]);
+                } else {
+                    self.mem(d[i], Clrf);
+                }
+            }
+        }
+        for _ in 0..(k % 8) {
+            self.shift_step(d, op, false);
+        }
+    }
+
     /// `x << n` / `x >> n` con `n` en una variable: un bucle en linea (sin CALL ni RAM propia; usa el byte de trabajo del
     /// contexto). La cantidad se acota al ancho del tipo: un desplazamiento de `8 * bytes` o mas da 0 (o el signo).
     fn var_shift(&mut self, d: &[u16], op: BinOp, signed: bool, lhs: &Operand, rhs: &Operand) -> Result<(), CodegenError> {
@@ -3155,9 +3180,7 @@ impl<'a> Gen<'a> {
                                 self.ld(o[i]);
                                 self.st(d[i]);
                             }
-                            for _ in 0..k {
-                                self.shift_step(&d, BinOp::Shl, false);
-                            }
+                            self.shift_const(&d, &o, BinOp::Shl, k as usize);
                         }
                         _ => {
                             for &r in &d {
@@ -3174,9 +3197,7 @@ impl<'a> Gen<'a> {
                             self.ld(l[i]);
                             self.st(d[i]);
                         }
-                        for _ in 0..k {
-                            self.shift_step(&d, BinOp::Shr, false);
-                        }
+                        self.shift_const(&d, &l, BinOp::Shr, k as usize);
                     } else {
                         let mask = (1u64 << k) - 1;
                         for i in 0..n {
