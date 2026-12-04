@@ -759,3 +759,234 @@ void main(void) {{ printf(\"{format}\", {value}); }}"
         assert!(error.as_ref().is_some_and(|e| e.contains("en printf") || e.contains("de printf")), "{format}: {error:?}");
     }
 }
+
+// ---- bateria enlazada contra XC8 (#110): biblioteca, float, varios archivos, bancos altos e interrupciones ----
+
+/// (nombre, archivos, bytes esperados). El primer archivo lleva `main`; cada uno recibe `PRELUDE`.
+type Linked = (&'static str, &'static [&'static str], &'static [u8]);
+
+const LINKED: &[Linked] = &[
+    (
+        "string, stdlib y ctype",
+        &[r#"
+#include <string.h>
+#include <stdlib.h>
+#include <ctype.h>
+char buf[12];
+void main(void) {
+    INIT();
+    strcpy(buf, "Hola");
+    OUT(strlen(buf)); OUT(strcmp(buf, "Hola") == 0); OUT(strcmp(buf, "Holb") < 0);
+    strcat(buf, "42"); OUT(strlen(buf)); OUT(buf[4]);
+    memset(buf, 'x', 3); OUT(buf[0]); OUT(buf[2]); OUT(buf[3]);
+    char ab[3] = "AB"; memcpy(buf, ab, 2); OUT(buf[1]); OUT(memcmp(buf, ab, 2) == 0);
+    OUT16(atoi("-1234")); OUT32(atol("100000"));
+    OUT16(abs(-300)); OUT32(labs(-70000L));
+    OUT(toupper('q')); OUT(tolower('Q')); OUT(isdigit('7') != 0); OUT(isdigit('a') != 0); OUT(isalpha('z') != 0); OUT(isspace(' ') != 0);
+    FIN();
+}
+"#],
+        &[4, 1, 1, 6, 52, 120, 120, 97, 66, 1, 46, 251, 160, 134, 1, 0, 44, 1, 112, 17, 1, 0, 81, 113, 1, 0, 1, 1],
+    ),
+    (
+        "sprintf",
+        &[r#"
+#include <stdio.h>
+char buf[24];
+// PyxPic pide `putch` aunque solo se use sprintf; XC8 no
+void putch(char c) { (void)c; }
+static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
+void main(void) {
+    INIT();
+    sprintf(buf, "%d|%u|%x|%X", -42, 50000u, 0xbeef, 0xbeef); emite();
+    sprintf(buf, "%5d|%05d|%-4d|", 42, 42, 7); emite();
+    sprintf(buf, "%c%s%%", 'A', "bc"); emite();
+    sprintf(buf, "%ld|%lu", -100000L, 3000000000UL); emite();
+    OUT(sprintf(buf, "%d", 12345));
+    FIN();
+}
+"#],
+        &[
+            45, 52, 50, 124, 53, 48, 48, 48, 48, 124, 98, 101, 101, 102, 124, 66, 69, 69, 70, 0, 32, 32, 32, 52, 50, 124, 48, 48, 48, 52, 50, 124, 55, 32, 32, 32, 124, 0, 65, 98, 99, 37, 0, 45, 49,
+            48, 48, 48, 48, 48, 124, 51, 48, 48, 48, 48, 48, 48, 48, 48, 48, 0, 5,
+        ],
+    ),
+    (
+        "float y math",
+        &[r#"
+#include <math.h>
+union { float f; uint32_t u; } v;
+volatile float a = 7.5f, b = -2.25f;
+static void emite(float x) { v.f = x; OUT32(v.u); }
+void main(void) {
+    INIT();
+    emite(a + b); emite(a - b); emite(a * b); emite(a / 2.5f);
+    OUT(a > b); OUT(b < 0); OUT16((int)(a * 100)); OUT16((int)b);
+    emite(fabs(b)); emite(floor(b)); emite(ceil(b)); emite(sqrt(16.0f));
+    emite((float)30000u);
+    FIN();
+}
+"#],
+        &[0, 0, 168, 64, 0, 0, 28, 65, 0, 0, 135, 193, 0, 0, 64, 64, 1, 1, 238, 2, 254, 255, 0, 0, 16, 64, 0, 0, 64, 192, 0, 0, 0, 192, 0, 0, 128, 64, 0, 96, 234, 70],
+    ),
+    (
+        "varios archivos con extern",
+        &[
+            r#"
+extern uint16_t total;
+extern uint8_t tabla[4];  // `extern const` todavia no (#105)
+void acumula(uint8_t v);
+void main(void) {
+    INIT();
+    for (uint8_t i = 0; i < 4; i++) acumula(tabla[i]);
+    OUT16(total);
+    total = 1000; acumula(1); OUT16(total);
+    FIN();
+}
+"#,
+            r#"
+uint16_t total;
+uint8_t tabla[4] = {10, 20, 30, 200};
+void acumula(uint8_t v) { total += v; }
+"#,
+        ],
+        &[4, 1, 233, 3],
+    ),
+    (
+        "arreglos en bancos altos",
+        &[r#"
+uint8_t a[80], b[80], c[80];
+// con `const uint8_t *` PyxPic no admite pasar un arreglo de RAM
+uint16_t suma(uint8_t *p) { uint16_t s = 0; for (uint8_t i = 0; i < 80; i++) s += p[i]; return s; }
+void main(void) {
+    INIT();
+    for (uint8_t i = 0; i < 80; i++) { a[i] = i; b[i] = (uint8_t)(i * 3); c[i] = (uint8_t)(255 - i); }
+    OUT16(suma(a)); OUT16(suma(b)); OUT16(suma(c));
+    uint8_t *p = &c[79]; *p = 7; OUT(c[79]); OUT(b[79]); OUT(a[79]);
+    FIN();
+}
+"#],
+        &[88, 12, 8, 37, 88, 67, 7, 237, 79],
+    ),
+];
+
+/// Compila cada archivo a objeto y enlaza como `pyxpic link` (biblioteca, llamadas indirectas y duplicacion para la interrupcion).
+fn linked(name: &str, files: &[&str]) -> pyxpic_pic14::Compiled {
+    let o = options();
+    let mut objects: Vec<_> = files.iter().enumerate().map(|(i, body)| pyxpic_c::compile_object(&format!("f{i}.c"), &source_of(body), &o).unwrap_or_else(|e| panic!("{name}: {e}"))).collect();
+    loop {
+        let defined: std::collections::BTreeSet<String> = objects.iter().flat_map(|x| x.exports.iter().map(|s| s.name.clone())).collect();
+        let unresolved: std::collections::BTreeSet<String> = objects.iter().flat_map(|x| x.imports.iter().map(|s| s.name.clone())).filter(|n| !defined.contains(n)).collect();
+        let have = objects.iter().map(|x| x.name.clone()).collect();
+        let libs = pyxpic_c::library_objects(&unresolved, &have, &o).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if libs.is_empty() {
+            break;
+        }
+        objects.extend(libs);
+    }
+    let mut module = pyxpic_ir::object::link(&objects).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    pyxpic_ir::indirect::resolve(&mut module).unwrap_or_else(|e| panic!("{name}: {e}"));
+    pyxpic_ir::duplicate::duplicate_shared(&mut module);
+    pyxpic_ir::opt::optimize(&mut module);
+    pyxpic_pic14::compile(&module, &pyxpic_pic14::Options::default()).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// El `.hex` de XC8 para los mismos archivos.
+fn xc8_image(xc8: &str, dfp: &str, name: &str, key: &str, files: &[&str]) -> Image {
+    let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{key}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let names: Vec<String> = (0..files.len()).map(|i| format!("f{i}.c")).collect();
+    for (file, body) in names.iter().zip(files) {
+        std::fs::write(dir.join(file), source_of(body)).unwrap();
+    }
+    let o = Command::new(xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}")]).args(&names).args(["-o", "x.hex"]).output().unwrap();
+    assert!(o.status.success(), "{name}: XC8 fallo:\n{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let image = Image::from_intel_hex(&std::fs::read_to_string(dir.join("x.hex")).unwrap()).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    image
+}
+
+#[test]
+fn linked_programs_give_the_expected_bytes() {
+    for (name, files, expected) in LINKED {
+        assert_eq!(run(&linked(name, files).image, name), *expected, "{name}");
+    }
+}
+
+#[test]
+fn linked_programs_behave_like_the_xc8_build() {
+    let (Ok(xc8), Ok(dfp)) = (std::env::var("PYXPIC_TEST_XC8_CC"), std::env::var("PYXPIC_TEST_XC8_DFP")) else {
+        eprintln!("omitida: indica PYXPIC_TEST_XC8_CC y PYXPIC_TEST_XC8_DFP");
+        return;
+    };
+    let mut differences = Vec::new();
+    for (k, (name, files, _)) in LINKED.iter().enumerate() {
+        let theirs = run(&xc8_image(&xc8, &dfp, name, &format!("l{k}"), files), name);
+        let mine = run(&linked(name, files).image, name);
+        if theirs != mine {
+            differences.push(format!("{name}:\n  XC8:    {theirs:?}\n  PyxPic: {mine:?}"));
+        } else {
+            eprintln!("IGUAL {name}: {mine:?}");
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// Una funcion que usan `main` y la interrupcion: con las mismas interrupciones forzadas, los dos compiladores emiten lo mismo.
+const SHARED: &str = r#"
+volatile uint8_t ticks;
+volatile uint16_t en_isr;
+static uint16_t triple(uint8_t x) { uint16_t r = 0; for (uint8_t i = 0; i < 3; i++) r += x; return r; }
+void __interrupt() isr(void) {
+    if (PIR1bits.TMR2IF) { PIR1bits.TMR2IF = 0; ticks++; en_isr += triple(ticks); }
+}
+void main(void) {
+    INIT();
+    uint8_t bien = 1;
+    while (ticks < 3) { if (triple(200) != 600) bien = 0; }
+    OUT(bien); OUT(ticks); OUT16(en_isr);
+    FIN();
+}
+"#;
+
+/// Como `run`, forzando tres interrupciones de Timer2 separadas `every` pasos.
+fn run_with_interrupts(image: &Image, every: u32) -> Vec<u8> {
+    let mut s = Sim::new(image);
+    let (mut out, mut strobe, mut raised) = (Vec::new(), 0u8, 0);
+    for step in 0..600_000u32 {
+        s.step();
+        let outputs_ready = s.read(0x87) & 1 == 0;
+        if step % every == every - 1 && raised < 3 && outputs_ready {
+            s.write(0x0C, 0x02);
+            s.write(0x0B, 0x80);
+            s.interrupt();
+            raised += 1;
+        }
+        let c = s.read(0x07);
+        if (c ^ strobe) & 1 != 0 {
+            if outputs_ready {
+                out.push(s.read(0x08));
+            }
+            strobe = c;
+        }
+        if s.read(0x06) & 1 != 0 && s.read(0x86) & 1 == 0 {
+            return out;
+        }
+    }
+    panic!("el programa no llego al final; emitio {out:?}");
+}
+
+#[test]
+fn a_function_shared_with_the_interrupt_behaves_like_the_xc8_build() {
+    // separaciones distintas para caer en puntos distintos de `triple`
+    let every: Vec<u32> = (500..540).collect();
+    let mine = linked("compartida", &[SHARED]).image;
+    for &n in &every {
+        assert_eq!(run_with_interrupts(&mine, n), [1, 3, 18, 0], "cada {n} pasos");
+    }
+    let (Ok(xc8), Ok(dfp)) = (std::env::var("PYXPIC_TEST_XC8_CC"), std::env::var("PYXPIC_TEST_XC8_DFP")) else { return };
+    let theirs = xc8_image(&xc8, &dfp, "compartida", "irq", &[SHARED]);
+    for &n in &every {
+        assert_eq!(run_with_interrupts(&theirs, n), [1, 3, 18, 0], "XC8, cada {n} pasos");
+    }
+}
