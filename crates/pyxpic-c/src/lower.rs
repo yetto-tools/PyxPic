@@ -854,14 +854,15 @@ impl Lower<'_> {
                         width = width * 10 + i128::from(c - b'0');
                         i += 1;
                     }
-                    let mut precision = 6i128;
+                    let mut precision = None;
                     if fmt.get(i) == Some(&b'.') {
                         i += 1;
-                        precision = 0;
+                        let mut p = 0i128;
                         while let Some(&c) = fmt.get(i).filter(|c| c.is_ascii_digit()) {
-                            precision = precision * 10 + i128::from(c - b'0');
+                            p = p * 10 + i128::from(c - b'0');
                             i += 1;
                         }
+                        precision = Some(p);
                     }
                     if fmt.get(i) == Some(&b'l') {
                         long = true;
@@ -871,6 +872,13 @@ impl Lower<'_> {
                     i += 1;
                     let Some(arg) = args.get(next) else { return self.error("PYC2016", format!("'{name}': faltan argumentos para el formato")) };
                     next += 1;
+                    // lo que la biblioteca no aplica es un error, nunca se descarta en silencio
+                    if precision.is_some() && matches!(conv, b'd' | b'i' | b'u' | b'x' | b'X' | b'c' | b's') {
+                        return self.unsupported("la precision (.N) en printf fuera de %f");
+                    }
+                    if (width != 0 || flags != 0) && matches!(conv, b'c' | b's' | b'f') {
+                        return self.unsupported("el ancho y las banderas de printf en %c, %s y %f");
+                    }
                     let cast = |t: CType| Expr { kind: ExprKind::Cast(t, Box::new(arg.clone())), line };
                     match conv {
                         b'd' | b'i' => {
@@ -895,7 +903,7 @@ impl Lower<'_> {
                         }
                         b'f' => {
                             let a = cast(CType::Float);
-                            self.expression(&call("__pr_float", vec![a, int(precision)]))?;
+                            self.expression(&call("__pr_float", vec![a, int(precision.unwrap_or(6))]))?;
                         }
                         b'e' | b'g' => return self.unsupported("%e y %g en printf (usa %f)"),
                         other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %f %%)", other as char)),

@@ -181,6 +181,8 @@ fn math_functions_are_close_to_the_host() {
         let err = (f64::from(got) - want).abs();
         assert!(err <= 2e-5 * want.abs().max(1.0), "{name}({x}) = {got} y debia ser {want} (error {err:e})");
     };
+    // el signo del cero no lo ve la tolerancia
+    assert_eq!(one("ceil", -0.75).to_bits(), (-0.0f32).to_bits(), "ceil(-0.75)");
     let mut rng = Rng(0xDEAD_BEEF_1234_5678);
     for _ in 0..120 {
         let x = (rng.next() % 20000) as f32 / 100.0 - 100.0;

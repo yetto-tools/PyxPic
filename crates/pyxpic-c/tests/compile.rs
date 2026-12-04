@@ -709,3 +709,25 @@ void main(void) {
     // 2 de la llamada de main y 3 x 2 de las interrupciones, cada una con su copia de `add`
     assert_eq!(out, [8], "el programa no termino o sumo mal");
 }
+
+/// La biblioteca no aplica estos modificadores: tienen que dar error, no imprimir otra cosa que XC8.
+#[test]
+fn printf_rejects_the_modifiers_it_would_ignore() {
+    // lo admitido sigue compilando
+    for format in ["%5d", "%05d", "%-4d", "%.2f", "%c"] {
+        let source = source_of(&format!("#include <stdio.h>
+void main(void) {{ printf(\"{format}\", 1); }}"));
+        assert!(pyxpic_c::compile_object("t.c", &source, &options()).is_ok(), "{format}");
+    }
+    for format in ["%.3d", "%8s", "%.4s", "%-6c", "%6.2f"] {
+        let value = match format.chars().last() {
+            Some('s') => "\"ab\"",
+            _ => "1",
+        };
+        let source = source_of(&format!("#include <stdio.h>
+void main(void) {{ printf(\"{format}\", {value}); }}"));
+        // `compile_object`: `compile` no enlaza la biblioteca y fallaria antes de leer el formato
+        let error = pyxpic_c::compile_object("t.c", &source, &options()).err().map(|e| e.to_string());
+        assert!(error.as_ref().is_some_and(|e| e.contains("en printf") || e.contains("de printf")), "{format}: {error:?}");
+    }
+}

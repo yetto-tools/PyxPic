@@ -1894,6 +1894,10 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     if main_returns {
         g.call_to(main_label);
     } else {
+        // sin CALL no hay call_to: con varias paginas hay que cargar PCLATH antes del GOTO
+        if g.multi {
+            g.asm.items.push(Item::PageSet(main_label));
+        }
         g.asm.goto(main_label);
     }
     g.asm.place(halt);

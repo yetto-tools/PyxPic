@@ -21,6 +21,7 @@ No hay `...` en estos PIC, así que `printf` y `sprintf` **se expanden al compil
 
 - Admite `%d %i %u %x %X %c %s %%`, el modificador `l` (`%ld`, `%lu`), el ancho y el relleno (`%5d`, `%02X`, `%-4d`).
 - `%f` imprime un `float` (`%.2f` fija las cifras decimales; por omisión 6). `%e` y `%g` no existen.
+- El ancho y el relleno solo en los enteros, y la precisión solo en `%f`: `%8s`, `%-3c`, `%6.2f` o `%.3d` dan error (no se descartan en silencio).
 - Como en XC8, la salida de `printf`, `puts` y `putchar` va a **`putch`, que escribe el programa** (por ejemplo, a la UART): `void putch(char c) { while (!TXIF) {} TXREG = c; }`. Si no la define, el enlace dice «símbolo sin definir 'putch'».
 - `sprintf(buf, ...)` escribe en `buf` (con el 0 final) y devuelve cuántos caracteres puso.
 - No es reentrante: no uses `printf` a la vez desde `main` y desde la interrupción.
