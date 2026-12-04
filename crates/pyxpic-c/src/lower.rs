@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyxpic_ir::ir::AsmBlock;
-use pyxpic_ir::ir::{AddrTarget, InitFunc, BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
+use pyxpic_ir::ir::{AddrTarget, BinOp, Block, CmpOp, DelayUnit, Function, Global, InitFunc, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
 
 use crate::ast::*;
 use crate::decls::DeviceSymbols;
@@ -109,17 +109,43 @@ enum Symbol {
 #[derive(Clone)]
 enum LValue {
     Var(Place, CType),
-    Register { name: String, address: u16, ty: CType },
-    Field { name: String, address: u16, bit: u8, width: u8 },
-    Element { array: usize, index: Operand, elem: CType },
+    Register {
+        name: String,
+        address: u16,
+        ty: CType,
+    },
+    Field {
+        name: String,
+        address: u16,
+        bit: u8,
+        width: u8,
+    },
+    Element {
+        array: usize,
+        index: Operand,
+        elem: CType,
+    },
     /// `*p`, `p[i]`: la direccion ya calculada (u16) y el tipo del dato.
-    Deref { ptr: Operand, elem: CType },
+    Deref {
+        ptr: Operand,
+        elem: CType,
+    },
     /// Una variable `__eeprom`: la direccion en la EEPROM (u8) y el tipo.
-    Eeprom { addr: Operand, ty: CType },
+    Eeprom {
+        addr: Operand,
+        ty: CType,
+    },
     /// Un miembro de un `struct` (de un entero o puntero), en un arreglo de bytes o detras de un puntero.
-    Mem { loc: Loc, ty: CType },
+    Mem {
+        loc: Loc,
+        ty: CType,
+    },
     /// Un campo de bits de un `struct`.
-    MemBits { loc: Loc, bit: u8, width: u8 },
+    MemBits {
+        loc: Loc,
+        bit: u8,
+        width: u8,
+    },
 }
 
 /// Donde esta un dato: un byte de un arreglo de la IR (con su indice, que puede ser variable) o una direccion de RAM (u16).
@@ -342,6 +368,9 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
     let info = Info { exports, imports: std::mem::take(&mut l.imports), texts: l.texts };
     Ok((l.module, info))
 }
+
+/// Un dato de un inicializador de struct: (byte, tipo, campo de bits).
+type Slot = (u32, CType, Option<(u8, u8)>);
 
 impl Lower<'_> {
     fn error<T>(&self, code: &'static str, message: impl Into<String>) -> Result<T> {
@@ -1072,7 +1101,13 @@ impl Lower<'_> {
             None => {}
             Some(Initializer::List(l)) => {
                 for e in l {
-                    let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("los valores de '{}' tienen que ser constantes", v.name), warning: false })?;
+                    let x = self.evaluate(e)?.ok_or_else(|| Diagnostic {
+                        file: self.file.to_string(),
+                        line: self.line,
+                        code: "PYC2007",
+                        message: format!("los valores de '{}' tienen que ser constantes", v.name),
+                        warning: false,
+                    })?;
                     values.push(self.constant_as(x, v.ty));
                 }
             }
@@ -1081,7 +1116,13 @@ impl Lower<'_> {
                 values.push(0);
             }
             Some(Initializer::Expr(e)) => {
-                let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("el valor inicial de '{}' tiene que ser constante", v.name), warning: false })?;
+                let x = self.evaluate(e)?.ok_or_else(|| Diagnostic {
+                    file: self.file.to_string(),
+                    line: self.line,
+                    code: "PYC2007",
+                    message: format!("el valor inicial de '{}' tiene que ser constante", v.name),
+                    warning: false,
+                })?;
                 values.push(self.constant_as(x, v.ty));
             }
         }
@@ -1608,7 +1649,6 @@ impl Lower<'_> {
         }
     }
 
-
     // ---- struct y union -----------------------------------------------------------------------------
 
     fn struct_size(&self, id: u16) -> u32 {
@@ -1900,7 +1940,7 @@ impl Lower<'_> {
     }
 
     /// Los datos que llena un inicializador `{a, b, c}`, en orden: (byte, tipo, campo de bits).
-    fn struct_slots(&self, id: u16, base: u32, out: &mut Vec<(u32, CType, Option<(u8, u8)>)>) {
+    fn struct_slots(&self, id: u16, base: u32, out: &mut Vec<Slot>) {
         let def = &self.structs[id as usize];
         let members: Vec<&Member> = if def.is_union { def.members.iter().take(1).collect() } else { def.members.iter().collect() };
         for m in members {
@@ -2533,7 +2573,10 @@ impl Lower<'_> {
                 Some(m) => m.ty,
                 None => UCHAR,
             },
-            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b) if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) => {
+            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b)
+                if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. })
+                    || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) =>
+            {
                 let (ta, tb) = (self.static_type(a), self.static_type(b));
                 if ta.is_ptr() && tb.is_ptr() && *op == BinaryOp::Sub {
                     INT
@@ -2828,8 +2871,16 @@ impl Lower<'_> {
     /// `asm("...")`: una funcion auxiliar con el texto, que se llama en el sitio (cuesta CALL y RETURN).
     fn asm_block(&mut self, n: usize, text: &str) -> usize {
         let index = self.functions.values().filter(|s| s.defined).count() + self.pending_intrinsics.len();
-        let body = text.lines().map(|l| format!("    {}
-", l.trim())).collect::<String>();
+        let body = text
+            .lines()
+            .map(|l| {
+                format!(
+                    "    {}
+",
+                    l.trim()
+                )
+            })
+            .collect::<String>();
         self.pending_intrinsics.push(Function {
             name: format!("__asm{n}"),
             is_interrupt: false,
@@ -2839,8 +2890,13 @@ impl Lower<'_> {
             locals: Vec::new(),
             temps: Vec::new(),
             blocks: vec![Block { insts: Vec::new(), term: Terminator::Return(None) }],
-            asm: Some(AsmBlock { text: format!("{body}    RETURN
-"), first_line: self.line as usize }),
+            asm: Some(AsmBlock {
+                text: format!(
+                    "{body}    RETURN
+"
+                ),
+                first_line: self.line as usize,
+            }),
         });
         index
     }

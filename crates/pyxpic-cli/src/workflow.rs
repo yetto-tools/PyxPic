@@ -251,10 +251,12 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
     if project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))) {
         let mut files = vec![project.main.clone().expect("main comprobado")];
         files.extend(project.source_files().into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))));
-        let mut args = crate::c::CArgs::default();
-        args.devices_dir = project.devices_dir.as_ref().map(|d| d.to_string_lossy().into_owned());
-        args.profile_device = Some(pack.device.name.clone());
-        args.settings = t.config.clone();
+        let args = crate::c::CArgs {
+            devices_dir: project.devices_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
+            profile_device: Some(pack.device.name.clone()),
+            settings: t.config.clone(),
+            ..Default::default()
+        };
         r.errors.extend(crate::c::project_diagnostics(&files, &args));
         return r;
     }
@@ -315,7 +317,11 @@ fn check_asm_project(project: &Project, name: &str, t: &Target, pack: &DevicePac
     let mut files = vec![main.clone()];
     let mut c_sources = Vec::new();
     for f in project.source_files() {
-        if is_asm_source(&f) { files.push(f); } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) { c_sources.push(f); }
+        if is_asm_source(&f) {
+            files.push(f);
+        } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) {
+            c_sources.push(f);
+        }
     }
     if !c_sources.is_empty() {
         r.errors.push(format!("el proyecto ASM no puede mezclar fuentes C: {}", c_sources.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")));
@@ -324,24 +330,42 @@ fn check_asm_project(project: &Project, name: &str, t: &Target, pack: &DevicePac
     let mut src = String::new();
     for f in &files {
         match std::fs::read_to_string(f) {
-            Ok(s) => { src.push_str(&format!("\n; --- {} ---\n{s}\n", f.display())); }
-            Err(e) => { r.errors.push(format!("no se pudo leer el programa '{}': {e}", f.display())); return; }
+            Ok(s) => {
+                src.push_str(&format!("\n; --- {} ---\n{s}\n", f.display()));
+            }
+            Err(e) => {
+                r.errors.push(format!("no se pudo leer el programa '{}': {e}", f.display()));
+                return;
+            }
         }
     }
     let declared = pyxpic_pic14::declared_processor(&src).map(|n| n.to_ascii_uppercase());
     if let (Some(d), Some(pd)) = (&declared, &t.device) {
         let norm = |s: &str| s.to_ascii_uppercase().trim_start_matches("PIC").to_string();
-        if norm(d) != norm(pd) { r.errors.push(format!("el programa declara PROCESSOR {d} y el perfil '{name}' pide {pd}")); return; }
-    }
-    let mut prefix = String::new();
-    if declared.is_none() { prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name)); }
-    if let Some(clock) = &t.clock {
-        match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
-            Ok(c) => { r.clock_description = Some(c.describe_for(pack.registers.get("OSCCON").is_some())); prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)); }
-            Err(e) => { r.errors.push(format!("[target.{name}] clock = \"{clock}\": {e}")); return; }
+        if norm(d) != norm(pd) {
+            r.errors.push(format!("el programa declara PROCESSOR {d} y el perfil '{name}' pide {pd}"));
+            return;
         }
     }
-    for (n, v) in &t.config { prefix.push_str(&format!("CONFIG {n} = {v}\n")); }
+    let mut prefix = String::new();
+    if declared.is_none() {
+        prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name));
+    }
+    if let Some(clock) = &t.clock {
+        match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
+            Ok(c) => {
+                r.clock_description = Some(c.describe_for(pack.registers.get("OSCCON").is_some()));
+                prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc));
+            }
+            Err(e) => {
+                r.errors.push(format!("[target.{name}] clock = \"{clock}\": {e}"));
+                return;
+            }
+        }
+    }
+    for (n, v) in &t.config {
+        prefix.push_str(&format!("CONFIG {n} = {v}\n"));
+    }
     let env = pyxpic_pic14::AsmEnv::from_pack(pack);
     if let Err(errors) = pyxpic_pic14::assemble_with(&(prefix + &src), &env) {
         r.errors.extend(errors.into_iter().map(|e| format!("{}:{}: {} {}", main.display(), e.line, e.code, e.message)));

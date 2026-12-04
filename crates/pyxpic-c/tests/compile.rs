@@ -739,8 +739,10 @@ void main(void) {
 fn printf_rejects_the_modifiers_it_would_ignore() {
     // lo admitido sigue compilando
     for format in ["%5d", "%05d", "%-4d", "%.2f", "%c"] {
-        let source = source_of(&format!("#include <stdio.h>
-void main(void) {{ printf(\"{format}\", 1); }}"));
+        let source = source_of(&format!(
+            "#include <stdio.h>
+void main(void) {{ printf(\"{format}\", 1); }}"
+        ));
         assert!(pyxpic_c::compile_object("t.c", &source, &options()).is_ok(), "{format}");
     }
     for format in ["%.3d", "%8s", "%.4s", "%-6c", "%6.2f"] {
@@ -748,8 +750,10 @@ void main(void) {{ printf(\"{format}\", 1); }}"));
             Some('s') => "\"ab\"",
             _ => "1",
         };
-        let source = source_of(&format!("#include <stdio.h>
-void main(void) {{ printf(\"{format}\", {value}); }}"));
+        let source = source_of(&format!(
+            "#include <stdio.h>
+void main(void) {{ printf(\"{format}\", {value}); }}"
+        ));
         // `compile_object`: `compile` no enlaza la biblioteca y fallaria antes de leer el formato
         let error = pyxpic_c::compile_object("t.c", &source, &options()).err().map(|e| e.to_string());
         assert!(error.as_ref().is_some_and(|e| e.contains("en printf") || e.contains("de printf")), "{format}: {error:?}");

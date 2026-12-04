@@ -89,7 +89,10 @@ pub enum BStmtKind {
     },
     /// `SETFREQ M1`, `SETFREQ K500`, `SETFREQ MDEFAULT`: cambia el oscilador interno en ejecucion;
     /// `SETFREQ EM16`: declara un reloj externo de 16 MHz.
-    SetFreq { hz: Option<u32>, external: bool },
+    SetFreq {
+        hz: Option<u32>,
+        external: bool,
+    },
     /// `PLL 4`, `CLOCKDIVIDER 2`, `CLOCKOUTPUT ON`, `FAILSAFE ON`, `CLOCKSWITCHING ON`: un ajuste del reloj (con su nombre en Python).
     ClockSetting {
         name: &'static str,
