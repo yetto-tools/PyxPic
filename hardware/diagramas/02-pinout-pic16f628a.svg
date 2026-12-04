@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 520" width="1152" height="520" role="img" aria-labelledby="t d">
+<title id="t">Pinout PIC16F628A</title><desc id="d">Patillaje de PIC16F628A (PDIP18) con el tipo y las funciones de cada pata</desc>
+<defs><radialGradient id="led" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fecaca"/><stop offset="0.45" stop-color="#ef4444"/><stop offset="1" stop-color="#b91c1c"/></radialGradient><linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e5e7eb"/><stop offset="1" stop-color="#9ca3af"/></linearGradient><linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e40af"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient><linearGradient id="oro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#b45309"/></linearGradient></defs>
+<rect width="100%" height="100%" fill="#f1f5f9"/>
+<text x="24.0" y="36.0" font-size="22" fill="#0f172a" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >PIC16F628A — pinout</text>
+<text x="24.0" y="60.0" font-size="13.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >PDIP18 · alimentación 3,0 a 5,5 V · lógica la de VDD</text>
+<text x="24.0" y="80.0" font-size="12" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Vista desde arriba. datos verificados con fuentes oficiales.</text>
+<rect x="24.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#dc2626" stroke="none" stroke-width="0" />
+<text x="48.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >alimentación</text>
+<rect x="150.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#1f2937" stroke="none" stroke-width="0" />
+<text x="174.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >tierra</text>
+<rect x="234.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#e08600" stroke="none" stroke-width="0" />
+<text x="258.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >reset / MCLR</text>
+<rect x="360.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#475569" stroke="none" stroke-width="0" />
+<text x="384.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >E/S</text>
+<rect x="423.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#0f766e" stroke="none" stroke-width="0" />
+<text x="447.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >analógico / especial</text>
+<rect x="605.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#9ca3af" stroke="none" stroke-width="0" />
+<text x="629.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >flash interna: no usar</text>
+<rect x="801.0" y="96.0" width="18.0" height="14.0" rx="7" fill="#cbd5e1" stroke="none" stroke-width="0" />
+<text x="825.0" y="108.0" font-size="11.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >reservado</text>
+<rect x="12.0" y="128.0" width="1128.0" height="258.0" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+<rect x="516.0" y="150.0" width="120.0" height="214.0" rx="5" fill="#111827" stroke="#000" stroke-width="1.5" />
+<path d="M567.0,150 a9,9 0 0 0 18,0" fill="#4b5563"/>
+<circle cx="528.0" cy="164.0" r="3.2" fill="#facc15" stroke="none" stroke-width="1"/>
+<text x="576.0" y="262.0" font-size="16" fill="#f8fafc" text-anchor="middle" font-weight="bold" font-family="Consolas, Menlo, monospace" >16F628A</text>
+<rect x="506.0" y="165.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="187.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="209.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="231.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="253.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="275.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="297.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="319.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="506.0" y="341.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="341.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="319.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="297.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="275.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="253.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="231.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="209.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="187.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="636.0" y="165.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="420.0" y="160.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="173.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >1 RA2</text>
+<rect x="420.0" y="182.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="195.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >2 RA3</text>
+<rect x="420.0" y="204.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="217.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >3 RA4</text>
+<rect x="420.0" y="226.0" width="82.0" height="18.0" rx="9" fill="#e08600" stroke="none" stroke-width="0" />
+<text x="461.0" y="239.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >4 RA5</text>
+<rect x="420.0" y="248.0" width="82.0" height="18.0" rx="9" fill="#1f2937" stroke="none" stroke-width="0" />
+<text x="461.0" y="261.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >5 VSS</text>
+<rect x="420.0" y="270.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="283.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >6 RB0</text>
+<rect x="420.0" y="292.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="305.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >7 RB1</text>
+<rect x="420.0" y="314.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="327.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >8 RB2</text>
+<rect x="420.0" y="336.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="461.0" y="349.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >9 RB3</text>
+<rect x="650.0" y="336.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="349.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >10 RB4</text>
+<rect x="650.0" y="314.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="327.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >11 RB5</text>
+<rect x="650.0" y="292.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="305.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >12 RB6</text>
+<rect x="650.0" y="270.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="283.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >13 RB7</text>
+<rect x="650.0" y="248.0" width="82.0" height="18.0" rx="9" fill="#dc2626" stroke="none" stroke-width="0" />
+<text x="691.0" y="261.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >14 VDD</text>
+<rect x="650.0" y="226.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="239.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >15 RA6</text>
+<rect x="650.0" y="204.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="217.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >16 RA7</text>
+<rect x="650.0" y="182.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="195.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >17 RA0</text>
+<rect x="650.0" y="160.0" width="82.0" height="18.0" rx="9" fill="#475569" stroke="none" stroke-width="0" />
+<text x="691.0" y="173.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >18 RA1</text>
+<text x="412.0" y="173.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >AN2 · VREF</text>
+<text x="412.0" y="195.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >AN3 · CMP1</text>
+<text x="412.0" y="217.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >T0CKI · CMP2</text>
+<text x="412.0" y="239.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >MCLR · VPP</text>
+<text x="412.0" y="283.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >INT</text>
+<text x="412.0" y="305.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RX · DT</text>
+<text x="412.0" y="327.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >TX · CK</text>
+<text x="412.0" y="349.0" font-size="11.5" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >CCP1</text>
+<text x="740.0" y="349.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >PGM</text>
+<text x="740.0" y="305.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >T1OSO · T1CKI · PGC</text>
+<text x="740.0" y="283.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >T1OSI · PGD</text>
+<text x="740.0" y="239.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >OSC2 · CLKOUT</text>
+<text x="740.0" y="217.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >OSC1 · CLKIN</text>
+<text x="740.0" y="195.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >AN0</text>
+<text x="740.0" y="173.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >AN1</text>
+<text x="24.0" y="426.0" font-size="14" fill="#0f172a" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Fuentes</text>
+<text x="24.0" y="448.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >· DS40044G p.4</text>
+<text x="24.0" y="470.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >· Device Pack de PyxPic: devices/pic16f628a/pins.json (DS40044G p.4 (Pin Diagrams, PDIP/SOIC))</text>
+</svg>

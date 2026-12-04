@@ -1,0 +1,18 @@
+# Archivos intermedios de XC8 y PIC-AS: no se versionan
+*.o
+*.p1
+*.d
+*.cmf
+*.elf
+*.hxl
+*.sdb
+*.sym
+*.rlf
+*.lst
+*.map
+*.as
+*.s
+!**/referencia/*.s
+__eeprom.*
+startup.*
+build/
