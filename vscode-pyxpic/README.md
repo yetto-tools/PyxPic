@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.54.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.55.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 

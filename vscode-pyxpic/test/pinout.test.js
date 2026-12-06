@@ -141,9 +141,8 @@ test("un pin de alimentación sin funciones no se describe como GPIO", () => {
   assert.match(output, /data-functions="Alimentación"/);
 });
 
-test("el CSS conserva el chip con los pines a los lados cuando el panel es angosto", () => {
+test("el bloque del chip se reduce entero con zoom en paneles angostos", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "../media/pinout.css"), "utf8");
-  const narrow = css.slice(css.indexOf("@container (max-width: 429px)"));
-  assert.doesNotMatch(narrow, /\.chip \{ display: none; \}/);
-  assert.match(narrow, /-webkit-line-clamp: 3/);
+  assert.doesNotMatch(css, /@container \(max-width/);
+  assert.match(pinout.html({ cspSource: "x", asWebviewUri: (v) => v }, "ext", { kind: "empty", message: "m" }), /pkg\.style\.zoom/);
 });

@@ -80,32 +80,11 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
   .pin.selected::after, .package { animation: none; }
   .pin { transition: none; }
 }
-@container (min-width: 430px) {
+/* diseño único: en un panel angosto el JS reduce todo el bloque proporcionalmente (zoom) */
+@media all {
   .package { grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); }
   .pin { padding-inline: var(--space-1); }
   .chip span:not(.notch) { display: block; }
   .pin-copy small { font-size: 10px; }
   .port-label { font-size: 10px; }
-}
-/* Panel angosto (< 430 px): se mantiene el chip con los pines a los lados; el chip se estrecha, las filas pasan a 2 líneas y las funciones
-   largas se parten en vez de recortarse con «…». */
-@container (max-width: 429px) {
-  .package { grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
-  .port-group { grid-template-rows: repeat(var(--pin-count), 50px); }
-  .port-group.no-port { min-height: calc(var(--pin-count) * 50px); }
-  .port-group.left { padding-left: 14px; } .port-group.right { padding-right: 14px; }
-  .pin { min-height: 50px; padding-inline: 1px; }
-  .pin-number { flex-basis: 18px; height: 18px; font-size: 9px; }
-  .pin-copy strong { font-size: 10px; }
-  .pin-copy small { display: -webkit-box; overflow: hidden; font-size: 9px; line-height: 1.15; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 13ch; }
-  .pin::after { width: 4px; } .pin-left::after { right: -4px; } .pin-right::after { left: -4px; }
-  .chip { margin: 0 2px; font-size: 11px; }
-  .chip strong { max-height: 140px; }
-  .notch { width: 14px; height: 8px; }
-}
-@container (max-width: 300px) {
-  .package { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); }
-  .port-label, .port-brace { display: none; }
-  .port-group.left { padding-left: 0; } .port-group.right { padding-right: 0; }
-  .chip strong { font-size: 10px; }
 }
