@@ -91,13 +91,13 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
    largas se parten en vez de recortarse con «…». */
 @container (max-width: 429px) {
   .package { grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
-  .port-group { grid-template-rows: repeat(var(--pin-count), 38px); }
-  .port-group.no-port { min-height: calc(var(--pin-count) * 38px); }
+  .port-group { grid-template-rows: repeat(var(--pin-count), 50px); }
+  .port-group.no-port { min-height: calc(var(--pin-count) * 50px); }
   .port-group.left { padding-left: 14px; } .port-group.right { padding-right: 14px; }
-  .pin { min-height: 38px; padding-inline: 1px; }
+  .pin { min-height: 50px; padding-inline: 1px; }
   .pin-number { flex-basis: 18px; height: 18px; font-size: 9px; }
   .pin-copy strong { font-size: 10px; }
-  .pin-copy small { display: -webkit-box; overflow: hidden; font-size: 9px; line-height: 1.15; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pin-copy small { display: -webkit-box; overflow: hidden; font-size: 9px; line-height: 1.15; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 13ch; }
   .pin::after { width: 4px; } .pin-left::after { right: -4px; } .pin-right::after { left: -4px; }
   .chip { margin: 0 2px; font-size: 11px; }
   .chip strong { max-height: 140px; }

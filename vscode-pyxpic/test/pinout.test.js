@@ -145,5 +145,5 @@ test("el CSS conserva el chip con los pines a los lados cuando el panel es angos
   const css = fs.readFileSync(path.resolve(__dirname, "../media/pinout.css"), "utf8");
   const narrow = css.slice(css.indexOf("@container (max-width: 429px)"));
   assert.doesNotMatch(narrow, /\.chip \{ display: none; \}/);
-  assert.match(narrow, /-webkit-line-clamp: 2/);
+  assert.match(narrow, /-webkit-line-clamp: 3/);
 });
