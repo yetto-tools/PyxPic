@@ -39,6 +39,8 @@ const sections = [
     actions: [
     { label: "Seleccionar compilador", command: "pyxpic.selectCompiler", icon: "file-binary" },
     { label: "Seleccionar Device Packs", command: "pyxpic.selectDevices", icon: "folder-opened" },
+    { label: "Generar Device Pack desde un DFP…", command: "pyxpic.generateDevicePack", icon: "add" },
+    { label: "Editar Device Pack…", command: "pyxpic.editDevicePack", icon: "json" },
     { label: "Descargar DFP de Microchip", command: "pyxpic.downloadDfp", icon: "cloud-download" },
     { label: "Seleccionar PIC-AS (opcional)", command: "pyxpic.selectPicAs", icon: "file-code" },
     { label: "Configurar PyxPic", command: "pyxpic.settings", icon: "settings-gear" },

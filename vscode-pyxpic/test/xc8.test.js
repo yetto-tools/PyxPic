@@ -175,6 +175,66 @@ test("el selector de PIC ofrece también los Device Packs sin compilador propio"
   const vscode = { window: { showQuickPick: async (items) => { shown = items; return undefined; }, showErrorMessage() {} } };
   const device = (name, buildable) => ({ name, buildable, program_words: 1024, ram_bytes: 64, io_pins: 5, limits: null, clocks: [] });
   await project.chooseTarget(vscode, [device("PIC12F675", false), device("PIC16F887", true)], undefined);
-  assert.deepEqual(shown.map((i) => i.label), ["PIC16F887", "PIC12F675"]);
+  assert.deepEqual(shown.slice(0, 2).map((i) => i.label), ["PIC16F887", "PIC12F675"]);
+  assert.ok(shown.at(-1).generate, "al final, la salida para un PIC que no está en la lista");
   assert.match(shown[1].detail, /XC8/);
+});
+
+test("el paso del reloj ofrece escribir otro y editar el Device Pack", async () => {
+  const project = require("../project");
+  const calls = [];
+  let step = 0;
+  const vscode = {
+    window: {
+      showQuickPick: async (items) => (++step === 1 ? items[0] : (calls.push(items.map((i) => i.label)), items.find((i) => i.custom))),
+      showInputBox: async () => " Internal 4MHz ",
+      showErrorMessage() {},
+    },
+    commands: { executeCommand: async () => {} },
+  };
+  const device = { name: "PIC12F675", buildable: false, program_words: 1024, ram_bytes: 64, io_pins: 5, limits: null, clocks: [{ label: "Cristal · 4 MHz", value: "Crystal 4MHz" }] };
+  const chosen = await project.chooseTarget(vscode, [device], undefined);
+  assert.deepEqual(chosen, { device: "PIC12F675", clock: "Internal 4MHz" });
+  assert.equal(calls[0].length, 3, "el reloj de la lista, escribir otro y editar el pack");
+});
+
+test("editar un Device Pack lista sus JSON y ofrece crear oscillator.json si falta", async () => {
+  const packs = require("../packs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "packs-"));
+  fs.mkdirSync(path.join(dir, "pic12f675"));
+  fs.writeFileSync(path.join(dir, "pic12f675", "device.json"), "{}");
+  let listed;
+  let opened;
+  const vscode = {
+    Uri: { file: (f) => ({ fsPath: f }) },
+    window: {
+      showQuickPick: async (items) => { listed = items; return items.find((i) => i.create); },
+      showTextDocument: async (uri) => { opened = uri.fsPath; },
+    },
+  };
+  await packs.editPack(vscode, dir, "PIC12F675");
+  assert.ok(listed.some((i) => i.label === "device.json"));
+  assert.match(opened, /oscillator\.json$/);
+  assert.ok(fs.existsSync(opened), "se crea con un oscilador interno de partida");
+  assert.deepEqual(packs.installed(dir), ["PIC12F675"]);
+});
+
+test("generar Device Packs usa el .atpack de ~/.mchp_packs y pide solo los PIC que faltan", async () => {
+  const packs = require("../packs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  fs.mkdirSync(path.join(home, ".mchp_packs"));
+  fs.writeFileSync(path.join(home, ".mchp_packs", "Microchip.PIC10-12Fxxx_DFP.1.0.atpack"), "");
+  const devices = fs.mkdtempSync(path.join(os.tmpdir(), "devs-"));
+  fs.writeFileSync(path.join(devices, "pack_from_dfp.py"), "");
+  const runs = [];
+  const run = async (args) => { runs.push(args); return { stdout: args.includes("--list") ? "PIC12F675\nPIC12F683\n" : "", stderr: "" }; };
+  const vscode = {
+    window: { showQuickPick: async (items) => items.filter((i) => i.label === "PIC12F683"), showInformationMessage: async () => undefined, showErrorMessage() {}, showWarningMessage: async () => undefined },
+    commands: { executeCommand: async () => {} },
+  };
+  await packs.generatePacks(vscode, { devicesDir: devices, home, run });
+  assert.equal(runs.length, 2);
+  assert.ok(runs[0].includes("--list") && runs[0][1] === path.join(home, ".mchp_packs"));
+  assert.deepEqual(runs[1].slice(2, 3), ["PIC12F683"]);
+  assert.ok(!runs[1].includes("--force"));
 });
