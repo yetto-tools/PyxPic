@@ -111,3 +111,31 @@ test("el DFP configurado puede ser un .atpack o una carpeta que lo contiene", as
   assert.equal(extractions, 1);
   assert.equal(xc8.findDfp("16F887", path.dirname(expected)), expected);
 });
+
+test("sin ajuste, un .atpack suelto de ~/.mchp_packs de la familia del chip se extrae y se usa", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic home "));
+  const packs = path.join(home, ".mchp_packs");
+  fs.mkdirSync(packs);
+  for (const name of ["Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack", "Microchip.PIC10-12Fxxx_DFP.1.10.193 (1).atpack", "Microchip.PIC18Fxxxx_DFP.1.8.178.atpack"]) fs.writeFileSync(path.join(packs, name), "");
+  const extracted = [];
+  const unzip = async (_tool, args, cwd) => {
+    extracted.push(path.basename(args[1]));
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, "pic12f675.h"), "");
+    return {};
+  };
+  const store = path.join(home, "store");
+  const dfp = await xc8.resolveDfp("12F675", undefined, store, unzip, home);
+  assert.equal(dfp, path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.10.193", "xc8"));
+  assert.deepEqual(extracted, ["Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack"]);
+  assert.equal(await xc8.resolveDfp("16F887", undefined, store, unzip, home), undefined);
+});
+
+test("cada chip sabe de qué familia de DFP es y dónde bajarlo", () => {
+  assert.equal(xc8.dfpFamily("12F675"), "PIC10-12Fxxx_DFP");
+  assert.equal(xc8.dfpFamily("PIC16F887"), "PIC16Fxxx_DFP");
+  assert.equal(xc8.dfpFamily("16F1829"), "PIC12-16F1xxx_DFP");
+  assert.equal(xc8.dfpFamily("18F25K22"), "PIC18F-K_DFP");
+  assert.match(xc8.DFP_DOWNLOAD_URL, /^https:\/\/packs\.download\.microchip\.com\//);
+});

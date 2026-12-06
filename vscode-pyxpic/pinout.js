@@ -77,6 +77,10 @@ function detectedDevice(declaredName, report, selectedTarget) {
   return target?.device ? { name: target.device, source: `Perfil de proyecto: ${target.name}` } : undefined;
 }
 
+/** El registro de datos de un puerto: `PORTB`, o `GPIO` en el puerto `GP` de los PIC12 (y `TRISIO` el de direccion). */
+const portRegister = (port) => (port === "GP" ? "GPIO" : `PORT${port}`);
+const trisRegister = (port) => (port === "GP" ? "TRISIO" : `TRIS${port}`);
+
 function pinLabel(pin) {
   return [pin.name, ...(Array.isArray(pin.functions) ? pin.functions : [])].join(" / ");
 }
@@ -96,7 +100,7 @@ function pinInfo(pin, electrical) {
   const functions = Array.isArray(pin.functions) ? pin.functions : [];
   const gpio = !pin.power && pin.port && Number.isInteger(pin.bit);
   const channel = functions.find((name) => /^AN\d+$/.test(name));
-  const registers = gpio ? [`PORT${pin.port}<${pin.bit}>`, `TRIS${pin.port}<${pin.bit}>`, pin.weak_pullup ? registerBit(pin.weak_pullup) : undefined, pin.interrupt_on_change ? `${registerBit(pin.interrupt_on_change)} (interrupción por cambio)` : undefined, channel ? `canal analógico ${channel}` : undefined].filter(Boolean).join(" · ") : "";
+  const registers = gpio ? [`${portRegister(pin.port)}<${pin.bit}>`, `${trisRegister(pin.port)}<${pin.bit}>`, pin.weak_pullup ? registerBit(pin.weak_pullup) : undefined, pin.interrupt_on_change ? `${registerBit(pin.interrupt_on_change)} (interrupción por cambio)` : undefined, channel ? `canal analógico ${channel}` : undefined].filter(Boolean).join(" · ") : "";
   const snippet = gpio && /^R[A-Z]\d$/.test(pin.name) ? `from pyxpic.periph.gpio import ${pin.name}` : "";
   const info = { registers, current: "", levels: "", pullup: "", snippet };
   if (!electrical) return info;
@@ -127,7 +131,7 @@ function pinButton(pin, side, selected = false, electrical) {
   const kindLabel = KIND_LABELS[kind];
   const tooltip = [
     `Pin ${pin.number}`,
-    pin.port ? `PORT${pin.port}` : undefined,
+    pin.port ? portRegister(pin.port) : undefined,
     pin.name,
     `Tipo: ${kindLabel}`,
     functions.length ? `Funciones: ${functions.join(", ")}` : "Funciones: GPIO digital",
@@ -139,7 +143,7 @@ function pinButton(pin, side, selected = false, electrical) {
     `data-kind="${kind}"`,
     ...DETAIL_ROWS.map(([key]) => `data-${key}="${escapeHtml(pinInfo(pin, electrical)[key])}"`),
     `title="${escapeHtml(tooltip)}"`,
-    `aria-label="Pin ${escapeHtml(pin.number)}: ${escapeHtml(pin.port ? `PORT${pin.port}, ${pinLabel(pin)}` : pinLabel(pin))}"`,
+    `aria-label="Pin ${escapeHtml(pin.number)}: ${escapeHtml(pin.port ? `${portRegister(pin.port)}, ${pinLabel(pin)}` : pinLabel(pin))}"`,
   ].join(" ");
   return `<button class="pin pin-${side} ${kind}${selected ? " selected" : ""}" type="button" aria-pressed="${selected}" ${attributes}><span class="pin-copy"><strong>${escapeHtml(pin.name)}</strong><small>${escapeHtml(functions.join(" · ") || (pin.power ? "Alimentación" : "GPIO"))}</small></span><span class="pin-number">${escapeHtml(pin.number)}</span></button>`;
 }
@@ -151,7 +155,7 @@ function packageDiagram(packageInfo, deviceName, selectedPin) {
   const groups = (pins) => {
     const result = [];
     for (const pin of pins) {
-      const port = pin.port ? `PORT${pin.port}` : "";
+      const port = pin.port ? portRegister(pin.port) : "";
       const last = result.at(-1);
       if (last && last.port === port) last.pins.push(pin);
       else result.push({ port, pins: [pin] });
@@ -181,7 +185,7 @@ function readyHtml(model) {
   ${notice}${selector}${packageSelector}
   <section class="legend" aria-label="Tipos de pin"><span><i class="digital"></i>Digital</span><span><i class="analog"></i>Analógico</span><span><i class="power"></i>Alimentación</span><span><i class="input"></i>Solo entrada</span></section>
   <section class="diagram-wrap">${packageDiagram(packageInfo, model.device.name, first)}</section>
-  <section class="pin-detail" aria-live="polite"><div class="detail-title"><span>Pin <strong id="detail-number">${escapeHtml(first.number)}</strong></span><h2 id="detail-name">${escapeHtml(first.name)}</h2></div><p class="detail-kind" id="detail-kind" data-kind="${pinKind(first)}">${KIND_LABELS[pinKind(first)]}</p><p class="detail-row" id="detail-functions-row"><span>Funciones</span><b id="detail-functions">${escapeHtml(first.functions.join(", ") || "GPIO digital")}</b></p>${DETAIL_ROWS.map(([key, label]) => detailRow(key, label, pinInfo(first, packageInfo.electrical)[key])).join("")}</section>
+  <section class="pin-detail" aria-live="polite"><div class="detail-title"><span>Pin <strong id="detail-number">${escapeHtml(first.number)}</strong></span><h2 id="detail-name">${escapeHtml(first.name)}</h2></div><p class="detail-kind" id="detail-kind" data-kind="${pinKind(first)}">${KIND_LABELS[pinKind(first)]}</p><p class="detail-row" id="detail-functions-row"><span>Funciones</span><b id="detail-functions">${escapeHtml((first.functions || []).join(", ") || "GPIO digital")}</b></p>${DETAIL_ROWS.map(([key, label]) => detailRow(key, label, pinInfo(first, packageInfo.electrical)[key])).join("")}</section>
   <p class="source">Fuente del Device Pack: ${escapeHtml(packageInfo.source)}</p>`;
 }
 

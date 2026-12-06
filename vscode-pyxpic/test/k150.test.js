@@ -105,3 +105,12 @@ test("sin PicBrnCraft, o con una versión antigua, solo avisa", async () => {
   }
   assert.ok(k150.supported("0.4.0") && k150.supported("1.0.0") && !k150.supported("0.3.9"));
 });
+
+test("el botón COM de la barra de estado muestra el puerto y el PIC", () => {
+  assert.equal(k150.portText("COM8", "PIC16F887"), "$(plug) COM (COM8/16F887)");
+  assert.equal(k150.portText("COM8", "16f887"), "$(plug) COM (COM8/16F887)");
+  assert.equal(k150.portText("  ", "16F887"), "$(plug) COM (auto/16F887)");
+  assert.equal(k150.portText("COM8", "16F887", true), "$(plug) COM (SIM/16F887)");
+  assert.equal(k150.portText("COM8", undefined), "$(plug) COM (COM8)");
+  assert.equal(k150.portLabel("COM8", "16F887"), "COM8/16F887");
+});

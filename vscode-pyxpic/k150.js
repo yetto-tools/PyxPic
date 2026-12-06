@@ -31,6 +31,21 @@ function chipName(device) {
   return device ? String(device).replace(/^PIC/i, "").toUpperCase() : undefined;
 }
 
+/**
+ * El texto del botón de la barra de estado: `COM (COM8/16F887)`, el puerto de PicBrnCraft (`k150.port`; vacío = lo detecta la aplicación, «auto»;
+ * con `k150.simulate`, «SIM») y el PIC con el que se compila y graba.
+ */
+function portLabel(port, chip, simulate) {
+  const name = typeof port === "string" ? port.trim() : "";
+  const where = simulate ? "SIM" : name || "auto";
+  const pic = chipName(chip);
+  return pic ? `${where}/${pic}` : where;
+}
+
+function portText(port, chip, simulate) {
+  return `$(plug) COM (${portLabel(port, chip, simulate)})`;
+}
+
 function supported(version) {
   const parts = String(version).split(".").map(Number);
   for (let i = 0; i < MIN_VERSION.length; i += 1) {
@@ -43,7 +58,7 @@ function supported(version) {
  * Registra los comandos. `program()` describe el programa activo (o `undefined`):
  * `{ uri, device, hex, build() }`, donde `hex` es el último compilado y `build()` compila y devuelve la ruta del .hex.
  */
-function register(vscode, context, { program }) {
+function register(vscode, context, { program, onPort = () => {} }) {
   async function ready() {
     const extension = vscode.extensions.getExtension(EXTENSION_ID);
     if (extension && supported(extension.packageJSON.version)) return true;
@@ -114,7 +129,10 @@ function register(vscode, context, { program }) {
       }
       await run("k150.verify", vscode.Uri.file(hex), { chip: current.chip });
     },
-    "pyxpic.k150Port": () => run("k150.selectPort"),
+    "pyxpic.k150Port": async () => {
+      await run("k150.selectPort");
+      onPort();
+    },
     "pyxpic.k150Open": () => run("k150.openApp"),
   };
   for (const [name, command] of [["Read", "k150.read"], ["Erase", "k150.erase"], ["Blank", "k150.blank"], ["Info", "k150.info"], ["Fuses", "k150.showFuses"], ["Voltage", "k150.voltageTest"]]) {
@@ -131,4 +149,4 @@ function register(vscode, context, { program }) {
   }
 }
 
-module.exports = { actions, register, chipName, supported, EXTENSION_ID };
+module.exports = { actions, register, chipName, portText, portLabel, supported, EXTENSION_ID };

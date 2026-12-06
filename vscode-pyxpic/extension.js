@@ -3,6 +3,7 @@
 const vscode = require("vscode");
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
 const { execFile, spawn } = require("node:child_process");
 const language = require("./language");
 const project = require("./project");
@@ -68,6 +69,27 @@ function activate(context) {
   });
   context.subscriptions.push(statusBar, ...buttons);
   buttons.forEach((button) => button.show());
+  // el botón COM muestra `COM (puerto/PIC)`: el puerto vigente (ajuste `k150.port` de PicBrnCraft) y el PIC del programa activo (o `k150.chip`)
+  const portButton = buttons[3];
+  let portToken = 0;
+  let sidebarView; // la vista lateral (se registra más abajo)
+  async function refreshPort() {
+    const token = ++portToken;
+    const k150Config = vscode.workspace.getConfiguration("k150");
+    const current = await activeProgram().catch(() => undefined);
+    if (token !== portToken) return;
+    const port = k150Config.get("port");
+    const simulate = k150Config.get("simulate");
+    const chip = current?.device || k150Config.get("chip");
+    portButton.text = k150.portText(port, chip, simulate);
+    sidebarView?.setK150Info(k150.portLabel(port, chip, simulate));
+    portButton.tooltip = `Puerto: ${simulate ? "simulador" : port || "lo detecta PicBrnCraft"} · PIC: ${k150.chipName(chip) || "sin declarar"}. PyxPic: elegir o cambiar el puerto COM del grabador K150 o el simulador · Ctrl+Alt+P K`;
+  }
+  void refreshPort();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => { if (event.affectsConfiguration("k150")) void refreshPort(); }),
+    vscode.window.onDidChangeActiveTextEditor(() => void refreshPort()),
+  );
   const targetKey = (projectFile) => `pyxpic.target:${projectFile}`;
 
   function contextFor(document) {
@@ -87,6 +109,7 @@ function activate(context) {
     statusBar.text = modes.statusText(ctx, ctx.projectFile && path.basename(path.dirname(ctx.projectFile)));
     statusBar.tooltip = modes.statusTooltip(ctx);
     statusBar.show();
+    void refreshPort();
   }
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(refreshStatus));
 
@@ -259,7 +282,7 @@ function activate(context) {
   );
   for (const document of vscode.workspace.textDocuments) refreshFuses(document);
 
-  sidebar.register(vscode, context);
+  sidebarView = sidebar.register(vscode, context);
   async function currentHardware() {
     const document = vscode.window.activeTextEditor?.document;
     const data = environment(document);
@@ -545,7 +568,11 @@ function activate(context) {
       }
     }
     if (viaXc8 && !dfp) {
-      void vscode.window.showErrorMessage(`PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Instálalo con MPLAB X o indica pyxpic.dfpPath.`);
+      const family = xc8.dfpFamily(device);
+      void vscode.window.showErrorMessage(
+        `PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Descarga ${family} (.atpack) y déjalo en ${path.join(os.homedir(), ".mchp_packs")}, o indica pyxpic.dfpPath.`,
+        "Descargar DFP",
+      ).then((choice) => { if (choice) void vscode.commands.executeCommand("pyxpic.downloadDfp"); });
       return done();
     }
     output.clear();
@@ -624,7 +651,7 @@ function activate(context) {
       build: async () => (await run("build", document))?.done,
     };
   }
-  k150.register(vscode, context, { program: activeProgram });
+  k150.register(vscode, context, { program: activeProgram, onPort: refreshPort });
 
   async function examples() {
     const files = await vscode.workspace.findFiles("**/examples/**/*.{py,bas,s}", "**/{target,node_modules}/**", 200);
@@ -1029,11 +1056,30 @@ function activate(context) {
       title: label,
     });
     if (!selected || !selected[0]) return;
-    const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global;
+    const config = vscode.workspace.getConfiguration("pyxpic", uri);
+    let target = vscode.ConfigurationTarget.Global;
+    let where = "global";
+    if (folder) {
+      // Global: vale para todos los proyectos, los futuros también. Proyecto: solo esta carpeta y gana sobre el global.
+      const scope = await vscode.window.showQuickPick(
+        [
+          { label: "$(globe) Global (todos los proyectos)", detail: "Se guarda en tu configuración de usuario y se usa en cada proyecto que no la cambie.", target: vscode.ConfigurationTarget.Global, where: "global" },
+          { label: "$(folder) Solo este proyecto", detail: `Se guarda en ${folder.name} (.vscode/settings.json) y prevalece sobre la global.`, target: vscode.ConfigurationTarget.WorkspaceFolder, where: "proyecto" },
+        ],
+        { placeHolder: `${label}: ¿dónde guardar la ubicación?` },
+      );
+      if (!scope) return;
+      ({ target, where } = scope);
+    }
     try {
-      await vscode.workspace.getConfiguration("pyxpic", uri).update(key, selected[0].fsPath, target);
+      await config.update(key, selected[0].fsPath, target);
+      const override = target === vscode.ConfigurationTarget.Global ? config.inspect?.(key)?.workspaceFolderValue : undefined;
+      if (override) {
+        const clear = await vscode.window.showWarningMessage(`Este proyecto tiene su propia ubicación (${override}) y prevalece sobre la global. ¿Quitarla para usar la global?`, { modal: false }, "Quitar la del proyecto");
+        if (clear) await config.update(key, undefined, vscode.ConfigurationTarget.WorkspaceFolder);
+      }
       if (key === "devicesDir") pinoutView.refresh();
-      void vscode.window.showInformationMessage(`${label}: ${selected[0].fsPath}${folder ? " (proyecto)" : " (usuario)"}`);
+      void vscode.window.showInformationMessage(`${label}: ${selected[0].fsPath} (${where})`);
     } catch (error) {
       void vscode.window.showErrorMessage(`No se pudo guardar ${label}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -1057,6 +1103,7 @@ function activate(context) {
     vscode.commands.registerCommand("pyxpic.mode", modeMenu),
     vscode.commands.registerCommand("pyxpic.selectCompiler", () => selectPath("executable", false, "Compilador PyxPic")),
     vscode.commands.registerCommand("pyxpic.selectDevices", () => selectPath("devicesDir", true, "Carpeta de Device Packs")),
+    vscode.commands.registerCommand("pyxpic.downloadDfp", () => vscode.env.openExternal(vscode.Uri.parse(xc8.DFP_DOWNLOAD_URL))),
     vscode.commands.registerCommand("pyxpic.selectPicAs", () => selectPath("picAsPath", false, "PIC-AS (ruta informativa, no integrada)")),
     vscode.commands.registerCommand("pyxpic.status", () => {
       const document = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;

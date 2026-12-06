@@ -20,7 +20,7 @@ test("carga el PDIP-40 desde el Device Pack", () => {
   assert.equal(model.packages[0].name, "PDIP40");
   assert.equal(model.packages[0].pins.length, 40);
   assert.deepEqual(model.packages[0].pins.find((pin) => pin.number === 19), { number: 19, name: "RD0", port: "D", bit: 0, functions: [] });
-  assert.deepEqual(pinout.catalogDevices(devices).map((entry) => entry.name), ["PIC16F628A", "PIC16F876A", "PIC16F887"]);
+  assert.deepEqual(pinout.catalogDevices(devices).map((entry) => entry.name), ["PIC12F675", "PIC16F628A", "PIC16F876A", "PIC16F887"]);
   const small = pinout.readDevice(devices, "PIC16F628A");
   assert.equal(small.packages[0].name, "PDIP18");
   assert.equal(small.packages[0].pins.find((pin) => pin.number === 6).name, "RB0");
@@ -119,4 +119,15 @@ test("muestra límites eléctricos, pull-up y registros desde el Device Pack, no
   assert.match(pin(12)[1], /95 mA saliendo por VSS/);
   assert.equal(pin(12)[3], "");
   assert.match(output, /id="detail-pullup-row" hidden/); // el pin 1 (MCLR) abre la vista sin pull-up
+});
+
+test("el PIC12F675 (generado desde el DFP) se dibuja con GPIO y TRISIO", () => {
+  const catalog = pinout.catalogDevices(path.resolve(__dirname, "../../devices"));
+  const model = pinout.resolveModel({ catalog, detected: { name: "PIC12F675", source: "Detectado en el archivo activo" } });
+  assert.equal(model.packages[0].pins.length, 8);
+  const output = pinout.html({ cspSource: "vscode-webview:", asWebviewUri: (value) => value }, "extension", model);
+  assert.match(output, /PIC12F675/);
+  assert.match(output, /Pin 7: GPIO, GP0/);
+  assert.match(output, /GPIO&lt;0&gt; · TRISIO&lt;0&gt;|GPIO<0> · TRISIO<0>/);
+  assert.doesNotMatch(output, /PORTGP/);
 });

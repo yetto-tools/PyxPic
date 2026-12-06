@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.42 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.42",
+  "description": "v0.1.47 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.47",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -86,6 +86,7 @@
       { "command": "pyxpic.xc8Build", "title": "PyxPic: Compilar C o ensamblador", "icon": "$(tools)" },
       { "command": "pyxpic.selectCompiler", "title": "PyxPic: Seleccionar compilador" },
       { "command": "pyxpic.selectDevices", "title": "PyxPic: Seleccionar Device Packs" },
+      { "command": "pyxpic.downloadDfp", "title": "PyxPic: Descargar DFP de Microchip (.atpack)" },
       { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" }
     ],
     "menus": { "commandPalette": [
@@ -110,12 +111,12 @@
     "configuration": {
       "title": "PyxPic",
       "properties": {
-        "pyxpic.executable": { "type": "string", "default": "pyxpic", "description": "Ruta al ejecutable de PyxPic." },
-        "pyxpic.devicesDir": { "type": "string", "default": "", "description": "Directorio de Device Packs; vacío usa la búsqueda de PyxPic." },
+        "pyxpic.executable": { "type": "string", "scope": "machine-overridable", "default": "pyxpic", "description": "Ruta al ejecutable de PyxPic." },
+        "pyxpic.devicesDir": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Directorio de Device Packs; vacío usa la búsqueda de PyxPic." },
         "pyxpic.cAsmCompiler": { "type": "string", "enum": ["ask", "pyxpic", "xc8"], "default": "ask", "description": "Con qué se compilan los archivos C y ensamblador PIC-AS: preguntar en cada compilación (si XC8 está instalado), el compilador propio de PyxPic (no necesita MPLAB X ni XC8) o XC8/PIC-AS." },
         "pyxpic.nativeOptions": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para `pyxpic build` (C) o `pyxpic asm`, por ejemplo -Wl,-pcode=100h." },
-        "pyxpic.picAsPath": { "type": "string", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
-        "pyxpic.dfpPath": { "type": "string", "default": "", "description": "Device Family Pack de Microchip: un archivo .atpack (se extrae solo), la carpeta xc8 o una carpeta que los contenga. Vacío: se busca el más nuevo que conozca el PIC." },
+        "pyxpic.picAsPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
+        "pyxpic.dfpPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Device Family Pack de Microchip: un archivo .atpack (se extrae solo), la carpeta xc8 o una carpeta que los contenga. Vacío: se busca el más nuevo que conozca el PIC." },
         "pyxpic.xc8Options": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para xc8-cc o pic-as, por ejemplo -O2 o -Wl,-pcode=100h." },
         "pyxpic.checkOnSave": { "type": "boolean", "default": true, "description": "Comprueba archivos PyxPic guardados y actualiza Problemas." },
         "pyxpic.liveCheck": { "type": "boolean", "default": true, "description": "Analiza el texto mientras se escribe (sintaxis y semántica, con la causa y la solución de cada error) sin guardar el archivo." }

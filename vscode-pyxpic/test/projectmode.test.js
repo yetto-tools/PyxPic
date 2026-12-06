@@ -134,6 +134,7 @@ function harness(initialFile) {
       showInformationMessage: async (message) => { state.messages.push(message); settle(); return state.infoAction; },
     },
     workspace: {
+      onDidChangeConfiguration: () => ({ dispose() {} }),
       isTrusted: true,
       textDocuments: [],
       get workspaceFolders() { return state.workspaceFolders; },
