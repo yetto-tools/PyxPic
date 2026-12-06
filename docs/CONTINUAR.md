@@ -20,19 +20,22 @@ Ninguna de las dos ramas nuevas está integrada en `develop`.
 - #110 (parcial): `crates/pyxpic-c/tests/compile.rs` compara programas enlazados contra XC8 v4.00: `string`/`stdlib`/`ctype`, `sprintf`, `float`/`math`, varios archivos, bancos altos y una función compartida con la interrupción. Todos dan los mismos bytes. 947 pruebas, 0 fallos.
 - Issues: cerradas #8, #20, #26, #32, #87; creada #112; actualizadas las notas de otras.
 
-## Diferencias con XC8 halladas (sin corregir)
+## Diferencias con XC8 halladas
 
-Las pruebas las esquivan; cada una está señalada en el código o aquí.
+Corregidas (2026-12-06, sin integrar aún):
 
-1. Una cadena literal no se puede pasar a una función de biblioteca con puntero a RAM/constante: `memcpy(buf, "AB", 2)` da `PYC2001`.
-2. Un programa que solo usa `sprintf` no enlaza sin definir `putch` (`<biblioteca>/stdio.c`: símbolo sin definir). XC8 sí compila.
-3. Un arreglo de RAM no se puede pasar a un parámetro `const uint8_t *` (`PYC2001`).
+1. `memcpy(buf, "AB", 2)` y `memcmp(buf, "AB", 2)`: el compilador elige `__memcpy_r` / `__memcmp_mr` cuando el origen es un literal o una tabla `const`.
+2. Un programa que solo usa `sprintf` ya enlaza: `lib/putch.c` pone un `putch` vacío que solo se enlaza si el programa no define el suyo.
+
+Pendientes:
+
+3. Un arreglo de RAM no se puede pasar a un parámetro `const uint8_t *` (`PYC2001`, «punteros a arreglos de RAM»). No es un arreglo acotado: un `const T *` es hoy un índice a la tabla de textos en ROM (`CType::Text`), y aceptar RAM exige punteros etiquetados con una bifurcación en cada lectura. Valorar una issue de diseño.
 4. `extern const` no se admite (ya está en #105).
 
 ## Siguiente
 
 1. #110, lo que falta: `__persistent` tras reinicio contra XC8, límites de tamaño y comparar palabras de programa y RAM contra XC8; `printf` con `putch` por UART.
-2. Corregir las diferencias 1 a 3 (valorar una issue por cada una).
+2. Diferencia 3 (diseño de punteros) y 4 (#105).
 3. #98: empaquetar 8 `__bit` por byte.
 4. Integrar las ramas en `develop`.
 5. Después: #97, #99, #101 (orden por prioridad acordado: red de pruebas, correcciones C/XC8 acotadas, C y ensamblador amplios, resto).

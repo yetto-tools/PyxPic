@@ -789,12 +789,24 @@ void main(void) {
         &[4, 1, 1, 6, 52, 120, 120, 97, 66, 1, 46, 251, 160, 134, 1, 0, 44, 1, 112, 17, 1, 0, 81, 113, 1, 0, 1, 1],
     ),
     (
+        "memcpy y memcmp con un literal",
+        &[r#"
+#include <string.h>
+char buf[6];
+void main(void) {
+    INIT();
+    memcpy(buf, "AB", 2); OUT(buf[0]); OUT(buf[1]);
+    OUT(memcmp(buf, "AB", 2) == 0); OUT(memcmp(buf, "AC", 2) < 0);
+    FIN();
+}
+"#],
+        &[65, 66, 1, 1],
+    ),
+    (
         "sprintf",
         &[r#"
 #include <stdio.h>
 char buf[24];
-// PyxPic pide `putch` aunque solo se use sprintf; XC8 no
-void putch(char c) { (void)c; }
 static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
 void main(void) {
     INIT();

@@ -26,5 +26,7 @@ void *memcpy(void *d, void *s, size_t n);
 void *memmove(void *d, void *s, size_t n);
 void *memset(void *d, int c, size_t n);
 int memcmp(void *a, void *b, size_t n);
+void *__memcpy_r(void *d, const char *s, size_t n);
+int __memcmp_mr(void *a, const char *b, size_t n);
 
 #endif

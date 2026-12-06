@@ -840,6 +840,8 @@ impl Lower<'_> {
                 _ => None,
             },
             ("strchr", 2) => (self.str_space(&args[0]) == Some('m')).then(|| "__strchr_m".to_string()),
+            ("memcpy", 3) if self.str_space(&args[1]) == Some('r') => Some("__memcpy_r".to_string()),
+            ("memcmp", 3) if self.str_space(&args[0]) == Some('m') && self.str_space(&args[1]) == Some('r') => Some("__memcmp_mr".to_string()),
             _ => None,
         };
         if let Some(a) = alias {
@@ -2907,7 +2909,9 @@ impl Lower<'_> {
             return self.call_indirect(Operand::Place(place), sig, args);
         }
         // la biblioteca estandar: strlen, printf... (lo que el programa no define por su cuenta)
-        if !self.functions.contains_key(name) && self.lookup(name).is_none() {
+        // (memcpy y memcmp si estan declarados: su variante con el origen en la memoria de programa la elige el compilador)
+        let rom_variant = matches!(name, "memcpy" | "memcmp");
+        if (rom_variant || !self.functions.contains_key(name)) && self.lookup(name).is_none() {
             if let Some(v) = self.library_call(name, args)? {
                 return Ok(v);
             }
