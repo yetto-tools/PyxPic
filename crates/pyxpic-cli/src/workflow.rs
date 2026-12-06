@@ -248,6 +248,11 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
             return r;
         }
     };
+    // un PIC sin compilador propio (Device Pack generado desde un DFP) con un programa en C o ensamblador: lo compila XC8, no PyxPic
+    if !pyxpic_pic14::is_supported(&pack.device.name) && project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| ["c", "s", "asm"].iter().any(|x| e.eq_ignore_ascii_case(x)))) {
+        r.warnings.push(format!("PyxPic no compila para {}: el programa en C o ensamblador no se comprobo (se compila con XC8)", pack.device.name));
+        return r;
+    }
     if project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))) {
         let mut files = vec![project.main.clone().expect("main comprobado")];
         files.extend(project.source_files().into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))));
@@ -979,17 +984,8 @@ fn retarget_cmd(args: &[String]) -> ExitCode {
     let Some(new_target) = new_project.targets.get(&new_name).cloned() else {
         return fail(format!("el perfil '{new_name}' ya no existe tras el cambio, no se escribe nada"), 1);
     };
-    // un PIC sin compilador propio (Device Pack generado desde un DFP) con un programa en C o ensamblador: lo compila XC8, no PyxPic, asi que
-    // no hay nada que comprobar aqui; solo se cambia el perfil
     let by_xc8 = !pyxpic_pic14::is_supported(&device) && main.extension().is_some_and(|e| ["c", "s", "asm"].iter().any(|x| e.eq_ignore_ascii_case(x)));
-    let report = if by_xc8 {
-        let mut r = check_target_with(&new_project, &new_name, &new_target, None);
-        r.errors.clear();
-        r.warnings.push(format!("PyxPic no compila para {device}: el programa en C o ensamblador no se comprobo (se compila con XC8)"));
-        r
-    } else {
-        check_target_with(&new_project, &new_name, &new_target, Some(&new_src))
-    };
+    let report = check_target_with(&new_project, &new_name, &new_target, Some(&new_src));
     let mut errors = report.errors;
     if errors.is_empty() && !by_xc8 {
         if let Err(e) = try_build(&new_project, &new_target, &pack, lang, &new_src) {

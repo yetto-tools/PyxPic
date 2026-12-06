@@ -97,3 +97,16 @@ fn a_c_project_can_move_to_a_pack_without_a_pyxpic_backend() {
     let o = pyxpic(&p, &["project", "retarget", "PIC12F675", "--clock", "Internal 4MHz", "--dry-run"]);
     assert!(!o.status.success(), "{}", text(&o));
 }
+
+#[test]
+fn config_of_a_c_project_on_a_pack_without_a_pyxpic_backend_is_saved() {
+    let d = project("xc8-config");
+    std::fs::write(d.join("main.c"), "#include <xc.h>\nvoid main(void) { for (;;) { } }\n").unwrap();
+    let toml = read(&d, "pyxpic.toml").replace("main.py", "main.c");
+    std::fs::write(d.join("pyxpic.toml"), toml).unwrap();
+    let o = pyxpic(&d, &["project", "retarget", "PIC12F675", "--clock", "Internal 4MHz"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let o = pyxpic(&d, &["project", "set", "--target", "pic12f675", "config.WDTE=OFF"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(read(&d, "pyxpic.toml").contains("WDTE"));
+}
