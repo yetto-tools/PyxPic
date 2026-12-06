@@ -527,6 +527,22 @@ function activate(context) {
   }
 
   /** El PIC de un archivo: el que declara o el que se eligió antes. */
+  /** El PIC de un C o ensamblador: lo que declara el archivo, si no el perfil del proyecto (pyxpic.toml), si no el que se recordó. */
+  async function xc8DeviceResolved(document) {
+    const file = document.uri.fsPath;
+    const declared = xc8.declaredDevice(file, document.getText());
+    if (declared) return declared;
+    const ctx = contextFor(document);
+    const report = ctx.projectFile ? await projectReport(ctx.projectFile).catch(() => undefined) : undefined;
+    const target = report && report.targets.find((t) => t.name === (ctx.target || report.defaultTarget || (report.targets.length === 1 ? report.targets[0].name : undefined)));
+    const profile = target && xc8.chipName(target.device);
+    if (profile) {
+      // lo recordado (p. ej. el 16F887 que proponía el diálogo) no debe tapar al perfil
+      if (context.workspaceState.get(deviceKey(file)) !== profile) await context.workspaceState.update(deviceKey(file), profile);
+      return profile;
+    }
+    return context.workspaceState.get(deviceKey(file));
+  }
   function xc8Device(document) {
     const file = document.uri.fsPath;
     return xc8.declaredDevice(file, document.getText()) || context.workspaceState.get(deviceKey(file));
@@ -557,7 +573,7 @@ function activate(context) {
       void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. Instálalo desde Microchip, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
       return done();
     }
-    let device = xc8Device(document);
+    let device = await xc8DeviceResolved(document);
     if (!device) {
       const answer = await vscode.window.showInputBox({
         title: `PIC de ${path.basename(file)}`,
@@ -639,14 +655,7 @@ function activate(context) {
   async function activeProgram() {
     const document = activeEditor()?.document;
     if (isXc8(document)) {
-      let device = xc8Device(document);
-      if (!device) {
-        // un C o ensamblador sin `// PIC:` dentro de un proyecto: el PIC del perfil de destino (pyxpic.toml)
-        const ctx = contextFor(document);
-        const report = ctx.projectFile ? await projectReport(ctx.projectFile).catch(() => undefined) : undefined;
-        const target = report && report.targets.find((t) => t.name === (ctx.target || report.defaultTarget || (report.targets.length === 1 ? report.targets[0].name : undefined)));
-        device = target ? target.device : undefined;
-      }
+      const device = await xc8DeviceResolved(document);
       return {
         uri: document.uri,
         device,
