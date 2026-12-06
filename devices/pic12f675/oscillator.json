@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "EDC del DFP (PIC12F675.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."
+  ],
+  "internal": {
+    "fosc": "INTRCIO",
+    "reset_hz": 4000000,
+    "reset_ircf": 0,
+    "frequencies": [
+      {
+        "hz": 4000000,
+        "ircf": 0
+      }
+    ]
+  },
+  "modes": [
+    {
+      "mode": "LP",
+      "fosc": "LP",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 200000,
+      "pins": [
+        [
+          "GP5",
+          "OSC1"
+        ],
+        [
+          "GP4",
+          "OSC2"
+        ]
+      ]
+    },
+    {
+      "mode": "XT",
+      "fosc": "XT",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 100000,
+      "max_hz": 4000000,
+      "pins": [
+        [
+          "GP5",
+          "OSC1"
+        ],
+        [
+          "GP4",
+          "OSC2"
+        ]
+      ]
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1000000,
+      "max_hz": 20000000,
+      "pins": [
+        [
+          "GP5",
+          "OSC1"
+        ],
+        [
+          "GP4",
+          "OSC2"
+        ]
+      ]
+    },
+    {
+      "mode": "EC",
+      "fosc": "EC",
+      "sources": [
+        "External"
+      ],
+      "min_hz": 1,
+      "max_hz": 20000000,
+      "pins": [
+        [
+          "GP5",
+          "CLKIN"
+        ]
+      ]
+    },
+    {
+      "mode": "RC",
+      "fosc": "EXTRCIO",
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 20000000,
+      "pins": [
+        [
+          "GP5",
+          "OSC1"
+        ]
+      ]
+    }
+  ],
+  "clock_output": []
+}

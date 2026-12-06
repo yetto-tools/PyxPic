@@ -546,7 +546,46 @@ def construir(chip, atpack):
     paquete = f"{'PDIP' if len(pins) <= 28 else 'PKG'}{len(pins)}"
     pins_json = {"schema_version": 1, "packages": [{"name": paquete, "pin_count": len(pins), "source": f"EDC del DFP ({chip.name}.PIC, PinList): numeracion en el orden del EDC; comprueba el encapsulado con el datasheet", "pins": pins}]}
     peripherals = {"schema_version": 1, "source": f"deducido de los registros y pines del EDC de {chip.name} (sin paginas del datasheet)", "peripherals": per}
-    return {"device.json": device, "memory.json": memory, "pins.json": pins_json, "config.json": config(chip, regs), "registers.json": registers, "peripherals.json": peripherals}, puerto_gp
+    cfg = config(chip, regs)
+    archivos = {"device.json": device, "memory.json": memory, "pins.json": pins_json, "config.json": cfg, "registers.json": registers, "peripherals.json": peripherals}
+    osc = oscilador(chip, regs, pins, cfg)
+    if osc:
+        archivos["oscillator.json"] = osc
+    return archivos, puerto_gp
+
+
+def oscilador(chip, regs, pins, cfg):
+    """oscillator.json de un PIC sin OSCCON y con oscilador interno de frecuencia fija (PIC12F675, PIC16F630...): sin el, el compilador no ofrece `Internal`.
+    Los limites de frecuencia de cada modo son los tipicos de la gama media (LP hasta 200 kHz, XT hasta 4 MHz, HS hasta 20 MHz); confirmalos con el datasheet."""
+    if "OSCCON" in regs:
+        return None
+    nombres = {}
+    for w in cfg["words"]:
+        for c in w.get("fields", []):
+            if c["name"] == "FOSC":
+                nombres = c["names"]
+    interno = [n for n in nombres if n in ("INTRCIO", "INTOSCIO", "INTRC_NOCLKOUT")]
+    if not interno:
+        return None
+    pin = lambda f: next((p["name"] for p in pins if f in p.get("functions", [])), None)
+    osc1, osc2, clkout = pin("OSC1"), pin("OSC2"), pin("CLKOUT")
+    externo = lambda modo, fosc, fuentes, lo, hi, usa: {"mode": modo, "fosc": fosc, "sources": fuentes, "min_hz": lo, "max_hz": hi, "pins": [[p, f] for p, f in usa if p]}
+    modos = []
+    for modo, lo, hi in (("LP", 1, 200000), ("XT", 100000, 4000000), ("HS", 1000000, 20000000)):
+        if modo in nombres:
+            modos.append(externo(modo, modo, ["Crystal", "Resonator"], lo, hi, [(osc1, "OSC1"), (osc2, "OSC2")]))
+    if "EC" in nombres:
+        modos.append(externo("EC", "EC", ["External"], 1, 20000000, [(osc1, "CLKIN")]))
+    rc = next((n for n in nombres if n.startswith("EXTRC") and n.endswith("IO")), None)
+    if rc:
+        modos.append(externo("RC", rc, ["RC"], 1, 20000000, [(osc1, "OSC1")]))
+    return {
+        "schema_version": 1,
+        "sources": [f"EDC del DFP ({chip.name}.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."],
+        "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 0, "frequencies": [{"hz": 4000000, "ircf": 0}]},
+        "modes": modos,
+        "clock_output": [],
+    }
 
 
 def escribir(destino, archivos, force):

@@ -509,6 +509,9 @@ fn generated_pic12f675_pack_is_valid_and_uses_the_gp_port() {
     assert!(gp0.functions.contains(&"AN0".to_string()));
     assert!(p.registers.get("GPIO").is_some_and(|r| r.bits[0].as_deref() == Some("GP0")));
     assert!(p.registers.get("TRISIO").is_some());
+    // sin OSCCON, con oscilador interno fijo de 4 MHz: se puede pedir `Internal 4MHz` (no solo cristal)
+    let osc = p.oscillator.as_ref().and_then(|o| o.internal.as_ref()).expect("oscillator.json con oscilador interno");
+    assert_eq!((osc.fosc.as_str(), osc.reset_hz, osc.frequencies.len()), ("INTRCIO", 4_000_000, 1));
     // GP3 es solo entrada (MCLR) y no cuenta como pin de E/S
     assert!(pins.iter().find(|x| x.name == "GP3").unwrap().input_only);
     // un puerto GP con un pin que no se llama GPn se rechaza
