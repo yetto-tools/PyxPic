@@ -44,4 +44,4 @@ Cada archivo `pyxpic-vX.Y.Z-<sistema>` lleva la CLI, los Device Packs (`devices/
 - **CI:** corrió en GitHub por primera vez en el pull request #76 y pasó en Linux y en Windows, y las pruebas de la extensión. Desde entonces corre en cada push a `main` y `release` y en cada pull request.
 - **`release` está protegida:** exige que pasen los tres trabajos del CI (`Rust (ubuntu-latest)`, `Rust (windows-latest)`, `Extension de VS Code`) y no admite `push --force` ni borrarla. Los administradores pueden saltarse la exigencia de los trabajos (es una sola persona); `main` no tiene protección.
 - **`release.yml` todavía no se ha ejecutado:** se probará con la primera etiqueta. Conviene la primera vez una etiqueta con sufijo (`v0.1.0-rc1`): sale como pre-release y se puede borrar sin consecuencias si algo falla.
-- Las versiones siguen provisionales (`0.0.1` en el espacio de trabajo): decide cuándo es `0.1.0`.
+- El espacio de trabajo está en `0.1.0`; la primera publicación es la etiqueta `v0.1.0-rc1` (pre-release).
