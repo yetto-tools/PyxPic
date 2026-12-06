@@ -107,23 +107,27 @@ function findDfp(device, configured, home = os.homedir()) {
  * Un `.atpack` es un ZIP; se extrae una vez y se reutiliza.
  */
 async function resolveDfp(device, configured, store, run = runTool, home = os.homedir()) {
-  if (!configured) {
-    const found = findDfp(device, undefined, home);
-    if (found) return found;
-    // sin ajuste: los `.atpack` sueltos de ~/.mchp_packs de la familia del chip (los duplicados «(1)» se saltan)
-    const folder = path.join(home, ".mchp_packs");
-    const family = dfpFamily(device);
-    const own = versions(folder).filter((name) => /\.atpack$/i.test(name) && !/ \(\d+\)\.atpack$/i.test(name) && name.includes(`${family}.`)).map((name) => path.join(folder, name));
-    return extractFrom(own, device, store, run);
+  // 1. lo que indica el ajuste (un .atpack, la carpeta xc8 o una carpeta con DFP o .atpack), si conoce el chip
+  if (configured) {
+    let packs = [];
+    if (/\.atpack$/i.test(configured)) packs = [configured];
+    else {
+      const found = findDfp(device, configured);
+      if (found && (found !== configured || fs.existsSync(path.join(found, "pic")))) return found;
+      packs = versions(configured).filter((name) => /\.atpack$/i.test(name)).map((name) => path.join(configured, name));
+    }
+    const dfp = await extractFrom(packs, device, store, run);
+    if (dfp) return dfp;
   }
-  let packs = [];
-  if (/\.atpack$/i.test(configured)) packs = [configured];
-  else {
-    const found = findDfp(device, configured);
-    if (found !== configured || fs.existsSync(path.join(found, "pic"))) return found;
-    packs = versions(configured).filter((name) => /\.atpack$/i.test(name)).map((name) => path.join(configured, name));
-  }
-  return extractFrom(packs, device, store, run);
+  // 2. si el ajuste no conoce el chip (o no hay ajuste): los DFP instalados y los `.atpack` sueltos de ~/.mchp_packs, los de la familia del chip primero
+  //    (los duplicados «nombre (1).atpack» se saltan)
+  const found = findDfp(device, undefined, home);
+  if (found) return found;
+  const folder = path.join(home, ".mchp_packs");
+  const family = dfpFamily(device);
+  const all = versions(folder).filter((name) => /\.atpack$/i.test(name) && !/ \(\d+\)\.atpack$/i.test(name));
+  const ordered = [...all.filter((name) => name.includes(`${family}.`)), ...all.filter((name) => !name.includes(`${family}.`))];
+  return extractFrom(ordered.map((name) => path.join(folder, name)), device, store, run);
 }
 
 /** Extrae (una vez) cada `.atpack` y devuelve la carpeta `xc8` del primero que conoce el chip. */

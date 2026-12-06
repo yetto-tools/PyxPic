@@ -139,3 +139,32 @@ test("cada chip sabe de qué familia de DFP es y dónde bajarlo", () => {
   assert.equal(xc8.dfpFamily("18F25K22"), "PIC18F-K_DFP");
   assert.match(xc8.DFP_DOWNLOAD_URL, /^https:\/\/packs\.download\.microchip\.com\//);
 });
+
+test("si el ajuste de DFP no conoce el chip se prueba ~/.mchp_packs", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic home2 "));
+  const packs = path.join(home, ".mchp_packs");
+  const mine = path.join(home, "Microchip_DFP");
+  fs.mkdirSync(packs);
+  fs.mkdirSync(mine);
+  fs.writeFileSync(path.join(mine, "Microchip.PIC16Fxxx_DFP.1.9.176.atpack"), "");
+  fs.writeFileSync(path.join(packs, "Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack"), "");
+  fs.writeFileSync(path.join(packs, "Microchip.PIC16Fxxx_DFP.1.9.176.atpack"), "");
+  const store = path.join(home, "store");
+  const extracted = [];
+  const unzip = async (_tool, args, cwd) => {
+    const name = path.basename(args[1]);
+    extracted.push(name);
+    // cada pack solo trae los chips de su familia
+    const header = name.includes("PIC10-12F") ? "pic12f675.h" : "pic16f887.h";
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, header), "");
+    return {};
+  };
+  // el ajuste apunta a un lugar que solo tiene el PIC16Fxxx: el 12F675 sale de ~/.mchp_packs
+  const dfp = await xc8.resolveDfp("12F675", mine, store, unzip, home);
+  assert.equal(dfp, path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.10.193", "xc8"));
+  assert.equal(await xc8.resolveDfp("16F887", mine, store, unzip, home), path.join(store, "Microchip.PIC16Fxxx_DFP.1.9.176", "xc8"));
+  // un chip que ningun pack conoce: undefined, sin error
+  assert.equal(await xc8.resolveDfp("12F999", mine, store, unzip, home), undefined);
+});

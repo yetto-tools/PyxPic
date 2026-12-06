@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.49 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.49",
+  "description": "v0.1.50 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.50",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
