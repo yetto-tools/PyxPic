@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.42.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.62.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -14,6 +14,8 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
 
 ## Grabar con un K150
+
+La barra de estado tiene siempre **Verificar**, **Compilar**, **Grabar**, **COM** (puerto del K150), **Serial** y **Limpiar**. Atajos: `Ctrl+Alt+P` y después `V`, `B`, `F`, `K`, `S` o `C`, en ese orden.
 
 La sección **Grabador K150** de la barra lateral y el botón ⚡ **Compilar y grabar** (editor, panel y barra de estado) graban el PIC. Necesitan la extensión [PicBrnCraft](https://github.com/yetto-tools/PicBrnCraft/releases/latest) 0.4.0 o posterior, que trae el programador; PyxPic no habla con la placa.
 
@@ -78,7 +80,7 @@ El autocompletado y la ayuda también incluyen `CLOCK`, `Internal`, `Crystal`, `
 
 El pinout se elige automáticamente desde el código fuente y, si no hay declaración, desde el perfil activo de `pyxpic.toml`. El selector permanece disponible para inspeccionar cualquier Device Pack instalado y permite volver a **Automático**; esa elección solo cambia la vista y no modifica el proyecto. Esta versión no implementa comprobación continua mientras se escribe, informe de memoria, terminal serie, simulación visual ni depuración. El comando de compilación puede sustituir el HEX seleccionado; el diálogo de guardado es el del editor.
 
-**Seleccionar PIC-AS (opcional)** guarda su ruta para que la extensión encuentre XC8/PIC-AS. Con `pyxpic.cAsmCompiler = "xc8"`, C usa `xc8-cc` y ASM usa `pic-as`; con `"pyxpic"` se usa el compilador local de PyxPic. PyxPic no necesita XC8 para compilar.
+**Seleccionar PIC-AS (opcional)** guarda su ruta para que la extensión encuentre XC8/PIC-AS. Al compilar C o ensamblador con XC8 instalado se pregunta qué compilador usar (`pyxpic.cAsmCompiler` permite fijarlo). `pyxpic.dfpPath` admite un `.atpack`, que se extrae solo, o una carpeta. Con `xc8`, C usa `xc8-cc` y ASM usa `pic-as`; con `"pyxpic"` se usa el compilador local de PyxPic. PyxPic no necesita XC8 para compilar.
 
 Para verificar las pruebas: `npm test` dentro de `vscode-pyxpic` (o `node --test vscode-pyxpic/test/commands.test.js vscode-pyxpic/test/projectmode.test.js` desde la raíz; pasar la carpeta entera falla en Node 24). Necesitan la CLI compilada (`cargo build -p pyxpic-cli`).
 

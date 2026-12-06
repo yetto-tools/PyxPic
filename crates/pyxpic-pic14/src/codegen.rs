@@ -1520,7 +1520,7 @@ impl<'a> Gen<'a> {
             I::Spi { call, dst, arg } => self.spi(call, *dst, arg.as_ref()),
             I::Uart { call, dst, arg } => self.uart(call, *dst, arg.as_ref()),
             I::RomGet { dst, rom, index } => self.rom_get(*dst, *rom, index),
-            I::FuncAddr { .. } | I::CallIndirect { .. } => return unsupported("un puntero a funcion sin resolver (falta indirect::resolve antes del backend)"),
+            I::FuncAddr { .. } | I::CallIndirect { .. } => unsupported("un puntero a funcion sin resolver (falta indirect::resolve antes del backend)"),
             I::AddrOf { dst, target } => self.addr_of(*dst, *target),
             I::Load { dst, ptr } => self.load_ptr(*dst, ptr),
             I::Store { ptr, value } => self.store_ptr(ptr, value),
@@ -1746,10 +1746,11 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     let isr_ctx = reach(m, &isrs);
 
     let al = allocate(m, &live, &isr_ctx, opts)?;
-    let saves_fsr = live
-        .iter()
-        .filter(|fi| isr_ctx.contains(fi))
-        .any(|&fi| m.functions[fi].blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. } | pyxpic_ir::ir::Inst::Load { .. } | pyxpic_ir::ir::Inst::Store { .. }))));
+    let saves_fsr = live.iter().filter(|fi| isr_ctx.contains(fi)).any(|&fi| {
+        m.functions[fi].blocks.iter().any(|b| {
+            b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. } | pyxpic_ir::ir::Inst::Load { .. } | pyxpic_ir::ir::Inst::Store { .. }))
+        })
+    });
     let mut g = Gen {
         m,
         al,
@@ -1894,6 +1895,10 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     if main_returns {
         g.call_to(main_label);
     } else {
+        // sin CALL no hay call_to: con varias paginas hay que cargar PCLATH antes del GOTO
+        if g.multi {
+            g.asm.items.push(Item::PageSet(main_label));
+        }
         g.asm.goto(main_label);
     }
     g.asm.place(halt);

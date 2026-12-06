@@ -1,20 +1,28 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.42 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.42",
+  "description": "v0.1.62 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.62",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/yetto-tools/PyxPic.git" },
-  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
+  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "packs.js", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
   "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js test/configure.test.js test/asmfile.test.js test/xc8.test.js test/regs.test.js test/fuses.test.js test/native.test.js", "test:vscode": "node test/vscode/run.js" },
-  "activationEvents": ["onView:pyxpic.actions", "onView:pyxpic.resources", "onView:pyxpic.pinout", "onView:pyxpic.variables", "onView:pyxpic.serial", "onLanguage:python", "onLanguage:pyxpic", "onLanguage:pyxpic-basic", "workspaceContains:pyxpic.toml"],
+  "activationEvents": ["onStartupFinished", "onView:pyxpic.actions", "onView:pyxpic.resources", "onView:pyxpic.pinout", "onView:pyxpic.variables", "onView:pyxpic.serial", "onLanguage:python", "onLanguage:pyxpic", "onLanguage:pyxpic-basic", "workspaceContains:pyxpic.toml"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
+    "keybindings": [
+      { "command": "pyxpic.check", "key": "ctrl+alt+p v" },
+      { "command": "pyxpic.build", "key": "ctrl+alt+p b" },
+      { "command": "pyxpic.buildAndFlash", "key": "ctrl+alt+p f" },
+      { "command": "pyxpic.clean", "key": "ctrl+alt+p c" },
+      { "command": "pyxpic.k150Port", "key": "ctrl+alt+p k" },
+      { "command": "pyxpic.serial.focus", "key": "ctrl+alt+p s" }
+    ],
     "languages": [
       { "id": "pyxpic", "aliases": ["PyxPic"] },
       { "id": "pyxpic-basic", "aliases": ["PyxPic BASIC"], "extensions": [".bas"], "configuration": "./language-configuration-basic.json" }
@@ -58,6 +66,7 @@
       { "command": "pyxpic.openProject", "title": "PyxPic: Abrir proyecto" },
       { "command": "pyxpic.openFile", "title": "PyxPic: Abrir archivo" },
       { "command": "pyxpic.pinout", "title": "PyxPic: Ver pinout" },
+      { "command": "pyxpic.pinout.expand", "title": "PyxPic: Ver pinout completo", "icon": "$(screen-full)" },
       { "command": "pyxpic.selectTarget", "title": "PyxPic: Perfil de destino" },
       { "command": "pyxpic.retarget", "title": "PyxPic: Configurar PIC (chip, reloj y ajustes)", "icon": "$(settings-gear)" },
       { "command": "pyxpic.projectCheck", "title": "PyxPic: Revisar proyecto" },
@@ -73,11 +82,15 @@
       { "command": "pyxpic.k150Info", "title": "PyxPic: K150: leer ID del chip" },
       { "command": "pyxpic.k150Fuses", "title": "PyxPic: K150: ver fusibles" },
       { "command": "pyxpic.k150Port", "title": "PyxPic: K150: elegir puerto o simulador" },
+      { "command": "pyxpic.k150Chip", "title": "PyxPic: K150: elegir chip del grabador" },
       { "command": "pyxpic.k150Voltage", "title": "PyxPic: K150: prueba de voltajes (sin chip)" },
       { "command": "pyxpic.k150Open", "title": "PyxPic: K150: abrir PicBrnCraft" },
       { "command": "pyxpic.xc8Build", "title": "PyxPic: Compilar C o ensamblador", "icon": "$(tools)" },
       { "command": "pyxpic.selectCompiler", "title": "PyxPic: Seleccionar compilador" },
       { "command": "pyxpic.selectDevices", "title": "PyxPic: Seleccionar Device Packs" },
+      { "command": "pyxpic.editDevicePack", "title": "PyxPic: Editar Device Pack" },
+      { "command": "pyxpic.generateDevicePack", "title": "PyxPic: Generar Device Pack desde un DFP" },
+      { "command": "pyxpic.downloadDfp", "title": "PyxPic: Descargar DFP de Microchip (.atpack)" },
       { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" }
     ],
     "menus": { "commandPalette": [
@@ -92,6 +105,7 @@
       { "command": "pyxpic.buildAndFlash", "when": "resourceExtname =~ /^\\.(c|C|s|S|asm|ASM)$/", "group": "navigation" }
     ],
     "view/title": [
+      { "command": "pyxpic.pinout.expand", "when": "view == pyxpic.pinout", "group": "navigation" },
       { "command": "pyxpic.check", "when": "view == pyxpic.actions", "group": "navigation@1" },
       { "command": "pyxpic.build", "when": "view == pyxpic.actions", "group": "navigation@2" },
       { "command": "pyxpic.clean", "when": "view == pyxpic.actions", "group": "navigation@3" },
@@ -102,12 +116,12 @@
     "configuration": {
       "title": "PyxPic",
       "properties": {
-        "pyxpic.executable": { "type": "string", "default": "pyxpic", "description": "Ruta al ejecutable de PyxPic." },
-        "pyxpic.devicesDir": { "type": "string", "default": "", "description": "Directorio de Device Packs; vacío usa la búsqueda de PyxPic." },
-        "pyxpic.cAsmCompiler": { "type": "string", "enum": ["pyxpic", "xc8"], "default": "pyxpic", "description": "Con qué se compilan los archivos C y ensamblador PIC-AS: el compilador propio de PyxPic (no necesita MPLAB X ni XC8) o XC8/PIC-AS instalados." },
+        "pyxpic.executable": { "type": "string", "scope": "machine-overridable", "default": "pyxpic", "description": "Ruta al ejecutable de PyxPic." },
+        "pyxpic.devicesDir": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Directorio de Device Packs; vacío usa la búsqueda de PyxPic." },
+        "pyxpic.cAsmCompiler": { "type": "string", "enum": ["ask", "pyxpic", "xc8"], "default": "ask", "description": "Con qué se compilan los archivos C y ensamblador PIC-AS: preguntar en cada compilación (si XC8 está instalado), el compilador propio de PyxPic (no necesita MPLAB X ni XC8) o XC8/PIC-AS." },
         "pyxpic.nativeOptions": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para `pyxpic build` (C) o `pyxpic asm`, por ejemplo -Wl,-pcode=100h." },
-        "pyxpic.picAsPath": { "type": "string", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
-        "pyxpic.dfpPath": { "type": "string", "default": "", "description": "Carpeta xc8 del Device Family Pack. Vacío: se busca el más nuevo que conozca el PIC." },
+        "pyxpic.picAsPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
+        "pyxpic.dfpPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Device Family Pack de Microchip: un archivo .atpack (se extrae solo), la carpeta xc8 o una carpeta que los contenga. Vacío: se busca el más nuevo que conozca el PIC." },
         "pyxpic.xc8Options": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para xc8-cc o pic-as, por ejemplo -O2 o -Wl,-pcode=100h." },
         "pyxpic.checkOnSave": { "type": "boolean", "default": true, "description": "Comprueba archivos PyxPic guardados y actualiza Problemas." },
         "pyxpic.liveCheck": { "type": "boolean", "default": true, "description": "Analiza el texto mientras se escribe (sintaxis y semántica, con la causa y la solución de cada error) sin guardar el archivo." }

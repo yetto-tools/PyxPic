@@ -72,3 +72,21 @@ int memcmp(void *a, void *b, size_t n) {
     }
     return 0;
 }
+
+/* Variantes con el origen en la memoria de programa (un literal o una tabla const): el compilador las elige. */
+void *__memcpy_r(void *d, const char *s, size_t n) {
+    char *dd = (char *)d;
+    size_t i = 0;
+    while (i < n) { dd[i] = s[i]; i++; }
+    return d;
+}
+
+int __memcmp_mr(void *a, const char *b, size_t n) {
+    char *aa = (char *)a;
+    size_t i = 0;
+    while (i < n) {
+        if (aa[i] != b[i]) return (int)aa[i] - (int)b[i];
+        i++;
+    }
+    return 0;
+}

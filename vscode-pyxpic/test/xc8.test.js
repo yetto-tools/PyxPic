@@ -91,3 +91,169 @@ for (const device of ["16F887", "16F876A", "16F628A"]) {
     assert.equal(fs.readFileSync(result.hex, "utf8").replace(/\r/g, ""), fs.readFileSync(hex, "utf8").replace(/\r/g, ""));
   });
 }
+
+test("el DFP configurado puede ser un .atpack o una carpeta que lo contiene", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic dfp "));
+  const pack = path.join(base, "Microchip.X_DFP.1.0.0.atpack");
+  fs.writeFileSync(pack, "");
+  const store = path.join(base, "store");
+  let extractions = 0;
+  const unzip = async (_tool, _args, cwd) => {
+    extractions += 1;
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, "pic16f887.h"), "");
+    return {};
+  };
+  const expected = path.join(store, "Microchip.X_DFP.1.0.0", "xc8");
+  assert.equal(await xc8.resolveDfp("16F887", pack, store, unzip), expected);
+  assert.equal(await xc8.resolveDfp("16F887", base, store, unzip), expected);
+  assert.equal(extractions, 1);
+  assert.equal(xc8.findDfp("16F887", path.dirname(expected)), expected);
+});
+
+test("sin ajuste, un .atpack suelto de ~/.mchp_packs de la familia del chip se extrae y se usa", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic home "));
+  const packs = path.join(home, ".mchp_packs");
+  fs.mkdirSync(packs);
+  for (const name of ["Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack", "Microchip.PIC10-12Fxxx_DFP.1.10.193 (1).atpack", "Microchip.PIC18Fxxxx_DFP.1.8.178.atpack"]) fs.writeFileSync(path.join(packs, name), "");
+  const extracted = [];
+  const unzip = async (_tool, args, cwd) => {
+    extracted.push(path.basename(args[1]));
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, "pic12f675.h"), "");
+    return {};
+  };
+  const store = path.join(home, "store");
+  const dfp = await xc8.resolveDfp("12F675", undefined, store, unzip, home);
+  assert.equal(dfp, path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.10.193", "xc8"));
+  assert.deepEqual(extracted, ["Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack"]);
+  assert.equal(await xc8.resolveDfp("16F887", undefined, store, unzip, home), undefined);
+});
+
+test("cada chip sabe de qué familia de DFP es y dónde bajarlo", () => {
+  assert.equal(xc8.dfpFamily("12F675"), "PIC10-12Fxxx_DFP");
+  assert.equal(xc8.dfpFamily("PIC16F887"), "PIC16Fxxx_DFP");
+  assert.equal(xc8.dfpFamily("16F1829"), "PIC12-16F1xxx_DFP");
+  assert.equal(xc8.dfpFamily("18F25K22"), "PIC18F-K_DFP");
+  assert.match(xc8.DFP_DOWNLOAD_URL, /^https:\/\/packs\.download\.microchip\.com\//);
+});
+
+test("si el ajuste de DFP no conoce el chip se prueba ~/.mchp_packs", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic home2 "));
+  const packs = path.join(home, ".mchp_packs");
+  const mine = path.join(home, "Microchip_DFP");
+  fs.mkdirSync(packs);
+  fs.mkdirSync(mine);
+  fs.writeFileSync(path.join(mine, "Microchip.PIC16Fxxx_DFP.1.9.176.atpack"), "");
+  fs.writeFileSync(path.join(packs, "Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack"), "");
+  fs.writeFileSync(path.join(packs, "Microchip.PIC16Fxxx_DFP.1.9.176.atpack"), "");
+  const store = path.join(home, "store");
+  const extracted = [];
+  const unzip = async (_tool, args, cwd) => {
+    const name = path.basename(args[1]);
+    extracted.push(name);
+    // cada pack solo trae los chips de su familia
+    const header = name.includes("PIC10-12F") ? "pic12f675.h" : "pic16f887.h";
+    const proc = path.join(cwd, "xc8", "pic", "include", "proc");
+    fs.mkdirSync(proc, { recursive: true });
+    fs.writeFileSync(path.join(proc, header), "");
+    return {};
+  };
+  // el ajuste apunta a un lugar que solo tiene el PIC16Fxxx: el 12F675 sale de ~/.mchp_packs
+  const dfp = await xc8.resolveDfp("12F675", mine, store, unzip, home);
+  assert.equal(dfp, path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.10.193", "xc8"));
+  assert.equal(await xc8.resolveDfp("16F887", mine, store, unzip, home), path.join(store, "Microchip.PIC16Fxxx_DFP.1.9.176", "xc8"));
+  // un chip que ningun pack conoce: undefined, sin error
+  assert.equal(await xc8.resolveDfp("12F999", mine, store, unzip, home), undefined);
+});
+
+test("el selector de PIC ofrece también los Device Packs sin compilador propio", async () => {
+  const project = require("../project");
+  let shown;
+  const vscode = { window: { showQuickPick: async (items) => { shown = items; return undefined; }, showErrorMessage() {} } };
+  const device = (name, buildable) => ({ name, buildable, program_words: 1024, ram_bytes: 64, io_pins: 5, limits: null, clocks: [] });
+  await project.chooseTarget(vscode, [device("PIC12F675", false), device("PIC16F887", true)], undefined);
+  assert.deepEqual(shown.slice(0, 2).map((i) => i.label), ["PIC16F887", "PIC12F675"]);
+  assert.ok(shown.at(-1).generate, "al final, la salida para un PIC que no está en la lista");
+  assert.match(shown[1].detail, /XC8/);
+});
+
+test("el paso del reloj ofrece escribir otro y editar el Device Pack", async () => {
+  const project = require("../project");
+  const calls = [];
+  let step = 0;
+  const vscode = {
+    window: {
+      showQuickPick: async (items) => (++step === 1 ? items[0] : (calls.push(items.map((i) => i.label)), items.find((i) => i.custom))),
+      showInputBox: async () => " Internal 4MHz ",
+      showErrorMessage() {},
+    },
+    commands: { executeCommand: async () => {} },
+  };
+  const device = { name: "PIC12F675", buildable: false, program_words: 1024, ram_bytes: 64, io_pins: 5, limits: null, clocks: [{ label: "Cristal · 4 MHz", value: "Crystal 4MHz" }] };
+  const chosen = await project.chooseTarget(vscode, [device], undefined);
+  assert.deepEqual(chosen, { device: "PIC12F675", clock: "Internal 4MHz" });
+  assert.equal(calls[0].length, 3, "el reloj de la lista, escribir otro y editar el pack");
+});
+
+test("editar un Device Pack lista sus JSON y ofrece crear oscillator.json si falta", async () => {
+  const packs = require("../packs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "packs-"));
+  fs.mkdirSync(path.join(dir, "pic12f675"));
+  fs.writeFileSync(path.join(dir, "pic12f675", "device.json"), "{}");
+  let listed;
+  let opened;
+  const vscode = {
+    Uri: { file: (f) => ({ fsPath: f }) },
+    window: {
+      showQuickPick: async (items) => { listed = items; return items.find((i) => i.create); },
+      showTextDocument: async (uri) => { opened = uri.fsPath; },
+    },
+  };
+  await packs.editPack(vscode, dir, "PIC12F675");
+  assert.ok(listed.some((i) => i.label === "device.json"));
+  assert.match(opened, /oscillator\.json$/);
+  assert.ok(fs.existsSync(opened), "se crea con un oscilador interno de partida");
+  assert.deepEqual(packs.installed(dir), ["PIC12F675"]);
+});
+
+test("generar Device Packs usa el .atpack de ~/.mchp_packs y pide solo los PIC que faltan", async () => {
+  const packs = require("../packs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  fs.mkdirSync(path.join(home, ".mchp_packs"));
+  fs.writeFileSync(path.join(home, ".mchp_packs", "Microchip.PIC10-12Fxxx_DFP.1.0.atpack"), "");
+  const devices = fs.mkdtempSync(path.join(os.tmpdir(), "devs-"));
+  fs.writeFileSync(path.join(devices, "pack_from_dfp.py"), "");
+  const runs = [];
+  const run = async (args) => { runs.push(args); return { stdout: args.includes("--list") ? "PIC12F675\nPIC12F683\n" : "", stderr: "" }; };
+  const vscode = {
+    window: { showQuickPick: async (items) => items.filter((i) => i.label === "PIC12F683"), showInformationMessage: async () => undefined, showErrorMessage() {}, showWarningMessage: async () => undefined },
+    commands: { executeCommand: async () => {} },
+  };
+  await packs.generatePacks(vscode, { devicesDir: devices, home, run });
+  assert.equal(runs.length, 2);
+  assert.ok(runs[0].includes("--list") && runs[0][1] === path.join(home, ".mchp_packs"));
+  assert.deepEqual(runs[1].slice(2, 3), ["PIC12F683"]);
+  assert.ok(!runs[1].includes("--force"));
+});
+
+test("una extracción de DFP vacía se rehace en vez de reutilizarse", async () => {
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), "dfp-vacio-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-vacio-"));
+  fs.mkdirSync(path.join(home, ".mchp_packs"));
+  fs.writeFileSync(path.join(home, ".mchp_packs", "Microchip.PIC10-12Fxxx_DFP.1.0.atpack"), "");
+  fs.mkdirSync(path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.0")); // quedó vacía
+  let extracted = 0;
+  const run = async (_tool, args) => {
+    extracted += 1;
+    const partial = args[args.indexOf("-C") + 1] || args[args.indexOf("-d") + 1];
+    fs.mkdirSync(path.join(partial, "xc8", "pic", "dat", "ini"), { recursive: true });
+    fs.mkdirSync(path.join(partial, "edc"), { recursive: true });
+    fs.writeFileSync(path.join(partial, "xc8", "pic", "dat", "ini", "pic12f675.ini"), "");
+    return {};
+  };
+  await xc8.resolveDfp("12F675", undefined, store, run, home).catch(() => undefined);
+  assert.ok(extracted >= 1, "se volvió a extraer");
+});

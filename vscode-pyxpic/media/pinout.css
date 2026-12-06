@@ -59,7 +59,7 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
 .pin.digital { --kind: var(--digital); } .pin.analog { --kind: var(--analog); } .pin.power { --kind: var(--power); } .pin.input { --kind: var(--input); }
 .pin { color: var(--kind); }
 .pin .pin-copy strong { color: var(--text); }
-.chip { position: relative; display: grid; align-content: center; justify-items: center; margin: 0 var(--space-1); border: 1px solid var(--text); background: var(--surface-raised); }
+.chip { position: relative; padding-top: 16px; display: grid; align-content: center; justify-items: center; margin: 0 var(--space-1); border: 1px solid var(--text); background: var(--surface-raised); }
 .chip strong { overflow: hidden; max-height: 180px; writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.06em; text-overflow: ellipsis; white-space: nowrap; }
 .chip span:not(.notch) { display: none; margin-top: var(--space-4); color: var(--muted); font: 10px var(--vscode-editor-font-family); }
 .notch { position: absolute; top: -1px; left: 50%; width: 26px; height: 13px; border: 1px solid var(--text); border-top: 0; border-radius: 0 0 14px 14px; background: var(--surface); transform: translateX(-50%); }
@@ -80,7 +80,8 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
   .pin.selected::after, .package { animation: none; }
   .pin { transition: none; }
 }
-@container (min-width: 430px) {
+/* diseño único: en un panel angosto el JS reduce todo el bloque proporcionalmente (zoom) */
+@media all {
   .package { grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); }
   .pin { padding-inline: var(--space-1); }
   .chip span:not(.notch) { display: block; }

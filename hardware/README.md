@@ -13,3 +13,7 @@ hardware/
 ```
 
 Hecho: **T01** (parpadeo, PIC16F887): ambas versiones compilan; falta grabarlas y medirlas.
+
+Ejemplo de aplicación (no es una prueba del plan): reloj con PIC12F675 y TM1637, programa en C para XC8 con oscilador interno de 4 MHz.
+Diagrama de montaje: [diagramas/reloj-tm1637-675.svg](diagramas/reloj-tm1637-675.svg) (`python hardware/diagramas/generar_reloj.py`). Probado por el autor: con una
+resistencia de 10 kΩ de GP3 a +5 V el botón de horas funciona; sin ella, GP3 flota (no tiene pull-up interno) y las horas cambian solas.

@@ -39,30 +39,50 @@ const sections = [
     actions: [
     { label: "Seleccionar compilador", command: "pyxpic.selectCompiler", icon: "file-binary" },
     { label: "Seleccionar Device Packs", command: "pyxpic.selectDevices", icon: "folder-opened" },
+    { label: "Generar Device Pack desde un DFP…", command: "pyxpic.generateDevicePack", icon: "add" },
+    { label: "Editar Device Pack…", command: "pyxpic.editDevicePack", icon: "json" },
+    { label: "Descargar DFP de Microchip", command: "pyxpic.downloadDfp", icon: "cloud-download" },
     { label: "Seleccionar PIC-AS (opcional)", command: "pyxpic.selectPicAs", icon: "file-code" },
     { label: "Configurar PyxPic", command: "pyxpic.settings", icon: "settings-gear" },
     ],
   },
 ];
 
+let k150Info = "";
+
 function item(vscode, action) {
   const isSection = Object.hasOwn(action, "actions");
   const state = isSection && action.label === "Construir" ? vscode.TreeItemCollapsibleState.Expanded : isSection ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None;
   const treeItem = new vscode.TreeItem(action.label, state);
   treeItem.iconPath = new vscode.ThemeIcon(action.icon);
+  if (isSection && action.label === "Grabador K150" && k150Info) {
+    treeItem.description = k150Info;
+    treeItem.tooltip = `Puerto/PIC del grabador K150: ${k150Info}`;
+  }
   if (!isSection) treeItem.command = { command: action.command, title: action.label };
   return treeItem;
 }
 
-function provider(vscode) {
+function provider(vscode, changed) {
   return {
+    onDidChangeTreeData: changed && changed.event,
     getTreeItem: (action) => item(vscode, action),
     getChildren: (action) => action ? action.actions : sections,
   };
 }
 
+/** Registra la vista; devuelve `setK150Info(texto)`, que escribe junto al título «Grabador K150» el puerto y el PIC (`COM8/16F887`). */
 function register(vscode, context) {
-  context.subscriptions.push(vscode.window.registerTreeDataProvider("pyxpic.actions", provider(vscode)));
+  const changed = vscode.EventEmitter ? new vscode.EventEmitter() : undefined;
+  context.subscriptions.push(vscode.window.registerTreeDataProvider("pyxpic.actions", provider(vscode, changed)));
+  if (changed) context.subscriptions.push(changed);
+  return {
+    setK150Info(text) {
+      if (text === k150Info) return;
+      k150Info = text;
+      if (changed) changed.fire();
+    },
+  };
 }
 
 module.exports = { register, sections };

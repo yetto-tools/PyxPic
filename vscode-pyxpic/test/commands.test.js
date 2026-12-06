@@ -27,6 +27,7 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   let problemsUpdated;
   let selection;
   const updates = [];
+  let scopePick = 0;
   const completed = () => new Promise((resolve) => { result = resolve; });
   const vscode = {
     Uri: { file: (fsPath) => ({ fsPath }) },
@@ -54,11 +55,13 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
       createOutputChannel: () => ({ clear() { output = ""; }, append(s) { output += s; }, appendLine(s) { output += `${s}\n`; }, show() {}, dispose() {}, info() {}, debug() {}, warn() {}, error() {} }),
       showSaveDialog: async () => ({ fsPath: hex }),
       showOpenDialog: async () => selection,
+      showQuickPick: async (items) => items[scopePick],
       showErrorMessage: (s) => { messages.push(s); result(); },
       showInformationMessage: (s) => { messages.push(s); result(); },
       showWarningMessage: async (s, _options, accept) => { messages.push(s); return accept; },
     },
     workspace: {
+      onDidChangeConfiguration: () => ({ dispose() {} }),
       isTrusted: true,
       textDocuments: [],
       onDidOpenTextDocument: () => ({ dispose() {} }),
@@ -83,7 +86,7 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   assert.deepEqual(sections.map((section) => section.label), ["Proyecto", "Construir", "Grabador K150", "Entorno"]);
   assert.deepEqual(actionTree.getChildren(sections[0]).map((action) => action.command), ["pyxpic.welcome", "pyxpic.newProject", "pyxpic.openProject", "pyxpic.openFile", "pyxpic.examples"]);
   assert.deepEqual(actionTree.getChildren(sections[1]).map((action) => action.command), ["pyxpic.check", "pyxpic.build", "pyxpic.buildAndFlash", "pyxpic.clean", "pyxpic.selectTarget", "pyxpic.retarget", "pyxpic.projectCheck", "pyxpic.status"]);
-  assert.deepEqual(actionTree.getChildren(sections[3]).map((action) => action.command), ["pyxpic.selectCompiler", "pyxpic.selectDevices", "pyxpic.selectPicAs", "pyxpic.settings"]);
+  assert.deepEqual(actionTree.getChildren(sections[3]).map((action) => action.command), ["pyxpic.selectCompiler", "pyxpic.selectDevices", "pyxpic.generateDevicePack", "pyxpic.editDevicePack", "pyxpic.downloadDfp", "pyxpic.selectPicAs", "pyxpic.settings"]);
   assert.ok(webviews.has("pyxpic.pinout"));
   assert.ok(webviews.has("pyxpic.resources"));
   let done = completed();
@@ -125,10 +128,14 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   assert.deepEqual(updates, []);
   selection = [{ fsPath: binary }];
   await commands.get("pyxpic.selectCompiler")();
-  assert.deepEqual(updates[0], ["executable", binary, 3]);
+  assert.deepEqual(updates[0], ["executable", binary, 1]);
+  scopePick = 1;
+  await commands.get("pyxpic.selectCompiler")();
+  assert.deepEqual(updates.pop(), ["executable", binary, 3]);
+  scopePick = 0;
   selection = [{ fsPath: path.join(root, "devices") }];
   await commands.get("pyxpic.selectDevices")();
-  assert.deepEqual(updates[1], ["devicesDir", path.join(root, "devices"), 3]);
+  assert.deepEqual(updates[1], ["devicesDir", path.join(root, "devices"), 1]);
 });
 
 test("identifica PyxPic y conserva ubicación y severidad de diagnósticos", () => {

@@ -10,7 +10,8 @@ use pyxpic_ir::Machine;
 
 fn module() -> pyxpic_ir::ir::Module {
     let p = DevicePack::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../devices/pic16f887")).unwrap();
-    let options = Options { device: Some(p.device.name.clone()), device_headers: p.c_headers.clone(), eeprom_bytes: p.memory.eeprom.bytes, program_words: p.memory.program.words, ..Options::default() };
+    let options =
+        Options { device: Some(p.device.name.clone()), device_headers: p.c_headers.clone(), eeprom_bytes: p.memory.eeprom.bytes, program_words: p.memory.program.words, ..Options::default() };
     let object = compile_object("float.c", include_str!("../lib/float.c"), &options).expect("float.c compila");
     let mut m = link(&[object]).expect("enlaza");
     pyxpic_ir::indirect::resolve(&mut m).unwrap();
@@ -97,8 +98,13 @@ fn conversions_and_comparisons_match_f32() {
             assert_eq!(call(&mut machine, "__ftoi", &[f.to_bits()]) as i32, f as i32, "ftoi({f:e})");
             assert_eq!(call(&mut machine, "__ftou", &[f.to_bits()]), f as u32, "ftou({f:e})");
         }
-        let g = if rng.next() % 4 == 0 { f } else { rng.float() };
-        let (eq, ne, lt, le) = (call(&mut machine, "__feq", &[f.to_bits(), g.to_bits()]), call(&mut machine, "__fne", &[f.to_bits(), g.to_bits()]), call(&mut machine, "__flt", &[f.to_bits(), g.to_bits()]), call(&mut machine, "__fle", &[f.to_bits(), g.to_bits()]));
+        let g = if rng.next().is_multiple_of(4) { f } else { rng.float() };
+        let (eq, ne, lt, le) = (
+            call(&mut machine, "__feq", &[f.to_bits(), g.to_bits()]),
+            call(&mut machine, "__fne", &[f.to_bits(), g.to_bits()]),
+            call(&mut machine, "__flt", &[f.to_bits(), g.to_bits()]),
+            call(&mut machine, "__fle", &[f.to_bits(), g.to_bits()]),
+        );
         assert_eq!((eq != 0, ne != 0, lt != 0, le != 0), (f == g, f != g, f < g, f <= g), "{f:e} ? {g:e}");
     }
     let nan = f32::NAN.to_bits();
@@ -159,7 +165,8 @@ fn c_float_programs_run_like_c() {
     let mut machine = Machine::new(&m).with_step_limit(u64::MAX);
     machine.run_main().expect("main termina");
     let get = |name: &str| machine.globals[m.globals.iter().position(|g| g.name == name).unwrap()];
-    let want: [(&str, i128); 15] = [("r0", 325), ("r1", -1), ("r2", 66), ("r3", 1), ("r4", 0), ("r5", 1), ("r6", 1375), ("r7", 7), ("r8", 325), ("r9", 6), ("r10", 17500), ("u0", 300), ("r12", 4), ("r13", 3), ("c", 200)];
+    let want: [(&str, i128); 15] =
+        [("r0", 325), ("r1", -1), ("r2", 66), ("r3", 1), ("r4", 0), ("r5", 1), ("r6", 1375), ("r7", 7), ("r8", 325), ("r9", 6), ("r10", 17500), ("u0", 300), ("r12", 4), ("r13", 3), ("c", 200)];
     for (name, value) in want {
         assert_eq!(get(name), value, "{name}");
     }
@@ -181,6 +188,8 @@ fn math_functions_are_close_to_the_host() {
         let err = (f64::from(got) - want).abs();
         assert!(err <= 2e-5 * want.abs().max(1.0), "{name}({x}) = {got} y debia ser {want} (error {err:e})");
     };
+    // el signo del cero no lo ve la tolerancia
+    assert_eq!(one("ceil", -0.75).to_bits(), (-0.0f32).to_bits(), "ceil(-0.75)");
     let mut rng = Rng(0xDEAD_BEEF_1234_5678);
     for _ in 0..120 {
         let x = (rng.next() % 20000) as f32 / 100.0 - 100.0;

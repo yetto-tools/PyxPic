@@ -220,6 +220,7 @@ const LIBRARY: &[(&str, &str)] = &[
     ("<biblioteca>/stdlib.c", include_str!("../lib/stdlib.c")),
     ("<biblioteca>/ctype.c", include_str!("../lib/ctype.c")),
     ("<biblioteca>/stdio.c", include_str!("../lib/stdio.c")),
+    ("<biblioteca>/putch.c", include_str!("../lib/putch.c")),
     ("<biblioteca>/float.c", include_str!("../lib/float.c")),
     ("<biblioteca>/math.c", include_str!("../lib/math.c")),
 ];

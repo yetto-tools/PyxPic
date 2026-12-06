@@ -7,22 +7,48 @@ const path = require("node:path");
  * Devuelve `{ device, clock }` o `undefined` si se cancela.
  */
 async function chooseTarget(vscode, devices, current, { fixedClock = false } = {}) {
-  const items = devices.filter((d) => d.buildable).map((d) => ({
+  // los PIC sin compilador propio (Device Pack generado desde un DFP, p. ej. el PIC12F675) también se ofrecen: se pueden configurar y compilar su C
+  // y ensamblador con XC8; solo falta el compilador de Python/BASIC de PyxPic
+  const items = [...devices].sort((a, b) => Number(b.buildable) - Number(a.buildable)).map((d) => ({
     label: d.name,
     description: `${d.name === current ? "actual · " : ""}${d.program_words} palabras · ${d.ram_bytes} B de RAM · ${d.io_pins} pines de E/S`,
-    detail: d.limits ? `Limitado: ${d.limits}` : undefined,
+    detail: d.buildable ? (d.limits ? `Limitado: ${d.limits}` : undefined) : "Sin compilador de Python/BASIC de PyxPic: C y ensamblador con XC8 (hace falta su DFP)",
     data: d,
   }));
   if (!items.length) {
     void vscode.window.showErrorMessage("PyxPic no encontró Device Packs para compilar. Usa «PyxPic: Seleccionar Device Packs».");
     return undefined;
   }
+  items.push({ label: "$(add) Mi PIC no está en la lista…", detail: "Generar su Device Pack desde un DFP (.atpack) de Microchip", generate: true });
   const device = await vscode.window.showQuickPick(items, { title: "PyxPic · Paso 1 de 2: PIC", placeHolder: "¿Para qué PIC vas a compilar?" });
   if (!device) return undefined;
+  if (device.generate) {
+    await vscode.commands.executeCommand("pyxpic.generateDevicePack");
+    return undefined;
+  }
   if (fixedClock) return { device: device.label };
   const clocks = device.data.clocks.map((c) => ({ label: c.label, detail: c.detail, value: c.value }));
+  // salidas para cuando la lista no tiene lo que se necesita (p. ej. un Device Pack generado sin oscilador interno): no hay que pedir un parche
+  clocks.push(
+    { label: "$(edit) Escribir otro reloj…", detail: "Por ejemplo «Internal 4MHz» o «Crystal 8MHz»", custom: true },
+    { label: `$(json) No está el que busco: editar el Device Pack de ${device.label}…`, detail: "Abre oscillator.json y los demás archivos del pack", edit: true },
+  );
   const clock = await vscode.window.showQuickPick(clocks, { title: "PyxPic · Paso 2 de 2: reloj", placeHolder: `Reloj del ${device.label}` });
   if (!clock) return undefined;
+  if (clock.edit) {
+    await vscode.commands.executeCommand("pyxpic.editDevicePack", device.label);
+    return undefined;
+  }
+  if (clock.custom) {
+    const text = await vscode.window.showInputBox({
+      title: `Reloj del ${device.label}`,
+      prompt: "Origen y frecuencia: Internal 4MHz, Crystal 8MHz, External 20MHz… (se valida al guardar)",
+      value: device.data.clocks[0]?.value || "Internal 4MHz",
+      validateInput: (v) => (/^(Internal|Crystal|Resonator|External|RC)\s+\d+(\.\d+)?\s*(kHz|MHz|Hz)$/i.test(v.trim()) ? undefined : "Escribe, por ejemplo, Internal 4MHz"),
+    });
+    if (!text) return undefined;
+    return { device: device.label, clock: text.trim() };
+  }
   return { device: device.label, clock: clock.value };
 }
 
