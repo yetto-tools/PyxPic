@@ -120,7 +120,7 @@ function harness(initialFile, languageId = "python") {
       registerWebviewViewProvider: () => ({ dispose() {} }),
       onDidChangeActiveTextEditor: (handler) => { state.editorChanged = handler; return { dispose() {} }; },
       createStatusBarItem: () => ({
-        set text(value) { state.status.text = value; }, get text() { return state.status.text; }, set tooltip(value) { state.status.tooltip = value; },
+        set text(value) { state.status.text = value; (state.texts ||= []).push(value); }, get text() { return state.status.text; }, set tooltip(value) { state.status.tooltip = value; },
         show() { state.status.visible = true; }, hide() { state.status.visible = false; }, dispose() {},
       }),
       createOutputChannel: () => ({
@@ -390,4 +390,14 @@ test("con el foco en un panel (Salida) la extensión sigue usando el último arc
   await h.run("pyxpic.check");
   assert.match(h.messages.pop(), /comprobación terminada/, "el comando sigue encontrando el programa");
   assert.match(h.shows.at(-1).text, /main\.py: ok/);
+});
+
+test("el PIC del botón COM sigue al perfil de destino también con un archivo C abierto", async () => {
+  const dir = makeProject("conc");
+  const toml = path.join(dir, "pyxpic.toml");
+  fs.writeFileSync(path.join(dir, "main.c"), "int main(void) { return 0; }");
+  fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace("main.py", "main.c").replace(/PIC16F887/g, "PIC12F675"));
+  const h = harness(path.join(dir, "main.c"), "c");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok((h.texts || []).some((t) => /COM \(.*\/12F675\)/.test(t)), `textos: ${(h.texts || []).join(" | ")}`);
 });

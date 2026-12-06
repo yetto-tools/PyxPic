@@ -111,6 +111,8 @@ function activate(context) {
   function refreshStatus() {
     const editor = activeEditor();
     const document = editor && editor.document;
+    // el PIC del grabador sigue al perfil de destino también en C y ensamblador (que no tienen el indicador de proyecto)
+    void refreshPort();
     if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) {
       statusBar.hide();
       return;
@@ -119,9 +121,14 @@ function activate(context) {
     statusBar.text = modes.statusText(ctx, ctx.projectFile && path.basename(path.dirname(ctx.projectFile)));
     statusBar.tooltip = modes.statusTooltip(ctx);
     statusBar.show();
-    void refreshPort();
   }
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(refreshStatus));
+  // un pyxpic.toml que cambia (otro perfil, otro PIC, editado a mano o por «Configurar PIC…») actualiza el PIC del grabador y el pinout
+  const projectWatcher = vscode.workspace.createFileSystemWatcher?.("**/pyxpic.toml");
+  if (projectWatcher) {
+    const onProject = () => { refreshStatus(); pinoutView?.refresh(); };
+    context.subscriptions.push(projectWatcher, projectWatcher.onDidChange(onProject), projectWatcher.onDidCreate(onProject), projectWatcher.onDidDelete(onProject));
+  }
 
   /** Un diagnóstico de la CLI como el de VS Code: el error, su causa y su solución en el mensaje, y qué analizador lo encontró en el origen. */
   function toDiagnostic(item) {
