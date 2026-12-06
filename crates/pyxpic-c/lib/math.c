@@ -32,6 +32,7 @@ double ceil(double x) {
     if (fabs(x) >= 8388608.0f) return x;
     f = (float)(long)x;
     if (f < x) f = f + 1.0f;
+    if (f == 0 && x < 0) f = -f;        // ceil(-0.75) es -0.0, como en IEEE y XC8
     return f;
 }
 

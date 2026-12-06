@@ -494,3 +494,28 @@ fn the_oscillator_file_only_names_real_config_values() {
         p.config.apply(&mut words, &n, &v).unwrap_or_else(|e| panic!("oscillator.json: {n} = {v}: {e}"));
     }
 }
+
+/// El PIC12F675 se genera con `devices/pack_from_dfp.py` desde el DFP de Microchip: su puerto es `GP` (registros GPIO y TRISIO).
+#[test]
+fn generated_pic12f675_pack_is_valid_and_uses_the_gp_port() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../devices/pic12f675");
+    let p = DevicePack::load(&dir).expect("el pack pic12f675 debe cargar");
+    let errs = p.validate();
+    assert!(errs.is_empty(), "{errs:#?}");
+    assert_eq!((p.memory.program.words, p.memory.data.ram_bytes, p.device.io_pins), (1024, 64, 5));
+    let pins = &p.pins.packages[0].pins;
+    let gp0 = pins.iter().find(|x| x.name == "GP0").unwrap();
+    assert_eq!((gp0.number, gp0.port.as_deref(), gp0.bit), (7, Some("GP"), Some(0)));
+    assert!(gp0.functions.contains(&"AN0".to_string()));
+    assert!(p.registers.get("GPIO").is_some_and(|r| r.bits[0].as_deref() == Some("GP0")));
+    assert!(p.registers.get("TRISIO").is_some());
+    // sin OSCCON, con oscilador interno fijo de 4 MHz: se puede pedir `Internal 4MHz` (no solo cristal)
+    let osc = p.oscillator.as_ref().and_then(|o| o.internal.as_ref()).expect("oscillator.json con oscilador interno");
+    assert_eq!((osc.fosc.as_str(), osc.reset_hz, osc.frequencies.len()), ("INTRCIO", 4_000_000, 1));
+    // GP3 es solo entrada (MCLR) y no cuenta como pin de E/S
+    assert!(pins.iter().find(|x| x.name == "GP3").unwrap().input_only);
+    // un puerto GP con un pin que no se llama GPn se rechaza
+    let mut broken = DevicePack::load(&dir).unwrap();
+    broken.pins.packages[0].pins.iter_mut().find(|x| x.name == "GP0").unwrap().name = "RA0".into();
+    assert!(has(&broken.validate(), "inconsistente con port/bit"));
+}

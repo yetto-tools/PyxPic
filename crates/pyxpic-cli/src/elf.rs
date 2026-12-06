@@ -97,7 +97,7 @@ pub fn build(image: &Image, debug: &Value) -> Vec<u8> {
     // disposicion: cabecera (52) + contenidos + tabla de secciones
     let mut body: Vec<u8> = Vec::new();
     let place = |data: &[u8], body: &mut Vec<u8>| -> (u32, u32) {
-        while body.len() % 4 != 0 {
+        while !body.len().is_multiple_of(4) {
             body.push(0);
         }
         let off = 52 + body.len() as u32;
@@ -111,7 +111,7 @@ pub fn build(image: &Image, debug: &Value) -> Vec<u8> {
     let sy = place(&symtab, &mut body);
     let st = place(&strtab, &mut body);
     let ss = place(&shstr, &mut body);
-    while body.len() % 4 != 0 {
+    while !body.len().is_multiple_of(4) {
         body.push(0);
     }
     let shoff = 52 + body.len() as u32;

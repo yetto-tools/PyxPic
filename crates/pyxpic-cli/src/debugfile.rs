@@ -62,22 +62,30 @@ Fuentes:     {}
     );
     let mut functions: Vec<&Value> = doc["functions"].as_array().map(|f| f.iter().collect()).unwrap_or_default();
     functions.sort_by_key(|f| get(f, "start"));
-    out.push_str("Memoria de programa (palabras)
+    out.push_str(
+        "Memoria de programa (palabras)
   inicio  fin     tamano  nombre
-");
+",
+    );
     let mut total = 0;
     for f in &functions {
         let (a, b) = (get(f, "start"), get(f, "end"));
         total += b.saturating_sub(a);
         let tag = if f["interrupt"].as_bool().unwrap_or(false) { "  (interrupcion)" } else { "" };
-        out.push_str(&format!("  {a:#06X}  {b:#06X}  {:<6}  {}{tag}
-", b.saturating_sub(a), f["name"].as_str().unwrap_or("?")));
+        out.push_str(&format!(
+            "  {a:#06X}  {b:#06X}  {:<6}  {}{tag}
+",
+            b.saturating_sub(a),
+            f["name"].as_str().unwrap_or("?")
+        ));
     }
-    out.push_str(&format!("  total en funciones: {total} palabras
+    out.push_str(&format!(
+        "  total en funciones: {total} palabras
 
 RAM (bytes)
   direccion  tamano  nombre
-"));
+"
+    ));
     let mut vars: Vec<&Value> = doc["variables"].as_array().map(|v| v.iter().collect()).unwrap_or_default();
     vars.sort_by_key(|v| (get(v, "address"), v["name"].as_str().unwrap_or("").to_string()));
     for v in &vars {
@@ -86,13 +94,19 @@ RAM (bytes)
             Some(f) => format!("{f}.{name}"),
             None => name.to_string(),
         };
-        out.push_str(&format!("  {:#06X}     {:<6}  {name}
-", get(v, "address"), get(v, "bytes")));
+        out.push_str(&format!(
+            "  {:#06X}     {:<6}  {name}
+",
+            get(v, "address"),
+            get(v, "bytes")
+        ));
     }
     let lines = doc["lines"].as_array().map_or(0, Vec::len);
-    out.push_str(&format!("
+    out.push_str(&format!(
+        "
 Lineas de fuente asociadas a codigo: {lines}
-"));
+"
+    ));
     out
 }
 

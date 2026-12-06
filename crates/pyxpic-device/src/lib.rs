@@ -391,6 +391,24 @@ fn yes() -> bool {
     true
 }
 
+/// Nombre del pin de un puerto: `RB3` en los PORTA..PORTE; `GP3` en el puerto `GP` de los PIC12 (registros GPIO y TRISIO).
+fn pin_name(port: &str, bit: u32) -> String {
+    if port == "GP" {
+        format!("GP{bit}")
+    } else {
+        format!("R{port}{bit}")
+    }
+}
+
+/// Registros de datos y de direccion de un puerto: `PORTB`/`TRISB`, o `GPIO`/`TRISIO` para el puerto `GP`.
+fn port_registers(port: &str) -> (String, String) {
+    if port == "GP" {
+        ("GPIO".into(), "TRISIO".into())
+    } else {
+        (format!("PORT{port}"), format!("TRIS{port}"))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Register {
@@ -942,7 +960,7 @@ impl DevicePack {
                 }
                 match (&p.port, p.bit, p.power) {
                     (Some(port), Some(bit), false) => {
-                        if bit > 7 || p.name != format!("R{port}{bit}") {
+                        if bit > 7 || p.name != pin_name(port, bit) {
                             e.push(format!("{ctx}: pin {} '{}' inconsistente con port/bit", p.number, p.name));
                         }
                         if !port_bits.insert((port.clone(), bit)) {
@@ -1089,20 +1107,20 @@ impl DevicePack {
         for pk in &self.pins.packages {
             for p in &pk.pins {
                 if let Some(port) = &p.port {
-                    for prefix in ["PORT", "TRIS"] {
-                        if rg.get(&format!("{prefix}{port}")).is_none() {
-                            e.push(format!("registers.json: falta {prefix}{port} (lo usa el pin {})", p.name));
+                    let (port_reg, tris_reg) = port_registers(port);
+                    for reg in [&port_reg, &tris_reg] {
+                        if rg.get(reg).is_none() {
+                            e.push(format!("registers.json: falta {reg} (lo usa el pin {})", p.name));
                         }
                     }
-                    let bit_ok = |reg: &str| {
-                        rg.get(&format!("{reg}{port}")).is_some_and(|r| {
-                            p.bit.is_some_and(|b| {
-                                r.bits.get(b as usize).is_some_and(|x| x.as_deref() == Some(format!("{reg}{port}{b}").as_str()) || reg == "PORT" && x.as_deref() == Some(p.name.as_str()))
-                            })
+                    let bit_ok = |reg: &str, is_port: bool| {
+                        rg.get(reg).is_some_and(|r| {
+                            p.bit.is_some_and(|b| r.bits.get(b as usize).is_some_and(|x| x.as_deref() == Some(format!("{reg}{b}").as_str()) || is_port && x.as_deref() == Some(p.name.as_str())))
                         })
                     };
-                    if !bit_ok("PORT") || !bit_ok("TRIS") {
-                        e.push(format!("registers.json: el pin {} no tiene su bit con nombre en PORT{port}/TRIS{port}", p.name));
+                    // PORTA..PORTE: bits RA0 (o PORTA0) y TRISA0; GPIO (PIC12): bits GP0 (o GPIO0) y TRISIO0
+                    if !bit_ok(&port_reg, true) || !bit_ok(&tris_reg, false) {
+                        e.push(format!("registers.json: el pin {} no tiene su bit con nombre en {port_reg}/{tris_reg}", p.name));
                     }
                 }
                 // sin ANSEL (PIC16F628A) las entradas analogicas son de los comparadores y se eligen por modo en CMCON

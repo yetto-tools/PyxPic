@@ -146,7 +146,7 @@ fn port_errors_are_the_pin_errors() {
     let e = errors("from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import PORTZ\n\ndef main() -> None:\n    pass\n");
     assert!(e.contains("PYP2074") && e.contains("PORTD"), "{e}");
     // PORTE tiene un pin solo de entrada (RE3): output() de todo el puerto no tiene sentido
-    let e = errors(&"from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import PORTE\n\ndef main() -> None:\n    PORTE.output()\n".to_string());
+    let e = errors("from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import PORTE\n\ndef main() -> None:\n    PORTE.output()\n");
     assert!(e.contains("PYP2075") && e.contains("RE3"), "{e}");
     // escribir sin configurar como salida, o leer sin configurar
     let e = errors(&format!("{HEAD}def main() -> None:\n    PORTD.write(1)\n"));

@@ -242,3 +242,15 @@ fn a_program_that_fits_one_page_is_unchanged() {
     let (_, c) = build_ok(&format!("{HEAD}r: u8 = 0\ndef f() -> None:\n    global r\n    r += 1\n\n\ndef main() -> None:\n    f()\n    f()\n"));
     assert!(!c.listing.contains("PCLATH") && !c.listing.contains("0x0a,"), "{}", c.listing);
 }
+
+/// Un `main` que no retorna se alcanza con `GOTO`: en un programa de varias paginas hay que cargar antes PCLATH.
+#[test]
+fn a_non_returning_main_outside_page_zero_still_starts() {
+    for (n, stmts) in [(7, 40), (12, 40), (20, 40)] {
+        let src = big_program(n, stmts, "    global ticks\n    ticks = 7\n    while True:\n        pass\n");
+        let (_, c) = build_ok(&src);
+        let mut s = Sim::new(&c.image);
+        s.run_until(5_000_000, |s| global(&c, s, "ticks") == 7);
+        assert_eq!(global(&c, &s, "ticks"), 7, "{n} funciones: main no llego a ejecutarse");
+    }
+}

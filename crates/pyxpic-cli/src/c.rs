@@ -249,7 +249,14 @@ fn compile_object(file: &str, args: CArgs) -> ExitCode {
         eprintln!("no se pudo escribir '{out}': {e}");
         return ExitCode::from(2);
     }
-    println!("{out}: objeto de {} ({} funciones, {} variables; exporta {}, importa {})", object.device.as_deref().unwrap_or("?"), object.module.functions.iter().filter(|f| !f.blocks.is_empty() || f.asm.is_some()).count(), object.module.globals.len() + object.module.arrays.len(), object.exports.len(), object.imports.len());
+    println!(
+        "{out}: objeto de {} ({} funciones, {} variables; exporta {}, importa {})",
+        object.device.as_deref().unwrap_or("?"),
+        object.module.functions.iter().filter(|f| !f.blocks.is_empty() || f.asm.is_some()).count(),
+        object.module.globals.len() + object.module.arrays.len(),
+        object.exports.len(),
+        object.imports.len()
+    );
     ExitCode::SUCCESS
 }
 

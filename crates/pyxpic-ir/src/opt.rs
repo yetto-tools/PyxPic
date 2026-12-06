@@ -124,7 +124,15 @@ fn dsts_mut(inst: &mut Inst) -> Vec<&mut Place> {
         | Inst::I2c { dst, .. }
         | Inst::Spi { dst, .. }
         | Inst::Uart { dst, .. } => dst.iter_mut().collect(),
-        Inst::Line { .. } | Inst::PinCfg { .. } | Inst::PortCfg { .. } | Inst::PinSet { .. } | Inst::PinToggle { .. } | Inst::Delay { .. } | Inst::Pwm { .. } | Inst::ArrSet { .. } | Inst::Store { .. } => vec![],
+        Inst::Line { .. }
+        | Inst::PinCfg { .. }
+        | Inst::PortCfg { .. }
+        | Inst::PinSet { .. }
+        | Inst::PinToggle { .. }
+        | Inst::Delay { .. }
+        | Inst::Pwm { .. }
+        | Inst::ArrSet { .. }
+        | Inst::Store { .. } => vec![],
     }
 }
 
@@ -174,11 +182,7 @@ fn trackable(p: Place, escaped: &HashSet<Place>) -> bool {
 
 /// Las locales cuya direccion toma la funcion: un puntero puede leerlas y escribirlas sin que la IR lo vea, asi que no se propagan ni se quitan.
 pub fn escaped(f: &Function) -> HashSet<Place> {
-    f.blocks
-        .iter()
-        .flat_map(|b| &b.insts)
-        .filter_map(|i| if let Inst::AddrOf { target: crate::ir::AddrTarget::Local(l), .. } = i { Some(Place::Local(*l)) } else { None })
-        .collect()
+    f.blocks.iter().flat_map(|b| &b.insts).filter_map(|i| if let Inst::AddrOf { target: crate::ir::AddrTarget::Local(l), .. } = i { Some(Place::Local(*l)) } else { None }).collect()
 }
 
 // ---- propagacion y plegado -------------------------------------------------------------------------------------------------------------

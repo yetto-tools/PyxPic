@@ -3,6 +3,6 @@ resolver = "2"
 members = ["crates/pyxpic-frontend", "crates/pyxpic-ir", "crates/pyxpic-device", "crates/pyxpic-pic14", "crates/pyxpic-c", "crates/pyxpic-cli"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 license = "MIT"

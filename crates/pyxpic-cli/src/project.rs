@@ -77,7 +77,9 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, String> {
                         "name" => p.name = Some(string(path, "project", k, v)?),
                         "main" => p.main = Some(dir.join(string(path, "project", k, v)?)),
                         "sources" => {
-                            let toml::Value::Array(list) = v else { return Err(format!("{}: [project] 'sources' es una lista de archivos: sources = [\"lib.c\", \"util/*.c\", \"asm/*.s\"]", path.display())) };
+                            let toml::Value::Array(list) = v else {
+                                return Err(format!("{}: [project] 'sources' es una lista de archivos: sources = [\"lib.c\", \"util/*.c\", \"asm/*.s\"]", path.display()));
+                            };
                             for item in list {
                                 p.sources.push(dir.join(string(path, "project", k, item)?));
                             }
@@ -200,14 +202,21 @@ mod tests {
 
     #[test]
     fn sources_lists_the_c_files_of_the_program() {
-        let p = load("[project]
+        let p = load(
+            "[project]
 main = \"main.c\"
 sources = [\"lib.c\", \"lib.c\", \"util/uart.c\"]
-").unwrap();
+",
+        )
+        .unwrap();
         assert_eq!(p.source_files(), vec![PathBuf::from("/p/lib.c"), PathBuf::from("/p/util/uart.c")]);
-        assert!(load("[project]
+        assert!(load(
+            "[project]
 sources = \"a.c\"
-").unwrap_err().contains("'sources' es una lista"));
+"
+        )
+        .unwrap_err()
+        .contains("'sources' es una lista"));
     }
 
     #[test]

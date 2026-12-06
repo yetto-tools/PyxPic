@@ -9,8 +9,8 @@ mod c;
 mod clean;
 mod debugfile;
 mod elf;
-mod link;
 mod emitasm;
+mod link;
 mod memory;
 mod monitor;
 mod mpasm;
@@ -687,7 +687,20 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         }
     }
     if is_asm_source(&file) {
-        return compile_asm_project(cmd, &file, project.as_ref(), profile.as_ref(), device_dir.as_deref(), devices_dir.as_deref(), c_args.mcpu.as_deref(), out_path.as_deref(), listing, debug, emit_elf, settings);
+        return compile_asm_project(
+            cmd,
+            &file,
+            project.as_ref(),
+            profile.as_ref(),
+            device_dir.as_deref(),
+            devices_dir.as_deref(),
+            c_args.mcpu.as_deref(),
+            out_path.as_deref(),
+            listing,
+            debug,
+            emit_elf,
+            settings,
+        );
     }
     if c::is_c_source(&file) {
         // un proyecto con `sources`: los demas .c se compilan y enlazan con el principal
@@ -1013,6 +1026,7 @@ fn is_asm_source(path: &str) -> bool {
 
 /// Ensambla un proyecto ASM: `main` y sus `sources` se convierten en una unidad PIC-AS.
 /// No intenta mezclar C y ASM: el enlace de objetos C y psect de PIC-AS necesita un ABI común.
+#[allow(clippy::too_many_arguments)]
 fn compile_asm_project(
     cmd: &str,
     file: &str,
@@ -1061,11 +1075,20 @@ fn compile_asm_project(
     let declared = cpu.map(str::to_string).or_else(|| pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n)));
     let name = declared.or_else(|| profile_device.map(pic_name));
     let pack = match device_dir {
-        Some(dir) => match load_pack(dir) { Ok(p) => p, Err(code) => return code },
-        None => match name.as_deref() { Some(n) => match find_pack(n, devices_dir) { Ok(p) => p, Err(code) => return code }, None => {
-            eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
-            return ExitCode::from(2);
-        } },
+        Some(dir) => match load_pack(dir) {
+            Ok(p) => p,
+            Err(code) => return code,
+        },
+        None => match name.as_deref() {
+            Some(n) => match find_pack(n, devices_dir) {
+                Ok(p) => p,
+                Err(code) => return code,
+            },
+            None => {
+                eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
+                return ExitCode::from(2);
+            }
+        },
     };
     if let Some((_, t)) = profile {
         if let Some(d) = &t.device {
@@ -1086,7 +1109,10 @@ fn compile_asm_project(
         if let Some(clock) = &t.clock {
             match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
                 Ok(c) => prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)),
-                Err(e) => { eprintln!("[target] clock = \"{clock}\": {e}"); return ExitCode::from(1); }
+                Err(e) => {
+                    eprintln!("[target] clock = \"{clock}\": {e}");
+                    return ExitCode::from(1);
+                }
             }
         }
     }
@@ -1097,7 +1123,10 @@ fn compile_asm_project(
     let env = pyxpic_pic14::AsmEnv::from_pack(&pack);
     let assembled = match pyxpic_pic14::assemble_with(&source, &env) {
         Ok(a) => a,
-        Err(errors) => { eprint!("{}", pyxpic_pic14::render_errors(&errors, file)); return ExitCode::from(1); }
+        Err(errors) => {
+            eprint!("{}", pyxpic_pic14::render_errors(&errors, file));
+            return ExitCode::from(1);
+        }
     };
     if cmd == "check" {
         println!("{file}: ok");
@@ -1114,12 +1143,23 @@ fn compile_asm_project(
         eprintln!("no se pudo escribir '{}': {e}", out_path.display());
         return ExitCode::from(2);
     }
-    if listing { print!("{}", assembled.listing); }
+    if listing {
+        print!("{}", assembled.listing);
+    }
     if debug {
-        if let Err(e) = debugfile::write_assembly(&out_path.to_string_lossy(), &pack.device.name, &full_path(file), &assembled) { eprintln!("{e}"); return ExitCode::from(2); }
+        if let Err(e) = debugfile::write_assembly(&out_path.to_string_lossy(), &pack.device.name, &full_path(file), &assembled) {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
     }
     if emit_elf {
-        match elf::write_for(&out_path.to_string_lossy(), debug) { Ok(path) => println!("{path}: objeto ELF"), Err(e) => { eprintln!("{e}"); return ExitCode::from(2); } }
+        match elf::write_for(&out_path.to_string_lossy(), debug) {
+            Ok(path) => println!("{path}: objeto ELF"),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
+        }
     }
     println!("{}: {} palabras", out_path.display(), assembled.image.len());
     ExitCode::SUCCESS
