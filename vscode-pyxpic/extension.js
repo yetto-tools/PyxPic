@@ -513,7 +513,9 @@ function activate(context) {
 
   /** Los documentos que tienen errores de la ultima compilacion nativa (para limpiarlos en la siguiente). */
   const nativeDiagnosed = new Set();
-  const deviceKey = (file) => `pyxpic.device:${file}`;
+  function deviceKey(file) {
+    return `pyxpic.device:${file}`;
+  }
 
   /** El PIC de un archivo: el que declara o el que se eligió antes. */
   function xc8Device(document) {

@@ -85,14 +85,16 @@ test("el informe JSON de la CLI real se lee y cada perfil se puede elegir", () =
 
 // ---- los comandos de la extensión, con la CLI real -------------------------------------------------------------------------
 
-function harness(initialFile) {
+function harness(initialFile, languageId = "python") {
   const state = {
     commands: new Map(), executed: [], messages: [], errors: [], saveDialogs: 0, saveTo: undefined, openQueue: [], pickQueue: [], pickItems: [],
     outputText: "", shows: [], status: { text: "", visible: false }, shown: [], inputs: [], errorAction: undefined, workspaceFolders: undefined,
     workspaceState: new Map(), problems: [], done: undefined,
   };
-  const activeDocument = { uri: { scheme: "file", fsPath: initialFile }, languageId: "python", isDirty: false, version: 1 };
+  const activeDocument = { uri: { scheme: "file", fsPath: initialFile }, languageId, isDirty: false, version: 1 };
   state.activeDocument = activeDocument;
+  activeDocument.getText = () => "";
+  state.openDocuments = languageId === "c" ? [activeDocument] : [];
   const settle = () => state.done && state.done();
   const Uri = { file: (fsPath) => ({ fsPath, toString: () => `file:${fsPath}` }), joinPath: (base, ...parts) => Uri.file(path.join(base.fsPath, ...parts)) };
   const vscode = {
@@ -136,7 +138,7 @@ function harness(initialFile) {
     workspace: {
       onDidChangeConfiguration: () => ({ dispose() {} }),
       isTrusted: true,
-      textDocuments: [],
+      get textDocuments() { return state.openDocuments || []; },
       get workspaceFolders() { return state.workspaceFolders; },
       onDidOpenTextDocument: () => ({ dispose() {} }),
       onDidChangeTextDocument: () => ({ dispose() {} }),
@@ -369,4 +371,12 @@ test("Configurar PIC en un programa suelto crea su pyxpic.toml y compila", async
   assert.deepEqual(h.errors, []);
   const built = execFileSync(binary, ["build", "--project", path.join(dir, "pyxpic.toml"), "--devices-dir", devices], { cwd: dir, encoding: "utf8" });
   assert.match(built, /blink\.hex/);
+});
+
+test("la extensión se activa con un archivo C abierto al arrancar", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic c "));
+  const file = path.join(dir, "main.c");
+  fs.writeFileSync(file, "void main(void) { }\n");
+  // regresion: activate usaba `deviceKey` (para leer los fusibles del PIC de un .c) antes de definirla y la extension no se activaba
+  assert.doesNotThrow(() => harness(file, "c"));
 });
