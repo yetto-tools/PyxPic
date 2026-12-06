@@ -669,7 +669,13 @@ function activate(context) {
   }
 
   /** El programa activo para el grabador: su PIC (declarado o el del perfil), su último .hex y cómo compilarlo. */
+  /** El programa activo; si el usuario fijó el chip del grabador a mano, ese manda sobre el PIC del proyecto (`autoDevice`). */
   async function activeProgram() {
+    const program = await activeProgramAuto();
+    const override = context.workspaceState.get(k150.CHIP_OVERRIDE_KEY);
+    return program && { ...program, autoDevice: program.device, device: override ? `PIC${override}` : program.device };
+  }
+  async function activeProgramAuto() {
     const document = activeEditor()?.document;
     if (isXc8(document)) {
       const device = await xc8DeviceResolved(document);

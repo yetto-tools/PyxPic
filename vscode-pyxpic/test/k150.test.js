@@ -114,3 +114,27 @@ test("el botón COM de la barra de estado muestra el puerto y el PIC", () => {
   assert.equal(k150.portText("COM8", undefined), "$(plug) COM (COM8)");
   assert.equal(k150.portLabel("COM8", "16F887"), "COM8/16F887");
 });
+
+test("el chip del grabador sigue al proyecto y se puede fijar a mano o volver a automático", async () => {
+  const commands = new Map();
+  const state = new Map();
+  const picks = [];
+  let chipSetting = "12F675";
+  const vscode = {
+    Uri: { file: (fsPath) => ({ fsPath }), parse: (url) => url },
+    extensions: { getExtension: () => ({ packageJSON: { version: "0.4.1" } }) },
+    workspace: { getConfiguration: () => ({ get: () => chipSetting }) },
+    window: { showQuickPick: async (items) => items.find(picks.shift()) },
+    commands: { registerCommand: (name, fn) => { commands.set(name, fn); return { dispose() {} }; }, executeCommand: async (name) => { if (name === "k150.selectChip") chipSetting = "12F629"; } },
+  };
+  const context = { subscriptions: [], workspaceState: { get: (k) => state.get(k), update: async (k, v) => { v === undefined ? state.delete(k) : state.set(k, v); } } };
+  let refreshed = 0;
+  k150.register(vscode, context, { program: async () => ({ autoDevice: "PIC12F675", device: "PIC12F675" }), onPort: () => { refreshed += 1; } });
+  picks.push((i) => i.manual);
+  await commands.get("pyxpic.k150Chip")();
+  assert.equal(state.get(k150.CHIP_OVERRIDE_KEY), "12F629", "lo elegido a mano queda fijado");
+  picks.push((i) => i.auto);
+  await commands.get("pyxpic.k150Chip")();
+  assert.equal(state.get(k150.CHIP_OVERRIDE_KEY), undefined, "Automático vuelve a seguir al proyecto");
+  assert.equal(refreshed, 2);
+});

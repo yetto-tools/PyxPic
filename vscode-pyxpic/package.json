@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.60 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.60",
+  "description": "v0.1.61 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.61",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -82,6 +82,7 @@
       { "command": "pyxpic.k150Info", "title": "PyxPic: K150: leer ID del chip" },
       { "command": "pyxpic.k150Fuses", "title": "PyxPic: K150: ver fusibles" },
       { "command": "pyxpic.k150Port", "title": "PyxPic: K150: elegir puerto o simulador" },
+      { "command": "pyxpic.k150Chip", "title": "PyxPic: K150: elegir chip del grabador" },
       { "command": "pyxpic.k150Voltage", "title": "PyxPic: K150: prueba de voltajes (sin chip)" },
       { "command": "pyxpic.k150Open", "title": "PyxPic: K150: abrir PicBrnCraft" },
       { "command": "pyxpic.xc8Build", "title": "PyxPic: Compilar C o ensamblador", "icon": "$(tools)" },
