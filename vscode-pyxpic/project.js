@@ -7,10 +7,12 @@ const path = require("node:path");
  * Devuelve `{ device, clock }` o `undefined` si se cancela.
  */
 async function chooseTarget(vscode, devices, current, { fixedClock = false } = {}) {
-  const items = devices.filter((d) => d.buildable).map((d) => ({
+  // los PIC sin compilador propio (Device Pack generado desde un DFP, p. ej. el PIC12F675) también se ofrecen: se pueden configurar y compilar su C
+  // y ensamblador con XC8; solo falta el compilador de Python/BASIC de PyxPic
+  const items = [...devices].sort((a, b) => Number(b.buildable) - Number(a.buildable)).map((d) => ({
     label: d.name,
     description: `${d.name === current ? "actual · " : ""}${d.program_words} palabras · ${d.ram_bytes} B de RAM · ${d.io_pins} pines de E/S`,
-    detail: d.limits ? `Limitado: ${d.limits}` : undefined,
+    detail: d.buildable ? (d.limits ? `Limitado: ${d.limits}` : undefined) : "Sin compilador de Python/BASIC de PyxPic: C y ensamblador con XC8 (hace falta su DFP)",
     data: d,
   }));
   if (!items.length) {

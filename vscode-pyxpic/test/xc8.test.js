@@ -168,3 +168,13 @@ test("si el ajuste de DFP no conoce el chip se prueba ~/.mchp_packs", async () =
   // un chip que ningun pack conoce: undefined, sin error
   assert.equal(await xc8.resolveDfp("12F999", mine, store, unzip, home), undefined);
 });
+
+test("el selector de PIC ofrece también los Device Packs sin compilador propio", async () => {
+  const project = require("../project");
+  let shown;
+  const vscode = { window: { showQuickPick: async (items) => { shown = items; return undefined; }, showErrorMessage() {} } };
+  const device = (name, buildable) => ({ name, buildable, program_words: 1024, ram_bytes: 64, io_pins: 5, limits: null, clocks: [] });
+  await project.chooseTarget(vscode, [device("PIC12F675", false), device("PIC16F887", true)], undefined);
+  assert.deepEqual(shown.map((i) => i.label), ["PIC16F887", "PIC12F675"]);
+  assert.match(shown[1].detail, /XC8/);
+});
