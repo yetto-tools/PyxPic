@@ -106,18 +106,37 @@ function findDfp(device, configured, home = os.homedir()) {
  * Como `findDfp`, pero si lo configurado es un `.atpack` (o una carpeta que solo tiene `.atpack`) lo extrae en `store`.
  * Un `.atpack` es un ZIP; se extrae una vez y se reutiliza.
  */
-async function resolveDfp(device, configured, store, run = runTool) {
-  if (!configured) return findDfp(device);
-  let packs = [];
-  if (/\.atpack$/i.test(configured)) packs = [configured];
-  else {
-    const found = findDfp(device, configured);
-    if (found !== configured || fs.existsSync(path.join(found, "pic"))) return found;
-    packs = versions(configured).filter((name) => /\.atpack$/i.test(name)).map((name) => path.join(configured, name));
+async function resolveDfp(device, configured, store, run = runTool, home = os.homedir()) {
+  // 1. lo que indica el ajuste (un .atpack, la carpeta xc8 o una carpeta con DFP o .atpack), si conoce el chip
+  if (configured) {
+    let packs = [];
+    if (/\.atpack$/i.test(configured)) packs = [configured];
+    else {
+      const found = findDfp(device, configured);
+      if (found && (found !== configured || fs.existsSync(path.join(found, "pic")))) return found;
+      packs = versions(configured).filter((name) => /\.atpack$/i.test(name)).map((name) => path.join(configured, name));
+    }
+    const dfp = await extractFrom(packs, device, store, run);
+    if (dfp) return dfp;
   }
+  // 2. si el ajuste no conoce el chip (o no hay ajuste): los DFP instalados y los `.atpack` sueltos de ~/.mchp_packs, los de la familia del chip primero
+  //    (los duplicados «nombre (1).atpack» se saltan)
+  const found = findDfp(device, undefined, home);
+  if (found) return found;
+  const folder = path.join(home, ".mchp_packs");
+  const family = dfpFamily(device);
+  const all = versions(folder).filter((name) => /\.atpack$/i.test(name) && !/ \(\d+\)\.atpack$/i.test(name));
+  const ordered = [...all.filter((name) => name.includes(`${family}.`)), ...all.filter((name) => !name.includes(`${family}.`))];
+  return extractFrom(ordered.map((name) => path.join(folder, name)), device, store, run);
+}
+
+/** Extrae (una vez) cada `.atpack` y devuelve la carpeta `xc8` del primero que conoce el chip. */
+async function extractFrom(packs, device, store, run) {
   for (const pack of packs) {
     const target = path.join(store, path.parse(pack).name);
-    if (!fs.existsSync(target)) {
+    // una carpeta vacía (extracción interrumpida o limpiada) no se reutiliza
+    if (!fs.existsSync(target) || !fs.readdirSync(target).length) {
+      fs.rmSync(target, { recursive: true, force: true });
       // se extrae aparte y se renombra al final: una extracción a medias no se reutiliza
       const partial = `${target}.partial`;
       fs.rmSync(partial, { recursive: true, force: true });
@@ -133,6 +152,21 @@ async function resolveDfp(device, configured, store, run = runTool) {
     if (dfp !== target) return dfp;
   }
   return undefined;
+}
+
+/** Dónde bajar los Device Family Packs (`.atpack`) de Microchip. */
+const DFP_DOWNLOAD_URL = "https://packs.download.microchip.com/";
+
+/** La familia de DFP de un chip, como figura en el nombre del `.atpack`: `12F675` -> `PIC10-12Fxxx_DFP`. */
+function dfpFamily(device) {
+  const name = chipName(device) || String(device || "").toUpperCase();
+  if (/^1[02]F[0-9]/.test(name) && !/^1[02]F1\d{3}/.test(name)) return "PIC10-12Fxxx_DFP";
+  if (/^(12|16)LF?1\d{3}|^1[26]F1\d{3}/.test(name)) return "PIC12-16F1xxx_DFP";
+  if (/^1[26]C/.test(name)) return "PIC12-16Cxxx_DFP";
+  if (/^16/.test(name)) return "PIC16Fxxx_DFP";
+  if (/^18F\d+K/.test(name)) return "PIC18F-K_DFP";
+  if (/^18/.test(name)) return "PIC18Fxxxx_DFP";
+  return "PIC16Fxxx_DFP";
 }
 
 /** `16f887`, `PIC16F887` -> `16F887`. */
@@ -235,4 +269,4 @@ function runTool(executable, args, cwd) {
   });
 }
 
-module.exports = { kindOf, findToolchain, findDfp, resolveDfp, chipName, declaredDevice, linkerOptions, layout, command, diagnostics, hasResetVector, build };
+module.exports = { DFP_DOWNLOAD_URL, dfpFamily, kindOf, findToolchain, findDfp, resolveDfp, chipName, declaredDevice, linkerOptions, layout, command, diagnostics, hasResetVector, build };

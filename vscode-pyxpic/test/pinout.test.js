@@ -20,7 +20,7 @@ test("carga el PDIP-40 desde el Device Pack", () => {
   assert.equal(model.packages[0].name, "PDIP40");
   assert.equal(model.packages[0].pins.length, 40);
   assert.deepEqual(model.packages[0].pins.find((pin) => pin.number === 19), { number: 19, name: "RD0", port: "D", bit: 0, functions: [] });
-  assert.deepEqual(pinout.catalogDevices(devices).map((entry) => entry.name), ["PIC16F628A", "PIC16F876A", "PIC16F887"]);
+  assert.deepEqual(pinout.catalogDevices(devices).map((entry) => entry.name), ["PIC12F675", "PIC16F628A", "PIC16F876A", "PIC16F887"]);
   const small = pinout.readDevice(devices, "PIC16F628A");
   assert.equal(small.packages[0].name, "PDIP18");
   assert.equal(small.packages[0].pins.find((pin) => pin.number === 6).name, "RB0");
@@ -119,4 +119,56 @@ test("muestra límites eléctricos, pull-up y registros desde el Device Pack, no
   assert.match(pin(12)[1], /95 mA saliendo por VSS/);
   assert.equal(pin(12)[3], "");
   assert.match(output, /id="detail-pullup-row" hidden/); // el pin 1 (MCLR) abre la vista sin pull-up
+});
+
+test("el PIC12F675 (generado desde el DFP) se dibuja con GPIO y TRISIO", () => {
+  const catalog = pinout.catalogDevices(path.resolve(__dirname, "../../devices"));
+  const model = pinout.resolveModel({ catalog, detected: { name: "PIC12F675", source: "Detectado en el archivo activo" } });
+  assert.equal(model.packages[0].pins.length, 8);
+  const output = pinout.html({ cspSource: "vscode-webview:", asWebviewUri: (value) => value }, "extension", model);
+  assert.match(output, /PIC12F675/);
+  assert.match(output, /Pin 7: GPIO, GP0/);
+  assert.match(output, /GPIO&lt;0&gt; · TRISIO&lt;0&gt;|GPIO<0> · TRISIO<0>/);
+  assert.doesNotMatch(output, /PORTGP/);
+});
+
+test("un pin de alimentación sin funciones no se describe como GPIO", () => {
+  const catalog = pinout.catalogDevices(path.resolve(__dirname, "../../devices"));
+  const model = pinout.resolveModel({ catalog, detected: { name: "PIC12F675", source: "x" } });
+  const output = pinout.html({ cspSource: "vscode-webview:", asWebviewUri: (value) => value }, "extension", model);
+  assert.match(output, /id="detail-functions">Alimentación</);
+  assert.doesNotMatch(output, /data-functions="GPIO digital"[^>]*data-kind="power"|Funciones: GPIO digital[^"]*"[^>]*power/);
+  assert.match(output, /data-functions="Alimentación"/);
+});
+
+test("el bloque del chip se reduce entero con zoom en paneles angostos", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../media/pinout.css"), "utf8");
+  assert.doesNotMatch(css, /@container \(max-width/);
+  assert.match(pinout.html({ cspSource: "x", asWebviewUri: (v) => v }, "ext", { kind: "empty", message: "m" }), /pkg\.style\.zoom/);
+});
+
+test("«Ver pinout completo» abre el pinout en una pestaña y lo mantiene al día", async () => {
+  const commands = new Map();
+  let created;
+  const vscode = {
+    Uri: { joinPath: (...p) => p.join("/") },
+    ViewColumn: { Active: -1 },
+    window: {
+      registerWebviewViewProvider: () => ({ dispose() {} }),
+      onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+      createWebviewPanel: (id, title, column) => {
+        created = { id, title, column, webview: { html: "", cspSource: "x", asWebviewUri: (v) => v, onDidReceiveMessage: () => ({ dispose() {} }) }, onDidDispose() {}, reveal() {} };
+        return created;
+      },
+    },
+    commands: { registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; }, executeCommand() {} },
+  };
+  const context = { subscriptions: [], extensionUri: "ext", workspaceState: { get: () => undefined, update: async () => {} } };
+  const registerPinout = require("../pinout").register(vscode, context, async () => ({ devicesDir: path.resolve(__dirname, "../../devices"), detected: { name: "PIC16F887", source: "x" } }));
+  commands.get("pyxpic.pinout.expand")();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(created.title, "Pinout");
+  assert.match(created.webview.html, /data-expanded="1"/);
+  assert.match(created.webview.html, /PIC16F887/);
+  assert.ok(registerPinout.refresh);
 });

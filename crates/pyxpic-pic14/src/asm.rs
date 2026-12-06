@@ -196,7 +196,10 @@ impl AsmEnv {
                 self.fixup_ignore = false;
                 continue;
             }
-            let body = o.strip_prefix("-p").or_else(|| o.strip_prefix("-P")).ok_or_else(|| format!("opcion del enlazador no soportada: '{o}' (se admiten -pNOMBRE=dir y --fixupoverflow=ignore|warn|lstwarn|error)"))?;
+            let body = o
+                .strip_prefix("-p")
+                .or_else(|| o.strip_prefix("-P"))
+                .ok_or_else(|| format!("opcion del enlazador no soportada: '{o}' (se admiten -pNOMBRE=dir y --fixupoverflow=ignore|warn|lstwarn|error)"))?;
             let mut parts = body.split(',');
             let first = parts.next().unwrap_or("");
             let (name, addr) = first.split_once('=').ok_or_else(|| format!("'{o}': se esperaba -pNOMBRE=direccion"))?;

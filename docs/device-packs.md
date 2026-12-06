@@ -13,7 +13,40 @@ devices/<mcu>/
   peripherals.json periféricos: registros, bits de encendido, interrupciones, funciones de pin y dependencias
 ```
 
-Pendiente (issues abiertos): más encapsulados (#24) y PIC12F625 (#25).
+Pendiente (issues abiertos): más encapsulados (#24) y PIC12F625 (#25). El PIC12F675 existe como pack generado desde el DFP (experimental, sin compilar todavía).
+
+## Generar un pack desde un DFP (`devices/pack_from_dfp.py`)
+
+Un `.atpack` de Microchip (el Device Family Pack) trae un archivo EDC por chip. La herramienta lo convierte en un Device Pack, sin escribir JSON a mano:
+
+```
+python devices/pack_from_dfp.py <carpeta con .atpack | .atpack | DFP extraido> --list
+python devices/pack_from_dfp.py ~/.mchp_packs PIC12F675 [PIC16F630 ...] [--out devices] [--force]
+cargo run -p pyxpic-cli -- device validate devices/pic12f675
+```
+
+Los `.atpack` se bajan de https://packs.download.microchip.com/ (la extensión de VS Code tiene el comando «PyxPic: Descargar DFP de Microchip»). El PIC12F675
+sale de `Microchip.PIC10-12Fxxx_DFP`, y los PIC16F de `Microchip.PIC16Fxxx_DFP`.
+
+Sale directo del EDC: memoria de programa y de datos (bancos, GPR, zona común y espejos), EEPROM, pila, todos los registros con direcciones, espejos y bits,
+las palabras de configuración con cada valor y los pines con sus funciones. Con los PIC16F628A, 16F876A y 16F887 la herramienta reproduce los mismos registros,
+direcciones, bits, campos de configuración, RAM y cantidades de periféricos que los packs hechos a mano (cambian nombres como `nPD`/`PD`, que el EDC escribe con `n`).
+
+Lo que **no** trae el EDC, y por eso el pack sale con `support_level: experimental` y hay que revisarlo con el datasheet:
+
+- páginas del datasheet (toda `page` vale 1);
+- frecuencia máxima, tensión de alimentación y límites eléctricos (se usan los típicos de la gama y `sources` lo dice);
+- `peripherals.json`: se deduce de los registros y los nombres de las funciones de pin (`T1CON` -> TIMER1, `ADCON0` -> ADC...); una función que no reconoce va al periférico `OTHER` con un aviso;
+- un solo encapsulado, con la numeración que da el EDC (en los de más de 28 pines no se sabe cuál es, y se llama `PKGn`), y sin pull-ups ni interrupción por cambio por pin;
+- `xc_inc.json`, `mpasm.json` y `oscillator.json` (los generan `xc_inc_from_dfp.py` y `mpasm_from_dfp.py`, o se escriben).
+
+Solo se admite la gama media clásica (14 bits, arquitectura `16xxxx`). Los PIC12/PIC16 de gama media mejorada (`16F1xxx`), los PIC10 de 12 bits y los PIC18 se rechazan.
+
+### PIC12: el puerto `GP`
+
+Los PIC12 llaman a sus pines `GP0`..`GP5` y sus registros `GPIO` y `TRISIO` (no `PORTA`/`TRISA`). En `pins.json` el puerto es `"GP"`, el pin se llama `GPn` y
+`DevicePack::validate` espera los registros `GPIO` y `TRISIO` con los bits `GPn` y `TRISIOn`. El compilador de C y de Python **todavía no compila** para estos chips
+(el backend solo conoce los puertos A a E): el pack sirve para el Pinout, la validación y para preparar el soporte.
 
 ## Reglas del esquema
 

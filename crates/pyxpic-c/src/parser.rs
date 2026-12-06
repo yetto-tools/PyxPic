@@ -8,6 +8,9 @@ use crate::expr;
 use crate::lexer::{Kind, Token};
 use crate::pp::Diagnostic;
 
+/// Lo que lee un declarador: tipo, nombre y el tamano de arreglo si ya se leyo.
+type Declarator = (CType, String, Option<Option<Box<Expr>>>);
+
 pub struct Parser<'a> {
     t: &'a [Token],
     i: usize,
@@ -439,6 +442,9 @@ impl Parser<'_> {
                 }
                 loop {
                     let (ty, name, pre) = if self.text() == ":" { (self.pointer(base, s.is_const)?, String::new(), None) } else { self.declarator(base, s.is_const)? };
+                    if ty == CType::Bit {
+                        return self.error("un miembro de struct o union no puede ser __bit (usa un campo de bits)");
+                    }
                     let len = if let Some(Some(e)) = &pre {
                         match self.const_value(e) {
                             Some(n) if (1..=255).contains(&n) => Some(n as u32),
@@ -485,12 +491,13 @@ impl Parser<'_> {
                         }
                     } else {
                         open = None;
-                        if matches!(ty, CType::Struct { .. }) && self.unit.structs[match ty {
-                            CType::Struct { id, .. } => id as usize,
-                            _ => 0,
-                        }]
-                        .size
-                            == 0
+                        if matches!(ty, CType::Struct { .. })
+                            && self.unit.structs[match ty {
+                                CType::Struct { id, .. } => id as usize,
+                                _ => 0,
+                            }]
+                            .size
+                                == 0
                         {
                             return self.error("un struct dentro de otro tiene que estar completo");
                         }
@@ -564,7 +571,7 @@ impl Parser<'_> {
 
     /// El `*`, el nombre y lo que sigue: un puntero a funcion `ret (*nombre)(parametros)` (con `[N]` si es un arreglo) o un nombre simple.
     /// El nombre puede faltar en un parametro (`void (*)(void)`). El ultimo valor es el tamano de arreglo ya leido.
-    fn declarator(&mut self, base: CType, is_const: bool) -> Result<(CType, String, Option<Option<Box<Expr>>>)> {
+    fn declarator(&mut self, base: CType, is_const: bool) -> Result<Declarator> {
         let declared = self.pointer(base, is_const)?;
         if self.text() == "(" && self.at(1) == "*" {
             self.i += 2;

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyxpic_ir::ir::AsmBlock;
-use pyxpic_ir::ir::{AddrTarget, InitFunc, BinOp, Block, CmpOp, DelayUnit, Function, Global, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
+use pyxpic_ir::ir::{AddrTarget, BinOp, Block, CmpOp, DelayUnit, Function, Global, InitFunc, Inst, Local, Module, Operand, Place, RegCall, RegOp, Terminator, Type, UnaryOp};
 
 use crate::ast::*;
 use crate::decls::DeviceSymbols;
@@ -109,17 +109,43 @@ enum Symbol {
 #[derive(Clone)]
 enum LValue {
     Var(Place, CType),
-    Register { name: String, address: u16, ty: CType },
-    Field { name: String, address: u16, bit: u8, width: u8 },
-    Element { array: usize, index: Operand, elem: CType },
+    Register {
+        name: String,
+        address: u16,
+        ty: CType,
+    },
+    Field {
+        name: String,
+        address: u16,
+        bit: u8,
+        width: u8,
+    },
+    Element {
+        array: usize,
+        index: Operand,
+        elem: CType,
+    },
     /// `*p`, `p[i]`: la direccion ya calculada (u16) y el tipo del dato.
-    Deref { ptr: Operand, elem: CType },
+    Deref {
+        ptr: Operand,
+        elem: CType,
+    },
     /// Una variable `__eeprom`: la direccion en la EEPROM (u8) y el tipo.
-    Eeprom { addr: Operand, ty: CType },
+    Eeprom {
+        addr: Operand,
+        ty: CType,
+    },
     /// Un miembro de un `struct` (de un entero o puntero), en un arreglo de bytes o detras de un puntero.
-    Mem { loc: Loc, ty: CType },
+    Mem {
+        loc: Loc,
+        ty: CType,
+    },
     /// Un campo de bits de un `struct`.
-    MemBits { loc: Loc, bit: u8, width: u8 },
+    MemBits {
+        loc: Loc,
+        bit: u8,
+        width: u8,
+    },
 }
 
 /// Donde esta un dato: un byte de un arreglo de la IR (con su indice, que puede ser variable) o una direccion de RAM (u16).
@@ -343,6 +369,9 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
     Ok((l.module, info))
 }
 
+/// Un dato de un inicializador de struct: (byte, tipo, campo de bits).
+type Slot = (u32, CType, Option<(u8, u8)>);
+
 impl Lower<'_> {
     fn error<T>(&self, code: &'static str, message: impl Into<String>) -> Result<T> {
         Err(Diagnostic { file: self.file.to_string(), line: self.line, code, message: message.into(), warning: false })
@@ -367,6 +396,7 @@ impl Lower<'_> {
                 Some(Symbol::Const(v, t)) => Some(Value::Const(*v, *t)),
                 _ => None,
             },
+            ExprKind::SizeofType(CType::Bit) => return self.error("PYC2026", "sizeof no se aplica a __bit"),
             ExprKind::SizeofType(t) => Some(Value::Const(i128::from(self.type_size(*t)), UINT)),
             ExprKind::Sizeof(inner) => Some(Value::Const(i128::from(self.size_of(inner)?), UINT)),
             ExprKind::Cast(t, inner) => match self.evaluate(inner)? {
@@ -499,6 +529,9 @@ impl Lower<'_> {
     }
 
     fn size_of(&self, e: &Expr) -> Result<u32> {
+        if self.static_type(e) == CType::Bit {
+            return self.error("PYC2026", "sizeof no se aplica a __bit");
+        }
         if let Some(id) = self.struct_id_of(e) {
             return Ok(self.struct_size(id));
         }
@@ -634,6 +667,10 @@ impl Lower<'_> {
     fn static_symbol(&mut self, v: &VarDecl, name: String) -> Result<Symbol> {
         if v.is_eeprom {
             return self.eeprom_var(v);
+        }
+        // las mismas restricciones que XC8 (errores 698 y 732)
+        if v.ty == CType::Bit && (v.init.is_some() || v.array.is_some()) {
+            return self.error("PYC2026", format!("'{}': un __bit no se inicializa al declararlo ni forma arreglos", v.name));
         }
         if matches!(v.ty, CType::Struct { .. }) {
             return self.struct_var(v, name, false);
@@ -803,6 +840,8 @@ impl Lower<'_> {
                 _ => None,
             },
             ("strchr", 2) => (self.str_space(&args[0]) == Some('m')).then(|| "__strchr_m".to_string()),
+            ("memcpy", 3) if self.str_space(&args[1]) == Some('r') => Some("__memcpy_r".to_string()),
+            ("memcmp", 3) if self.str_space(&args[0]) == Some('m') && self.str_space(&args[1]) == Some('r') => Some("__memcmp_mr".to_string()),
             _ => None,
         };
         if let Some(a) = alias {
@@ -1064,7 +1103,13 @@ impl Lower<'_> {
             None => {}
             Some(Initializer::List(l)) => {
                 for e in l {
-                    let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("los valores de '{}' tienen que ser constantes", v.name), warning: false })?;
+                    let x = self.evaluate(e)?.ok_or_else(|| Diagnostic {
+                        file: self.file.to_string(),
+                        line: self.line,
+                        code: "PYC2007",
+                        message: format!("los valores de '{}' tienen que ser constantes", v.name),
+                        warning: false,
+                    })?;
                     values.push(self.constant_as(x, v.ty));
                 }
             }
@@ -1073,7 +1118,13 @@ impl Lower<'_> {
                 values.push(0);
             }
             Some(Initializer::Expr(e)) => {
-                let x = self.evaluate(e)?.ok_or_else(|| Diagnostic { file: self.file.to_string(), line: self.line, code: "PYC2007", message: format!("el valor inicial de '{}' tiene que ser constante", v.name), warning: false })?;
+                let x = self.evaluate(e)?.ok_or_else(|| Diagnostic {
+                    file: self.file.to_string(),
+                    line: self.line,
+                    code: "PYC2007",
+                    message: format!("el valor inicial de '{}' tiene que ser constante", v.name),
+                    warning: false,
+                })?;
                 values.push(self.constant_as(x, v.ty));
             }
         }
@@ -1261,6 +1312,9 @@ impl Lower<'_> {
             return self.error("PYC2009", "main no tiene parametros");
         }
         for (name, ty) in &f.params {
+            if *ty == CType::Bit {
+                return self.error("PYC2026", format!("'{name}': un parametro no puede ser __bit"));
+            }
             self.body.locals.push(Local { name: name.clone(), ty: ir_type(*ty), is_param: true });
             let place = Place::Local((self.body.locals.len() - 1) as u32);
             if !name.is_empty() && self.body.scopes[0].insert(name.clone(), Symbol::Var(place, *ty)).is_some() {
@@ -1597,7 +1651,6 @@ impl Lower<'_> {
         }
     }
 
-
     // ---- struct y union -----------------------------------------------------------------------------
 
     fn struct_size(&self, id: u16) -> u32 {
@@ -1889,7 +1942,7 @@ impl Lower<'_> {
     }
 
     /// Los datos que llena un inicializador `{a, b, c}`, en orden: (byte, tipo, campo de bits).
-    fn struct_slots(&self, id: u16, base: u32, out: &mut Vec<(u32, CType, Option<(u8, u8)>)>) {
+    fn struct_slots(&self, id: u16, base: u32, out: &mut Vec<Slot>) {
         let def = &self.structs[id as usize];
         let members: Vec<&Member> = if def.is_union { def.members.iter().take(1).collect() } else { def.members.iter().collect() };
         for m in members {
@@ -2522,7 +2575,10 @@ impl Lower<'_> {
                 Some(m) => m.ty,
                 None => UCHAR,
             },
-            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b) if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) => {
+            ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b)
+                if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. })
+                    || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) =>
+            {
                 let (ta, tb) = (self.static_type(a), self.static_type(b));
                 if ta.is_ptr() && tb.is_ptr() && *op == BinaryOp::Sub {
                     INT
@@ -2817,8 +2873,16 @@ impl Lower<'_> {
     /// `asm("...")`: una funcion auxiliar con el texto, que se llama en el sitio (cuesta CALL y RETURN).
     fn asm_block(&mut self, n: usize, text: &str) -> usize {
         let index = self.functions.values().filter(|s| s.defined).count() + self.pending_intrinsics.len();
-        let body = text.lines().map(|l| format!("    {}
-", l.trim())).collect::<String>();
+        let body = text
+            .lines()
+            .map(|l| {
+                format!(
+                    "    {}
+",
+                    l.trim()
+                )
+            })
+            .collect::<String>();
         self.pending_intrinsics.push(Function {
             name: format!("__asm{n}"),
             is_interrupt: false,
@@ -2828,8 +2892,13 @@ impl Lower<'_> {
             locals: Vec::new(),
             temps: Vec::new(),
             blocks: vec![Block { insts: Vec::new(), term: Terminator::Return(None) }],
-            asm: Some(AsmBlock { text: format!("{body}    RETURN
-"), first_line: self.line as usize }),
+            asm: Some(AsmBlock {
+                text: format!(
+                    "{body}    RETURN
+"
+                ),
+                first_line: self.line as usize,
+            }),
         });
         index
     }
@@ -2840,7 +2909,9 @@ impl Lower<'_> {
             return self.call_indirect(Operand::Place(place), sig, args);
         }
         // la biblioteca estandar: strlen, printf... (lo que el programa no define por su cuenta)
-        if !self.functions.contains_key(name) && self.lookup(name).is_none() {
+        // (memcpy y memcmp si estan declarados: su variante con el origen en la memoria de programa la elige el compilador)
+        let rom_variant = matches!(name, "memcpy" | "memcmp");
+        if (rom_variant || !self.functions.contains_key(name)) && self.lookup(name).is_none() {
             if let Some(v) = self.library_call(name, args)? {
                 return Ok(v);
             }
@@ -2936,6 +3007,9 @@ impl Lower<'_> {
         self.line = v.line;
         if v.is_extern {
             return self.unsupported("extern dentro de una funcion");
+        }
+        if v.ty == CType::Bit && !v.is_static {
+            return self.error("PYC2026", format!("'{}': una variable __bit tiene que ser global o static", v.name));
         }
         let symbol = if v.is_static || (v.is_const && (v.array.is_some() || v.init.is_some())) {
             // `static` y las constantes viven fuera de la funcion; una `const` con valor no constante se trata como variable

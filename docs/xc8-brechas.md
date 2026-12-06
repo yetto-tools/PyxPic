@@ -10,7 +10,7 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 |---|---|
 | C99 (tipos, operadores, `for`/`switch`, `struct`/`union`/`enum`, `typedef`, punteros, funciones por puntero) | Sí |
 | `restrict`, `inline`, `volatile` | Aceptados (XC8 ignora `restrict`) |
-| `__bit` | Sí; las conversiones conservan únicamente el bit menos significativo, como XC8 (`__bit b = 2;` da 0) |
+| `__bit` | Sí; las conversiones conservan únicamente el bit menos significativo, como XC8 (`b = 2;` da 0). Como en XC8, solo global o `static`, sin inicializador, arreglos, `sizeof`, parámetros ni miembros de `struct` (`PYC2026`). Pendiente: empaquetar 8 por byte (hoy cada uno ocupa un byte) |
 | `__int24` / `__uint24` | **Falta** (error con su línea) |
 | `long long` | Sí, como 32 bits (XC8 lo limita igual fuera de PIC18/gama media mejorada) |
 | `float`/`double` de 32 bits | Sí (software, igual que XC8 con `-mdouble=32`); sin `long double` aparte |

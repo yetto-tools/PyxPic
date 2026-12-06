@@ -22,7 +22,7 @@ test("la orden de C y de ensamblador usa la CLI de PyxPic, no XC8", () => {
 
 test("lee los diagnosticos de la CLI con su causa", () => {
   const out = "C:/x/a.c:3:5: error[PYC2023]: malo\n  causa: porque\nC:/x/otro.c:1:1: error[X]: ajeno\n";
-  assert.deepEqual(native.diagnostics(out, "C:\\x\\a.c"), [{ line: 2, column: 4, severity: "error", code: "PYC2023", message: "malo", cause: "porque" }]);
+  assert.deepEqual(native.diagnostics(out, path.join("C:/x", "a.c")), [{ line: 2, column: 4, severity: "error", code: "PYC2023", message: "malo", cause: "porque" }]);
 });
 
 test("compila C y ensamblador de verdad sin XC8", { skip }, async () => {

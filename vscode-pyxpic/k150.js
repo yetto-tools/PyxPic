@@ -22,13 +22,32 @@ const actions = Object.freeze([
   { label: "Leer ID del chip", command: "pyxpic.k150Info", icon: "info" },
   { label: "Ver fusibles", command: "pyxpic.k150Fuses", icon: "symbol-boolean" },
   { label: "Elegir puerto o simulador", command: "pyxpic.k150Port", icon: "plug" },
+  { label: "Elegir chip del grabador…", command: "pyxpic.k150Chip", icon: "chip" },
   { label: "Prueba de voltajes (sin chip)", command: "pyxpic.k150Voltage", icon: "pulse" },
   { label: "Abrir PicBrnCraft", command: "pyxpic.k150Open", icon: "link-external" },
 ]);
 
 /** `PIC16F887` -> `16F887`, que es como lo nombra el grabador. */
+/** El chip que el usuario fijó a mano para este espacio de trabajo (si no, el grabador sigue al PIC del proyecto). */
+const CHIP_OVERRIDE_KEY = "pyxpic.k150.chipOverride";
+
 function chipName(device) {
   return device ? String(device).replace(/^PIC/i, "").toUpperCase() : undefined;
+}
+
+/**
+ * El texto del botón de la barra de estado: `COM (COM8/16F887)`, el puerto de PicBrnCraft (`k150.port`; vacío = lo detecta la aplicación, «auto»;
+ * con `k150.simulate`, «SIM») y el PIC con el que se compila y graba.
+ */
+function portLabel(port, chip, simulate) {
+  const name = typeof port === "string" ? port.trim() : "";
+  const where = simulate ? "SIM" : name || "auto";
+  const pic = chipName(chip);
+  return pic ? `${where}/${pic}` : where;
+}
+
+function portText(port, chip, simulate) {
+  return `$(plug) COM (${portLabel(port, chip, simulate)})`;
 }
 
 function supported(version) {
@@ -43,7 +62,7 @@ function supported(version) {
  * Registra los comandos. `program()` describe el programa activo (o `undefined`):
  * `{ uri, device, hex, build() }`, donde `hex` es el último compilado y `build()` compila y devuelve la ruta del .hex.
  */
-function register(vscode, context, { program }) {
+function register(vscode, context, { program, onPort = () => {} }) {
   async function ready() {
     const extension = vscode.extensions.getExtension(EXTENSION_ID);
     if (extension && supported(extension.packageJSON.version)) return true;
@@ -114,7 +133,29 @@ function register(vscode, context, { program }) {
       }
       await run("k150.verify", vscode.Uri.file(hex), { chip: current.chip });
     },
-    "pyxpic.k150Port": () => run("k150.selectPort"),
+    "pyxpic.k150Port": async () => {
+      await run("k150.selectPort");
+      onPort();
+    },
+    "pyxpic.k150Chip": async () => {
+      const override = context.workspaceState.get(CHIP_OVERRIDE_KEY);
+      const current = await program();
+      const auto = chipName(current?.autoDevice);
+      const items = [
+        { label: "$(sync) Automático: seguir el PIC del proyecto", description: `${auto ? `ahora ${auto}` : "sin PIC declarado"}${override ? "" : " · actual"}`, auto: true },
+        { label: "$(list-selection) Elegir otro chip…", description: override ? `actual: ${override}` : "fijarlo a mano", manual: true },
+      ];
+      const picked = await vscode.window.showQuickPick(items, { title: "PyxPic: chip del grabador K150", placeHolder: "El chip con el que se graba y verifica" });
+      if (!picked) return;
+      if (picked.auto) await context.workspaceState.update(CHIP_OVERRIDE_KEY, undefined);
+      else {
+        await run("k150.selectChip");
+        const chip = chipName(vscode.workspace.getConfiguration("k150").get("chip"));
+        if (!chip) return;
+        await context.workspaceState.update(CHIP_OVERRIDE_KEY, chip);
+      }
+      onPort();
+    },
     "pyxpic.k150Open": () => run("k150.openApp"),
   };
   for (const [name, command] of [["Read", "k150.read"], ["Erase", "k150.erase"], ["Blank", "k150.blank"], ["Info", "k150.info"], ["Fuses", "k150.showFuses"], ["Voltage", "k150.voltageTest"]]) {
@@ -131,4 +172,4 @@ function register(vscode, context, { program }) {
   }
 }
 
-module.exports = { actions, register, chipName, supported, EXTENSION_ID };
+module.exports = { actions, register, chipName, CHIP_OVERRIDE_KEY, portText, portLabel, supported, EXTENSION_ID };

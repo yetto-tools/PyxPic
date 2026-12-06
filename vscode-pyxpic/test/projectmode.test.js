@@ -85,14 +85,16 @@ test("el informe JSON de la CLI real se lee y cada perfil se puede elegir", () =
 
 // ---- los comandos de la extensión, con la CLI real -------------------------------------------------------------------------
 
-function harness(initialFile) {
+function harness(initialFile, languageId = "python") {
   const state = {
     commands: new Map(), executed: [], messages: [], errors: [], saveDialogs: 0, saveTo: undefined, openQueue: [], pickQueue: [], pickItems: [],
-    outputText: "", shows: [], status: { text: "", visible: false }, shown: [], inputs: [], errorAction: undefined, workspaceFolders: undefined,
+    outputText: "", shows: [], status: { text: "", visible: false }, shown: [], inputs: [], errorAction: undefined, workspaceFolders: globalThis.__initialFolders,
     workspaceState: new Map(), problems: [], done: undefined,
   };
-  const activeDocument = { uri: { scheme: "file", fsPath: initialFile }, languageId: "python", isDirty: false, version: 1 };
+  const activeDocument = { uri: { scheme: "file", fsPath: initialFile }, languageId, isDirty: false, version: 1 };
   state.activeDocument = activeDocument;
+  activeDocument.getText = () => "";
+  state.openDocuments = languageId === "c" ? [activeDocument] : [];
   const settle = () => state.done && state.done();
   const Uri = { file: (fsPath) => ({ fsPath, toString: () => `file:${fsPath}` }), joinPath: (base, ...parts) => Uri.file(path.join(base.fsPath, ...parts)) };
   const vscode = {
@@ -105,7 +107,7 @@ function harness(initialFile) {
     DiagnosticSeverity: { Error: 0, Warning: 1 },
     Hover: class {},
     CompletionItem: class { constructor(label) { this.label = label; } },
-    ConfigurationTarget: { WorkspaceFolder: 3, Global: 1 },
+    ConfigurationTarget: { WorkspaceFolder: 3, Workspace: 2, Global: 1 },
     StatusBarAlignment: { Left: 1 },
     languages: {
       createDiagnosticCollection: () => ({ set(_u, items) { state.problems = items; }, delete() {}, dispose() {} }),
@@ -113,12 +115,12 @@ function harness(initialFile) {
       registerCompletionItemProvider: () => ({ dispose() {} }),
     },
     window: {
-      activeTextEditor: { document: activeDocument },
+      get activeTextEditor() { return state.focusInPanel ? undefined : { document: activeDocument }; },
       registerTreeDataProvider: () => ({ dispose() {} }),
       registerWebviewViewProvider: () => ({ dispose() {} }),
-      onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+      onDidChangeActiveTextEditor: (handler) => { state.editorChanged = handler; return { dispose() {} }; },
       createStatusBarItem: () => ({
-        set text(value) { state.status.text = value; }, get text() { return state.status.text; }, set tooltip(value) { state.status.tooltip = value; },
+        set text(value) { state.status.text = value; (state.texts ||= []).push(value); }, get text() { return state.status.text; }, set tooltip(value) { state.status.tooltip = value; },
         show() { state.status.visible = true; }, hide() { state.status.visible = false; }, dispose() {},
       }),
       createOutputChannel: () => ({
@@ -134,14 +136,15 @@ function harness(initialFile) {
       showInformationMessage: async (message) => { state.messages.push(message); settle(); return state.infoAction; },
     },
     workspace: {
+      onDidChangeConfiguration: () => ({ dispose() {} }),
       isTrusted: true,
-      textDocuments: [],
+      get textDocuments() { return state.openDocuments || []; },
       get workspaceFolders() { return state.workspaceFolders; },
       onDidOpenTextDocument: () => ({ dispose() {} }),
       onDidChangeTextDocument: () => ({ dispose() {} }),
       onDidCloseTextDocument: () => ({ dispose() {} }),
       onDidSaveTextDocument: () => ({ dispose() {} }),
-      getConfiguration: () => ({ get: (key) => (key === "executable" ? binary : key === "devicesDir" ? devices : key === "checkOnSave" ? true : ""), update: async () => {} }),
+      getConfiguration: () => ({ get: (key) => (key === "executable" ? binary : key === "devicesDir" ? devices : key === "checkOnSave" ? true : ""), update: async (key, value, target) => { (state.updates ||= []).push([key, value, target]); } }),
       getWorkspaceFolder: () => undefined,
       fs: {
         stat: async (uri) => fs.statSync(uri.fsPath),
@@ -368,4 +371,45 @@ test("Configurar PIC en un programa suelto crea su pyxpic.toml y compila", async
   assert.deepEqual(h.errors, []);
   const built = execFileSync(binary, ["build", "--project", path.join(dir, "pyxpic.toml"), "--devices-dir", devices], { cwd: dir, encoding: "utf8" });
   assert.match(built, /blink\.hex/);
+});
+
+test("la extensión se activa con un archivo C abierto al arrancar", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic c "));
+  const file = path.join(dir, "main.c");
+  fs.writeFileSync(file, "void main(void) { }\n");
+  // regresion: activate usaba `deviceKey` (para leer los fusibles del PIC de un .c) antes de definirla y la extension no se activaba
+  assert.doesNotThrow(() => harness(file, "c"));
+});
+
+test("con el foco en un panel (Salida) la extensión sigue usando el último archivo abierto", async () => {
+  const dir = makeProject("conpanel");
+  const h = harness(path.join(dir, "main.py"));
+  assert.match(h.status.text, /proyecto conpanel/);
+  // al grabar se abre el panel Salida: VS Code deja de tener un editor activo
+  h.focusInPanel = true;
+  await h.run("pyxpic.check");
+  assert.match(h.messages.pop(), /comprobación terminada/, "el comando sigue encontrando el programa");
+  assert.match(h.shows.at(-1).text, /main\.py: ok/);
+});
+
+test("el PIC del botón COM sigue al perfil de destino también con un archivo C abierto", async () => {
+  const dir = makeProject("conc");
+  const toml = path.join(dir, "pyxpic.toml");
+  fs.writeFileSync(path.join(dir, "main.c"), "int main(void) { return 0; }");
+  fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace("main.py", "main.c").replace(/PIC16F887/g, "PIC12F675"));
+  const h = harness(path.join(dir, "main.c"), "c");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok((h.texts || []).some((t) => /COM \(.*\/12F675\)/.test(t)), `textos: ${(h.texts || []).join(" | ")}`);
+});
+
+test("el ajuste k150.chip de PicBrnCraft se sincroniza con el PIC del perfil de destino", async () => {
+  const dir = makeProject("sync");
+  const toml = path.join(dir, "pyxpic.toml");
+  fs.writeFileSync(path.join(dir, "main.c"), "int main(void) { return 0; }");
+  fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace("main.py", "main.c").replace(/PIC16F887/g, "PIC12F675"));
+  globalThis.__initialFolders = [{ uri: { fsPath: dir, scheme: "file" }, name: "sync", index: 0 }];
+  const h = harness(path.join(dir, "main.c"), "c");
+  globalThis.__initialFolders = undefined;
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok((h.updates || []).some(([key, value]) => key === "chip" && value === "12F675"), JSON.stringify(h.updates));
 });
