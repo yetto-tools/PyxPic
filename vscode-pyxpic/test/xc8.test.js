@@ -238,3 +238,22 @@ test("generar Device Packs usa el .atpack de ~/.mchp_packs y pide solo los PIC q
   assert.deepEqual(runs[1].slice(2, 3), ["PIC12F683"]);
   assert.ok(!runs[1].includes("--force"));
 });
+
+test("una extracción de DFP vacía se rehace en vez de reutilizarse", async () => {
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), "dfp-vacio-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-vacio-"));
+  fs.mkdirSync(path.join(home, ".mchp_packs"));
+  fs.writeFileSync(path.join(home, ".mchp_packs", "Microchip.PIC10-12Fxxx_DFP.1.0.atpack"), "");
+  fs.mkdirSync(path.join(store, "Microchip.PIC10-12Fxxx_DFP.1.0")); // quedó vacía
+  let extracted = 0;
+  const run = async (_tool, args) => {
+    extracted += 1;
+    const partial = args[args.indexOf("-C") + 1] || args[args.indexOf("-d") + 1];
+    fs.mkdirSync(path.join(partial, "xc8", "pic", "dat", "ini"), { recursive: true });
+    fs.mkdirSync(path.join(partial, "edc"), { recursive: true });
+    fs.writeFileSync(path.join(partial, "xc8", "pic", "dat", "ini", "pic12f675.ini"), "");
+    return {};
+  };
+  await xc8.resolveDfp("12F675", undefined, store, run, home).catch(() => undefined);
+  assert.ok(extracted >= 1, "se volvió a extraer");
+});

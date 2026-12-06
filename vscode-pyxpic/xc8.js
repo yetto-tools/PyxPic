@@ -134,7 +134,9 @@ async function resolveDfp(device, configured, store, run = runTool, home = os.ho
 async function extractFrom(packs, device, store, run) {
   for (const pack of packs) {
     const target = path.join(store, path.parse(pack).name);
-    if (!fs.existsSync(target)) {
+    // una carpeta vacía (extracción interrumpida o limpiada) no se reutiliza
+    if (!fs.existsSync(target) || !fs.readdirSync(target).length) {
+      fs.rmSync(target, { recursive: true, force: true });
       // se extrae aparte y se renombra al final: una extracción a medias no se reutiliza
       const partial = `${target}.partial`;
       fs.rmSync(partial, { recursive: true, force: true });
