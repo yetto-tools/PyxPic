@@ -70,7 +70,7 @@ function activate(context) {
     ["$(zap) Grabar", "pyxpic.buildAndFlash", "PyxPic: compilar y grabar en el PIC con el K150 (PicBrnCraft)"],
     ["$(plug) COM", "pyxpic.k150Port", "PyxPic: elegir el puerto COM del grabador K150 o el simulador"],
     ["$(terminal) Serial", "pyxpic.serial.focus", "PyxPic: abrir la terminal serial"],
-    ["$(trash) Limpiar", "pyxpic.clean", "PyxPic: borrar los .hex que PyxPic generó"],
+    ["$(trash) Limpiar", "pyxpic.clean", "PyxPic: vaciar la carpeta build"],
   ].map(([text, command, tooltip], index) => {
     const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99 - index);
     const key = { "pyxpic.check": "V", "pyxpic.build": "B", "pyxpic.buildAndFlash": "F", "pyxpic.k150Port": "K", "pyxpic.serial.focus": "S", "pyxpic.clean": "C" }[command];
@@ -431,33 +431,54 @@ function activate(context) {
     await context.workspaceState.update(BUILT, [...new Set([...builtFiles(), resolved])]);
   }
 
-  async function clean() {
-    const known = builtFiles();
-    const existing = known.filter((file) => fs.existsSync(file));
-    if (existing.length === 0) {
-      if (known.length) await context.workspaceState.update(BUILT, []);
-      void vscode.window.showInformationMessage("PyxPic: no hay archivos .hex generados que limpiar.");
-      return;
-    }
-    const names = existing.map((file) => path.basename(file)).join(", ");
-    const choice = await vscode.window.showWarningMessage(`PyxPic: se borrarán ${existing.length} archivo(s) .hex generados por la compilación: ${names}`, { modal: true, detail: existing.join(String.fromCharCode(10)) }, "Limpiar");
-    if (choice !== "Limpiar") return;
-    const failed = [];
-    for (const file of existing) {
+  // Limpiar vacía las carpetas `build` del proyecto (las de las carpetas abiertas y la del archivo activo): todo lo que contienen, no solo
+  // los .hex. Solo cuenta una carpeta llamada exactamente `build` y que no sea un enlace; los .hex que PyxPic recuerda fuera de ella también se borran.
+  function buildDirs() {
+    const roots = (vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath);
+    const doc = activeEditor()?.document;
+    if (doc && doc.uri.scheme === "file") roots.push(path.dirname(doc.uri.fsPath));
+    const dirs = new Set();
+    for (const root of roots) {
+      const dir = path.join(root, "build");
       try {
-        fs.unlinkSync(file);
-        const asm = asmfile.asmPath(file);
-        if (fs.existsSync(asm) && asmfile.generated(asm)) fs.unlinkSync(asm);
-      } catch (error) {
-        failed.push(`${file}: ${error.message}`);
+        const stat = fs.lstatSync(dir);
+        if (stat.isDirectory() && !stat.isSymbolicLink()) dirs.add(path.resolve(dir));
+      } catch {
+        // sin carpeta build
       }
     }
-    await context.workspaceState.update(BUILT, known.filter((file) => failed.some((line) => line.startsWith(`${file}:`))));
+    return [...dirs];
+  }
+
+  async function clean() {
+    const known = builtFiles();
+    const dirs = buildDirs();
+    const inBuild = (file) => dirs.some((dir) => path.resolve(file).toLowerCase().startsWith(dir.toLowerCase() + path.sep));
+    const targets = [];
+    for (const dir of dirs) for (const entry of fs.readdirSync(dir)) targets.push(path.join(dir, entry));
+    for (const file of known) if (fs.existsSync(file) && !inBuild(file)) targets.push(file);
+    if (targets.length === 0) {
+      if (known.length) await context.workspaceState.update(BUILT, []);
+      void vscode.window.showInformationMessage("PyxPic: no hay nada que limpiar en build\.");
+      return;
+    }
+    const shown = targets.slice(0, 40).join(String.fromCharCode(10)) + (targets.length > 40 ? String.fromCharCode(10) + `… y ${targets.length - 40} más` : "");
+    const choice = await vscode.window.showWarningMessage(`PyxPic: se borrará todo el contenido de build (${targets.length} elemento(s)).`, { modal: true, detail: shown }, "Limpiar");
+    if (choice !== "Limpiar") return;
+    const failed = [];
+    for (const target of targets) {
+      try {
+        fs.rmSync(target, { recursive: true, force: true });
+      } catch (error) {
+        failed.push(`${target}: ${error.message}`);
+      }
+    }
+    await context.workspaceState.update(BUILT, known.filter((file) => fs.existsSync(file)));
     output.clear();
-    output.appendLine(`PyxPic clean: ${existing.length - failed.length} archivo(s) borrados${failed.length ? `, ${failed.length} con error` : ""}`);
-    existing.filter((file) => !failed.some((line) => line.startsWith(`${file}:`))).forEach((file) => output.appendLine(`  borrado ${file}`));
+    output.appendLine(`PyxPic clean: ${targets.length - failed.length} elemento(s) borrados${failed.length ? `, ${failed.length} con error` : ""}`);
+    targets.filter((target) => !failed.some((line) => line.startsWith(`${target}:`))).forEach((target) => output.appendLine(`  borrado ${target}`));
     failed.forEach((line) => output.appendLine(`  no se pudo borrar ${line}`));
-    void vscode.window.showInformationMessage(failed.length ? "PyxPic: no se pudieron borrar todos los archivos. Consulta la salida PyxPic." : `PyxPic: limpieza terminada (${existing.length} archivo(s)).`);
+    void vscode.window.showInformationMessage(failed.length ? "PyxPic: no se pudieron borrar todos los elementos. Consulta la salida PyxPic." : `PyxPic: limpieza terminada (${targets.length} elemento(s)).`);
   }
 
   async function run(kind, targetDocument, quiet = false) {
