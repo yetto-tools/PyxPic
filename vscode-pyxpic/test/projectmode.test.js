@@ -88,7 +88,7 @@ test("el informe JSON de la CLI real se lee y cada perfil se puede elegir", () =
 function harness(initialFile, languageId = "python") {
   const state = {
     commands: new Map(), executed: [], messages: [], errors: [], saveDialogs: 0, saveTo: undefined, openQueue: [], pickQueue: [], pickItems: [],
-    outputText: "", shows: [], status: { text: "", visible: false }, shown: [], inputs: [], errorAction: undefined, workspaceFolders: undefined,
+    outputText: "", shows: [], status: { text: "", visible: false }, shown: [], inputs: [], errorAction: undefined, workspaceFolders: globalThis.__initialFolders,
     workspaceState: new Map(), problems: [], done: undefined,
   };
   const activeDocument = { uri: { scheme: "file", fsPath: initialFile }, languageId, isDirty: false, version: 1 };
@@ -107,7 +107,7 @@ function harness(initialFile, languageId = "python") {
     DiagnosticSeverity: { Error: 0, Warning: 1 },
     Hover: class {},
     CompletionItem: class { constructor(label) { this.label = label; } },
-    ConfigurationTarget: { WorkspaceFolder: 3, Global: 1 },
+    ConfigurationTarget: { WorkspaceFolder: 3, Workspace: 2, Global: 1 },
     StatusBarAlignment: { Left: 1 },
     languages: {
       createDiagnosticCollection: () => ({ set(_u, items) { state.problems = items; }, delete() {}, dispose() {} }),
@@ -144,7 +144,7 @@ function harness(initialFile, languageId = "python") {
       onDidChangeTextDocument: () => ({ dispose() {} }),
       onDidCloseTextDocument: () => ({ dispose() {} }),
       onDidSaveTextDocument: () => ({ dispose() {} }),
-      getConfiguration: () => ({ get: (key) => (key === "executable" ? binary : key === "devicesDir" ? devices : key === "checkOnSave" ? true : ""), update: async () => {} }),
+      getConfiguration: () => ({ get: (key) => (key === "executable" ? binary : key === "devicesDir" ? devices : key === "checkOnSave" ? true : ""), update: async (key, value, target) => { (state.updates ||= []).push([key, value, target]); } }),
       getWorkspaceFolder: () => undefined,
       fs: {
         stat: async (uri) => fs.statSync(uri.fsPath),
@@ -400,4 +400,16 @@ test("el PIC del botón COM sigue al perfil de destino también con un archivo C
   const h = harness(path.join(dir, "main.c"), "c");
   await new Promise((r) => setTimeout(r, 1500));
   assert.ok((h.texts || []).some((t) => /COM \(.*\/12F675\)/.test(t)), `textos: ${(h.texts || []).join(" | ")}`);
+});
+
+test("el ajuste k150.chip de PicBrnCraft se sincroniza con el PIC del perfil de destino", async () => {
+  const dir = makeProject("sync");
+  const toml = path.join(dir, "pyxpic.toml");
+  fs.writeFileSync(path.join(dir, "main.c"), "int main(void) { return 0; }");
+  fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace("main.py", "main.c").replace(/PIC16F887/g, "PIC12F675"));
+  globalThis.__initialFolders = [{ uri: { fsPath: dir, scheme: "file" }, name: "sync", index: 0 }];
+  const h = harness(path.join(dir, "main.c"), "c");
+  globalThis.__initialFolders = undefined;
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok((h.updates || []).some(([key, value]) => key === "chip" && value === "12F675"), JSON.stringify(h.updates));
 });

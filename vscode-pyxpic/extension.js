@@ -91,6 +91,15 @@ function activate(context) {
     const port = k150Config.get("port");
     const simulate = k150Config.get("simulate");
     const chip = current?.device || k150Config.get("chip");
+    // PicBrnCraft muestra su ajuste `k150.chip` en su propio botón: se mantiene igual al PIC del proyecto (ajuste del espacio de trabajo)
+    const wanted = k150.chipName(current?.device);
+    if (wanted && k150Config.get("chip") !== wanted && vscode.workspace.workspaceFolders?.length) {
+      try {
+        await k150Config.update("chip", wanted, vscode.ConfigurationTarget.Workspace);
+      } catch {
+        // sin permiso para escribir el ajuste: el botón de PyxPic sigue mostrando el PIC correcto
+      }
+    }
     portButton.text = k150.portText(port, chip, simulate);
     sidebarView?.setK150Info(k150.portLabel(port, chip, simulate));
     portButton.tooltip = `Puerto: ${simulate ? "simulador" : port || "lo detecta PicBrnCraft"} · PIC: ${k150.chipName(chip) || "sin declarar"}. PyxPic: elegir o cambiar el puerto COM del grabador K150 o el simulador · Ctrl+Alt+P K`;
