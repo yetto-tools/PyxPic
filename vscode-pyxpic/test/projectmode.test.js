@@ -115,10 +115,10 @@ function harness(initialFile, languageId = "python") {
       registerCompletionItemProvider: () => ({ dispose() {} }),
     },
     window: {
-      activeTextEditor: { document: activeDocument },
+      get activeTextEditor() { return state.focusInPanel ? undefined : { document: activeDocument }; },
       registerTreeDataProvider: () => ({ dispose() {} }),
       registerWebviewViewProvider: () => ({ dispose() {} }),
-      onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+      onDidChangeActiveTextEditor: (handler) => { state.editorChanged = handler; return { dispose() {} }; },
       createStatusBarItem: () => ({
         set text(value) { state.status.text = value; }, get text() { return state.status.text; }, set tooltip(value) { state.status.tooltip = value; },
         show() { state.status.visible = true; }, hide() { state.status.visible = false; }, dispose() {},
@@ -379,4 +379,15 @@ test("la extensión se activa con un archivo C abierto al arrancar", () => {
   fs.writeFileSync(file, "void main(void) { }\n");
   // regresion: activate usaba `deviceKey` (para leer los fusibles del PIC de un .c) antes de definirla y la extension no se activaba
   assert.doesNotThrow(() => harness(file, "c"));
+});
+
+test("con el foco en un panel (Salida) la extensión sigue usando el último archivo abierto", async () => {
+  const dir = makeProject("conpanel");
+  const h = harness(path.join(dir, "main.py"));
+  assert.match(h.status.text, /proyecto conpanel/);
+  // al grabar se abre el panel Salida: VS Code deja de tener un editor activo
+  h.focusInPanel = true;
+  await h.run("pyxpic.check");
+  assert.match(h.messages.pop(), /comprobación terminada/, "el comando sigue encontrando el programa");
+  assert.match(h.shows.at(-1).text, /main\.py: ok/);
 });
