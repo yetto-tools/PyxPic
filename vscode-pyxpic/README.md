@@ -1,6 +1,6 @@
 # PyxPic IDE para VS Code
 
-**Versión de la extensión: 0.1.62.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
+**Versión de la extensión: 0.1.63.** VS Code muestra este número en el resumen y desde el manifiesto de la extensión en la vista Extensiones.
 
 Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el host; no necesita GPASM ni XC8 para crear, comprobar y compilar proyectos.
 
@@ -15,7 +15,7 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 
 ## Grabar con un K150
 
-La barra de estado tiene siempre **Verificar**, **Compilar**, **Grabar**, **COM** (puerto del K150), **Serial** y **Limpiar**. Atajos: `Ctrl+Alt+P` y después `V`, `B`, `F`, `K`, `S` o `C`, en ese orden.
+La barra de estado tiene siempre **Verificar**, **Compilar**, **Grabar**, **COM** (puerto del K150), **Serial** y **Limpiar** (vacía todo el contenido de la carpeta `build`). Atajos: `Ctrl+Alt+P` y después `V`, `B`, `F`, `K`, `S` o `C`, en ese orden.
 
 La sección **Grabador K150** de la barra lateral y el botón ⚡ **Compilar y grabar** (editor, panel y barra de estado) graban el PIC. Necesitan la extensión [PicBrnCraft](https://github.com/yetto-tools/PicBrnCraft/releases/latest) 0.4.0 o posterior, que trae el programador; PyxPic no habla con la placa.
 
