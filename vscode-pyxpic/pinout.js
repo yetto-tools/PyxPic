@@ -192,19 +192,20 @@ function readyHtml(model) {
   <p class="source">Fuente del Device Pack: ${escapeHtml(packageInfo.source)}</p>`;
 }
 
-function html(webview, extensionUri, model) {
+function html(webview, extensionUri, model, expanded = false) {
   const css = webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionUri, "media", "pinout.css"));
   const nonce = crypto.randomBytes(16).toString("base64");
   const content = model.kind === "ready" ? readyHtml(model) : `<section class="empty"><h1>Pinout no disponible</h1><p>${escapeHtml(model.message)}</p><button type="button" data-command="selectDevices">Configurar Device Packs</button></section>`;
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic: Pinout</title></head><body><main>${content}</main><script nonce="${nonce}">const vscode=acquireVsCodeApi();const fit=()=>{const wrap=document.querySelector('.diagram-wrap');const pkg=wrap&&wrap.querySelector('.package');if(!pkg)return;const z=Math.min(1,wrap.clientWidth/500);pkg.style.width=z<1?'500px':'';pkg.style.zoom=z<1?String(z):'';};new ResizeObserver(fit).observe(document.body);fit();const labels={digital:'Digital',analog:'Digital y analógico',power:'Alimentación',input:'Solo entrada'};document.addEventListener('change',(event)=>{const picker=event.target.closest('select[data-command]');if(!picker)return;vscode.postMessage({command:picker.dataset.command,device:picker.dataset.command==='selectDevice'?picker.value:undefined,packageName:picker.dataset.command==='selectPackage'?picker.value:undefined});});document.addEventListener('click',(event)=>{const command=event.target.closest('[data-command]');if(command&&command.tagName!=='SELECT'){vscode.postMessage({command:command.dataset.command});return;}const pin=event.target.closest('.pin');if(!pin)return;const old=document.querySelector('.pin.selected');if(old){old.classList.remove('selected');old.setAttribute('aria-pressed','false');}pin.classList.add('selected');pin.setAttribute('aria-pressed','true');document.querySelector('#detail-number').textContent=pin.dataset.number;document.querySelector('#detail-name').textContent=pin.dataset.name;document.querySelector('#detail-functions').textContent=pin.dataset.functions;for(const key of ['registers','current','levels','pullup','snippet']){document.querySelector('#detail-'+key).textContent=pin.dataset[key];document.querySelector('#detail-'+key+'-row').hidden=!pin.dataset[key];}const kind=document.querySelector('#detail-kind');kind.textContent=labels[pin.dataset.kind];kind.dataset.kind=pin.dataset.kind;const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;document.querySelectorAll('.pin-detail > *').forEach((part,index)=>part.animate(calm?[{opacity:.4},{opacity:1}]:[{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:calm?120:170,delay:calm?0:index*25,easing:'cubic-bezier(0.16, 1, 0.3, 1)',fill:'backwards'}));});</script></body></html>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic: Pinout</title></head><body${expanded ? ' data-expanded="1"' : ""}><main>${content}</main><script nonce="${nonce}">const vscode=acquireVsCodeApi();const fit=()=>{const wrap=document.querySelector('.diagram-wrap');const pkg=wrap&&wrap.querySelector('.package');if(!pkg)return;const z=Math.min(document.body.dataset.expanded?2.5:1,wrap.clientWidth/500);pkg.style.width=z!==1?'500px':'';pkg.style.zoom=z!==1?String(z):'';};new ResizeObserver(fit).observe(document.body);fit();const labels={digital:'Digital',analog:'Digital y analógico',power:'Alimentación',input:'Solo entrada'};document.addEventListener('change',(event)=>{const picker=event.target.closest('select[data-command]');if(!picker)return;vscode.postMessage({command:picker.dataset.command,device:picker.dataset.command==='selectDevice'?picker.value:undefined,packageName:picker.dataset.command==='selectPackage'?picker.value:undefined});});document.addEventListener('click',(event)=>{const command=event.target.closest('[data-command]');if(command&&command.tagName!=='SELECT'){vscode.postMessage({command:command.dataset.command});return;}const pin=event.target.closest('.pin');if(!pin)return;const old=document.querySelector('.pin.selected');if(old){old.classList.remove('selected');old.setAttribute('aria-pressed','false');}pin.classList.add('selected');pin.setAttribute('aria-pressed','true');document.querySelector('#detail-number').textContent=pin.dataset.number;document.querySelector('#detail-name').textContent=pin.dataset.name;document.querySelector('#detail-functions').textContent=pin.dataset.functions;for(const key of ['registers','current','levels','pullup','snippet']){document.querySelector('#detail-'+key).textContent=pin.dataset[key];document.querySelector('#detail-'+key+'-row').hidden=!pin.dataset[key];}const kind=document.querySelector('#detail-kind');kind.textContent=labels[pin.dataset.kind];kind.dataset.kind=pin.dataset.kind;const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;document.querySelectorAll('.pin-detail > *').forEach((part,index)=>part.animate(calm?[{opacity:.4},{opacity:1}]:[{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:calm?120:170,delay:calm?0:index*25,easing:'cubic-bezier(0.16, 1, 0.3, 1)',fill:'backwards'}));});</script></body></html>`;
 }
 
 function register(vscode, context, currentDevice) {
   let view;
+  let panel;
   let latestRequest;
   let visibleCatalog = [];
   const render = async () => {
-    if (!view) return;
+    if (!view && !panel) return;
     const request = Symbol();
     latestRequest = request;
     const current = await currentDevice();
@@ -212,27 +213,37 @@ function register(vscode, context, currentDevice) {
     visibleCatalog = catalogDevices(current.devicesDir);
     const selected = context.workspaceState.get("pyxpic.pinout.deviceOverride");
     const selectedPackage = context.workspaceState.get("pyxpic.pinout.packageOverride");
-    view.webview.html = html(view.webview, context.extensionUri, resolveModel({ catalog: visibleCatalog, detected: current.detected, selectedName: selected, selectedPackage, notice: current.notice }));
+    const model = resolveModel({ catalog: visibleCatalog, detected: current.detected, selectedName: selected, selectedPackage, notice: current.notice });
+    if (view) view.webview.html = html(view.webview, context.extensionUri, model);
+    if (panel) panel.webview.html = html(panel.webview, context.extensionUri, model, true);
+  };
+  const onMessage = async (message) => {
+    if (message?.command === "selectDevices") await vscode.commands.executeCommand("pyxpic.selectDevices");
+    if (message?.command === "selectDevice" && typeof message.device === "string" && (message.device === "" || visibleCatalog.some((entry) => entry.name === message.device))) {
+      await context.workspaceState.update("pyxpic.pinout.deviceOverride", message.device || undefined);
+    }
+    if (message?.command === "selectPackage" && typeof message.packageName === "string") {
+      await context.workspaceState.update("pyxpic.pinout.packageOverride", message.packageName || undefined);
+    }
+    await render();
   };
   const provider = {
     resolveWebviewView(webviewView) {
       view = webviewView;
       view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "media")] };
-      view.webview.onDidReceiveMessage(async (message) => {
-        if (message?.command === "selectDevices") await vscode.commands.executeCommand("pyxpic.selectDevices");
-        if (message?.command === "selectDevice" && typeof message.device === "string" && (message.device === "" || visibleCatalog.some((entry) => entry.name === message.device))) {
-          await context.workspaceState.update("pyxpic.pinout.deviceOverride", message.device || undefined);
-        }
-        if (message?.command === "selectPackage" && typeof message.packageName === "string") {
-          await context.workspaceState.update("pyxpic.pinout.packageOverride", message.packageName || undefined);
-        }
-        await render();
-      }, undefined, context.subscriptions);
+      view.webview.onDidReceiveMessage(onMessage, undefined, context.subscriptions);
       void render();
     },
   };
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("pyxpic.pinout", provider, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("pyxpic.pinout.expand", () => {
+      if (panel) { panel.reveal(); return; }
+      panel = vscode.window.createWebviewPanel("pyxpic.pinoutFull", "Pinout", vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "media")] });
+      panel.webview.onDidReceiveMessage(onMessage, undefined, context.subscriptions);
+      panel.onDidDispose(() => { panel = undefined; });
+      void render();
+    }),
     vscode.commands.registerCommand("pyxpic.pinout", () => vscode.commands.executeCommand("pyxpic.pinout.focus")),
     vscode.window.onDidChangeActiveTextEditor(() => { void render(); }),
   );

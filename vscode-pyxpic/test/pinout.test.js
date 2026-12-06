@@ -146,3 +146,29 @@ test("el bloque del chip se reduce entero con zoom en paneles angostos", () => {
   assert.doesNotMatch(css, /@container \(max-width/);
   assert.match(pinout.html({ cspSource: "x", asWebviewUri: (v) => v }, "ext", { kind: "empty", message: "m" }), /pkg\.style\.zoom/);
 });
+
+test("«Ver pinout completo» abre el pinout en una pestaña y lo mantiene al día", async () => {
+  const commands = new Map();
+  let created;
+  const vscode = {
+    Uri: { joinPath: (...p) => p.join("/") },
+    ViewColumn: { Active: -1 },
+    window: {
+      registerWebviewViewProvider: () => ({ dispose() {} }),
+      onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+      createWebviewPanel: (id, title, column) => {
+        created = { id, title, column, webview: { html: "", cspSource: "x", asWebviewUri: (v) => v, onDidReceiveMessage: () => ({ dispose() {} }) }, onDidDispose() {}, reveal() {} };
+        return created;
+      },
+    },
+    commands: { registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; }, executeCommand() {} },
+  };
+  const context = { subscriptions: [], extensionUri: "ext", workspaceState: { get: () => undefined, update: async () => {} } };
+  const registerPinout = require("../pinout").register(vscode, context, async () => ({ devicesDir: path.resolve(__dirname, "../../devices"), detected: { name: "PIC16F887", source: "x" } }));
+  commands.get("pyxpic.pinout.expand")();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(created.title, "Pinout");
+  assert.match(created.webview.html, /data-expanded="1"/);
+  assert.match(created.webview.html, /PIC16F887/);
+  assert.ok(registerPinout.refresh);
+});

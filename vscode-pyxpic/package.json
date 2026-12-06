@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.55 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.55",
+  "description": "v0.1.56 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.56",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -66,6 +66,7 @@
       { "command": "pyxpic.openProject", "title": "PyxPic: Abrir proyecto" },
       { "command": "pyxpic.openFile", "title": "PyxPic: Abrir archivo" },
       { "command": "pyxpic.pinout", "title": "PyxPic: Ver pinout" },
+      { "command": "pyxpic.pinout.expand", "title": "PyxPic: Ver pinout completo", "icon": "$(screen-full)" },
       { "command": "pyxpic.selectTarget", "title": "PyxPic: Perfil de destino" },
       { "command": "pyxpic.retarget", "title": "PyxPic: Configurar PIC (chip, reloj y ajustes)", "icon": "$(settings-gear)" },
       { "command": "pyxpic.projectCheck", "title": "PyxPic: Revisar proyecto" },
@@ -101,6 +102,7 @@
       { "command": "pyxpic.buildAndFlash", "when": "resourceExtname =~ /^\\.(c|C|s|S|asm|ASM)$/", "group": "navigation" }
     ],
     "view/title": [
+      { "command": "pyxpic.pinout.expand", "when": "view == pyxpic.pinout", "group": "navigation" },
       { "command": "pyxpic.check", "when": "view == pyxpic.actions", "group": "navigation@1" },
       { "command": "pyxpic.build", "when": "view == pyxpic.actions", "group": "navigation@2" },
       { "command": "pyxpic.clean", "when": "view == pyxpic.actions", "group": "navigation@3" },
