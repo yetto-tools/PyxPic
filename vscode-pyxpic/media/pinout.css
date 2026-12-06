@@ -59,7 +59,7 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
 .pin.digital { --kind: var(--digital); } .pin.analog { --kind: var(--analog); } .pin.power { --kind: var(--power); } .pin.input { --kind: var(--input); }
 .pin { color: var(--kind); }
 .pin .pin-copy strong { color: var(--text); }
-.chip { position: relative; display: grid; align-content: center; justify-items: center; margin: 0 var(--space-1); border: 1px solid var(--text); background: var(--surface-raised); }
+.chip { position: relative; padding-top: 16px; display: grid; align-content: center; justify-items: center; margin: 0 var(--space-1); border: 1px solid var(--text); background: var(--surface-raised); }
 .chip strong { overflow: hidden; max-height: 180px; writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: 0.06em; text-overflow: ellipsis; white-space: nowrap; }
 .chip span:not(.notch) { display: none; margin-top: var(--space-4); color: var(--muted); font: 10px var(--vscode-editor-font-family); }
 .notch { position: absolute; top: -1px; left: 50%; width: 26px; height: 13px; border: 1px solid var(--text); border-top: 0; border-radius: 0 0 14px 14px; background: var(--surface); transform: translateX(-50%); }
@@ -86,4 +86,25 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
   .chip span:not(.notch) { display: block; }
   .pin-copy small { font-size: 10px; }
   .port-label { font-size: 10px; }
+}
+/* Panel angosto (< 430 px): no cabe el chip con los pines a los dos lados sin recortar los nombres. Se pasa a una lista de los pines en orden
+   (1, 2, 3...), con el número delante y las funciones en varias líneas si hace falta. */
+@container (max-width: 429px) {
+  .package { display: block; }
+  .chip { display: none; }
+  .pin-bank { display: flex; flex-direction: column; }
+  .pin-bank:last-child, .port-group.right { flex-direction: column-reverse; }
+  .port-group.right { display: flex; }
+  .port-group { grid-template-rows: none; }
+  .port-group.left, .port-group.right { padding: 0 0 0 20px; }
+  .port-group.right .port-brace { right: auto; left: 0; border-right: 0; border-left: 1px solid currentColor; border-radius: 4px 0 0 4px; }
+  .port-group.right .port-label { right: auto; left: 9px; transform: translateY(-50%) rotate(180deg); }
+  .port-group.no-port { min-height: 0; }
+  .pin { height: auto; min-height: 28px; padding: 3px var(--space-1); }
+  .pin-left, .pin-right { justify-content: flex-start; text-align: left; }
+  .pin-left .pin-number { order: -1; margin: 0 var(--space-2) 0 0; }
+  .pin-right .pin-number { margin: 0 var(--space-2) 0 0; }
+  .pin::after { display: none; }
+  .pin-copy { flex: 1; }
+  .pin-copy small { overflow: visible; font-size: 10px; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 }

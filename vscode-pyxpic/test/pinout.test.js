@@ -131,3 +131,17 @@ test("el PIC12F675 (generado desde el DFP) se dibuja con GPIO y TRISIO", () => {
   assert.match(output, /GPIO&lt;0&gt; · TRISIO&lt;0&gt;|GPIO<0> · TRISIO<0>/);
   assert.doesNotMatch(output, /PORTGP/);
 });
+
+test("un pin de alimentación sin funciones no se describe como GPIO", () => {
+  const catalog = pinout.catalogDevices(path.resolve(__dirname, "../../devices"));
+  const model = pinout.resolveModel({ catalog, detected: { name: "PIC12F675", source: "x" } });
+  const output = pinout.html({ cspSource: "vscode-webview:", asWebviewUri: (value) => value }, "extension", model);
+  assert.match(output, /id="detail-functions">Alimentación</);
+  assert.doesNotMatch(output, /data-functions="GPIO digital"[^>]*data-kind="power"|Funciones: GPIO digital[^"]*"[^>]*power/);
+  assert.match(output, /data-functions="Alimentación"/);
+});
+
+test("el CSS pasa a una lista cuando el panel es angosto", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../media/pinout.css"), "utf8");
+  assert.match(css, /@container \(max-width: 429px\)[\s\S]*\.chip \{ display: none; \}/);
+});
