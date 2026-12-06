@@ -80,3 +80,20 @@ fn retarget_dry_run_and_unknown_device() {
     let o = pyxpic(&d, &["project", "retarget", "16F999"]);
     assert!(!o.status.success() && text(&o).contains("disponibles"), "{}", text(&o));
 }
+
+#[test]
+fn a_c_project_can_move_to_a_pack_without_a_pyxpic_backend() {
+    // PIC12F675: Device Pack generado desde el DFP, sin backend de PyxPic; su C lo compila XC8, asi que el cambio no compila nada
+    let d = project("xc8-only");
+    std::fs::write(d.join("main.c"), "#include <xc.h>\nvoid main(void) { for (;;) { } }\n").unwrap();
+    let toml = read(&d, "pyxpic.toml").replace("main.py", "main.c");
+    std::fs::write(d.join("pyxpic.toml"), toml).unwrap();
+    let o = pyxpic(&d, &["project", "retarget", "PIC12F675", "--clock", "Internal 4MHz"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("se compila con XC8"), "{}", text(&o));
+    assert!(read(&d, "pyxpic.toml").contains("PIC12F675"));
+    // con un programa Python el mismo cambio se rechaza: no hay compilador para ese chip
+    let p = project("xc8-python");
+    let o = pyxpic(&p, &["project", "retarget", "PIC12F675", "--clock", "Internal 4MHz", "--dry-run"]);
+    assert!(!o.status.success(), "{}", text(&o));
+}
