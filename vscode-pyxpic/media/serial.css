@@ -1,33 +1,72 @@
 :root {
   --text: var(--vscode-panel-foreground, var(--vscode-foreground)); --muted: var(--vscode-descriptionForeground);
-  --border: var(--vscode-panel-border);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, #8884));
+  --ok: var(--vscode-testing-iconPassed, #2ea043); --bad: var(--vscode-errorForeground, #f14c4c);
   color: var(--text); font: 12px/1.45 var(--vscode-font-family);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--vscode-panel-background, var(--vscode-editor-background)); }
-main { display: flex; flex-direction: column; height: 100%; padding: 6px 12px 0; gap: 6px; }
+main { display: flex; flex-direction: column; height: 100%; min-width: 0; }
 p { margin: 0; }
-.send { display: flex; gap: 6px; }
-.send input { flex: 1; min-width: 0; }
-.send select { width: auto; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+[hidden] { display: none !important; }
+
+/* barra de conexión */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.group { display: flex; align-items: center; gap: 6px; }
+.spacer { flex: 1 1 8px; }
+.state { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); white-space: nowrap; }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: 0.6; }
+.dot[data-state="running"] { background: var(--ok); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.dot[data-state="error"] { background: var(--bad); opacity: 1; }
+#status { overflow: hidden; text-overflow: ellipsis; }
+
 label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
 label.check { gap: 6px; }
-select, input[type="text"] { padding: 3px 5px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--border)); font: inherit; }
-input[type="text"] { width: 100%; }
-button { padding: 4px 10px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; font: inherit; cursor: pointer; }
-button:hover { background: var(--vscode-button-hoverBackground); }
+select, input[type="text"] { height: 24px; padding: 2px 6px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 2px; font: inherit; }
+select:disabled, input:disabled { opacity: 0.55; }
+input[type="text"] { min-width: 0; }
+#port { min-width: 150px; max-width: 260px; }
+#baud { width: 84px; }
+input.invalid { border-color: var(--bad); outline-color: var(--bad); }
+:is(select, input, button, summary):focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; padding: 0 10px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; border-radius: 2px; font: inherit; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+button:disabled { opacity: 0.5; cursor: default; }
 button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-button.icon { padding: 4px 7px; }
-button[hidden] { display: none; }
-#status { margin-left: auto; color: var(--muted); }
-.more summary { cursor: pointer; color: var(--muted); }
-.more .bar { margin-top: 6px; }
+button.secondary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+button.stop { background: var(--vscode-statusBarItem-errorBackground, #c72e0f); color: var(--vscode-statusBarItem-errorForeground, #fff); }
+button.icon { width: 26px; padding: 0; color: var(--text); background: transparent; }
+button.icon:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, #8883); }
+button.icon[aria-pressed="true"], button.icon[aria-expanded="true"] { background: var(--vscode-toolbar-activeBackground, #8884); }
+svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+
+/* opciones de visualización */
+.options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--vscode-editorWidget-background, transparent); }
+.options input[type="text"] { width: 190px; }
 .hint { color: var(--muted); font-size: 11px; }
-.log { flex: 1; min-height: 60px; padding: 4px 0; overflow: auto; font: var(--vscode-editor-font-size, 12px)/1.4 var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
-.log .error { color: var(--vscode-errorForeground); }
+.hint code { font-family: var(--vscode-editor-font-family, monospace); }
+
+/* registro */
+.logbox { position: relative; flex: 1; min-height: 60px; display: flex; }
+.log { flex: 1; min-width: 0; padding: 4px 12px; overflow: auto; font: var(--vscode-editor-font-size, 12px)/1.4 var(--vscode-editor-font-family, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.log:empty::before { content: "Sin datos todavía. Elige el puerto y pulsa Conectar; lo que envíe el PIC aparece aquí."; color: var(--muted); font-family: var(--vscode-font-family); font-size: 12px; }
+.log .error { color: var(--bad); }
 .log .info { color: var(--muted); }
-.notice { padding: 6px 9px; color: var(--muted); }
-.notice.error { color: var(--vscode-errorForeground); }
+.log .tx { color: var(--vscode-terminal-ansiCyan, var(--vscode-textLink-foreground)); }
+.jump { position: absolute; right: 18px; bottom: 8px; box-shadow: 0 1px 4px #0006; }
+
+/* pie: contador y avisos */
+.footer { display: flex; align-items: center; gap: 12px; min-height: 18px; padding: 0 12px; color: var(--muted); font-size: 11px; }
+.footer .warn { color: var(--vscode-editorWarning-foreground, #cca700); }
+
+/* envío */
+.send { display: flex; gap: 6px; padding: 6px 12px 8px; border-top: 1px solid var(--border); }
+.send input { flex: 1; min-width: 0; font-family: var(--vscode-editor-font-family, monospace); }
+.send select { width: auto; }
+
+@media (max-width: 560px) {
+  #port { min-width: 110px; }
+  .state { order: 9; flex: 1 1 100%; }
+}
