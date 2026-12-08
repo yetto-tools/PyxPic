@@ -15,6 +15,7 @@
 
   const steps = () => (s.kind === "new" ? ["Tipo", "Dispositivo", "Lenguaje", "Reloj", "Carpeta", "Resumen"] : s.kind === "mplab" ? ["Tipo", "Proyecto MPLAB X", "Resumen"] : ["Tipo", "Dispositivo", "Archivo .hex", "Carpeta", "Resumen"]);
   const stepName = () => steps()[s.step];
+  const fmt = (h) => (h >= 1e6 ? `${+(h / 1e6).toPrecision(7)} MHz` : h >= 1e3 ? `${+(h / 1e3).toPrecision(7)} kHz` : `${h} Hz`);
   const target = () => `${s.parent}${s.parent?.includes("\\") ? "\\" : "/"}${s.name}`;
 
   function canNext() {
@@ -66,7 +67,12 @@
   function clockStep() {
     const choice = s.clocks.find((c) => c.value === s.clock?.source);
     return `<div class="form"><div class="field"><label for="clk">Fuente de reloj</label><select id="clk" data-field="source">${s.clocks.map((c) => `<option value="${esc(c.value)}"${c.value === s.clock?.source ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select>${choice?.detail ? `<small>${esc(choice.detail)}</small>` : ""}</div>
-      <div class="field"><label for="hz">Frecuencia</label>${choice?.hz ? `<select id="hz" data-field="hz">${choice.hz.map((h) => `<option value="${h}"${Number(s.clock.hz) === h ? " selected" : ""}>${h >= 1e6 ? `${h / 1e6} MHz` : `${h / 1e3} kHz`}</option>`).join("")}</select>` : `<input id="hz" data-field="hz" type="number" min="1" value="${esc(s.clock?.hz)}"><small>En Hz: 4000000 para 4 MHz, 20000000 para 20 MHz.</small>`}</div></div>
+      <div class="field"><label for="hz">Frecuencia</label>${choice?.hz
+        ? `<select id="hz" data-field="hz">${choice.hz.map((h) => `<option value="${h}"${Number(s.clock.hz) === h ? " selected" : ""}>${fmt(h)}</option>`).join("")}</select>`
+        : choice?.options?.length
+          ? `<div class="freq"><select id="hz" data-field="hzList">${choice.options.map((h) => `<option value="${h}"${!s.otherHz && Number(s.clock.hz) === h ? " selected" : ""}>${fmt(h)}</option>`).join("")}<option value="__other"${s.otherHz || !choice.options.includes(Number(s.clock.hz)) ? " selected" : ""}>Otra frecuencia…</option></select>${s.otherHz || !choice.options.includes(Number(s.clock.hz)) ? `<input class="freq-other" data-field="hz" type="number" min="${choice.range.min}" max="${choice.range.max}" value="${esc(s.clock?.hz)}" aria-label="Otra frecuencia en Hz">` : ""}</div>`
+          : `<input id="hz" data-field="hz" type="number" min="1" value="${esc(s.clock?.hz)}">`}
+        ${choice?.range ? `<small>Rango seguro: ${fmt(choice.range.min)} a ${fmt(choice.range.max)} · ${choice.range.confirmed ? esc(choice.range.source) : `sin confirmar · ${esc(choice.range.source)}`}</small>` : choice && !choice.hz ? "<small>Sin límites del datasheet para este PIC (su Device Pack no los tiene).</small>" : ""}</div></div>
       <p class="hint">Los fusibles, el resto del reloj y los periféricos se ajustan después en el Code Configurator.</p>`;
   }
 
@@ -161,7 +167,12 @@
     else if (t.dataset.field === "openConfigurator") s.openConfigurator = t.checked;
     else if (t.dataset.field === "source") {
       const c = s.clocks.find((x) => x.value === t.value);
-      s.clock = { source: t.value, hz: c?.hz ? Math.max(...c.hz) : s.clock?.hz || 4000000 };
+      // al cambiar de modo, la frecuencia queda en una válida para ese modo (la más alta de la lista)
+      s.otherHz = false;
+      s.clock = { source: t.value, hz: c?.hz ? Math.max(...c.hz) : c?.options?.length ? (c.options.includes(Number(s.clock?.hz)) ? Number(s.clock.hz) : Math.max(...c.options)) : s.clock?.hz || 4000000 };
+    } else if (t.dataset.field === "hzList") {
+      s.otherHz = t.value === "__other";
+      if (!s.otherHz) s.clock = { ...s.clock, hz: Number(t.value) };
     } else if (t.dataset.field === "hz") s.clock = { ...s.clock, hz: Number(t.value) };
     else return;
     render();

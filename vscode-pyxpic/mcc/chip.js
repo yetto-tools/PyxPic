@@ -198,7 +198,7 @@ function interrupts(a, registers) {
 }
 
 /** El chip listo para el configurador: registros, pines, bloques y fusibles. */
-function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice } = {}) {
+function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet } = {}) {
   const a = makeAccess(edc.registers);
   const pkgs = packages(edc, pyxpicPins);
   const pins = pkgs[0]?.pins || [];
@@ -231,6 +231,8 @@ function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice } = {}) {
     vdd: edc.vdd,
     memory: edc.memory,
     source: edc.source,
+    // valores del datasheet que el .atpack no trae (VDD, capacitores del cristal...): devices/<pic>/datasheet.json
+    datasheet: pyxpicDatasheet,
     packages: pkgs,
     pins,
     registers: edc.registers,

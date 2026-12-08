@@ -289,6 +289,36 @@ function register(vscode, context, deps = {}) {
         save(session);
         break;
       }
+      case "pin": {
+        // una opción del menú de una pata del encapsulado: GPIO, canal del ADC, función de un periférico o de System
+        const a = m.action || {};
+        if (a.kind === "gpio") {
+          const now = state.pins?.[m.pin]?.gpio;
+          S.setValue(state, "PINS", `${m.pin}.gpio`, now === a.dir ? undefined : a.dir);
+        } else if (a.kind === "adc") {
+          const error = state.modules.ADC ? undefined : S.addModule(state, chip, "ADC");
+          if (error) void vscode.window.showWarningMessage(error);
+          else {
+            const list = new Set((state.modules.ADC.channels || []).map(Number));
+            if (list.has(a.channel)) list.delete(a.channel);
+            else list.add(a.channel);
+            state.modules.ADC.channels = [...list].sort((x, y) => x - y);
+            session.selected = "ADC";
+          }
+        } else if (a.kind === "module") {
+          const error = state.modules[a.id] ? undefined : S.addModule(state, chip, a.id);
+          if (error) void vscode.window.showWarningMessage(error);
+          else {
+            for (const [key, value] of Object.entries(a.set || {})) S.setValue(state, a.id, key, value);
+            session.selected = a.id;
+          }
+        } else if (a.kind === "system") {
+          S.setValue(state, "SYSTEM", a.key, a.value);
+          session.selected = "SYSTEM";
+        } else if (a.kind === "select") session.selected = a.id;
+        save(session);
+        break;
+      }
       case "openUrl":
         // solo documentos de Microchip que trae el .pdsc del pack (datasheet, erratas, manuales)
         if (/^https:\/\/(ww1|www)\.microchip\.com\//.test(m.url || "")) await vscode.env.openExternal(vscode.Uri.parse(m.url));

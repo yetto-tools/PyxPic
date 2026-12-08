@@ -251,7 +251,8 @@ test("reloj: los límites salen del Device Pack (datasheet), no se inventan", ()
   S.setValue(s, "SYSTEM", "clock.source", "XT");
   assert.equal(S.SYSTEM.fitClock(c876, s.system), "4 MHz");
   const hz = S.SYSTEM.form(c876, s.system).find((f) => f.key === "clock.hz");
-  assert.ok(hz.options.every((o) => !/20MHz|8MHz/.test(o.value)), "solo se sugieren frecuencias de XT");
+  assert.ok(hz.options.every((o) => o.value >= 100e3 && o.value <= 4e6), "solo frecuencias de XT");
+  assert.equal(hz.type, "freq");
   assert.match(hz.hint, /Rango seguro XT: 100 kHz a 4 MHz/);
   // 16F877A sin Device Pack de PyxPic: el .atpack no trae límites y se dice
   const c877 = chip("pic16f877a", { withPack: false });
@@ -265,4 +266,47 @@ test("reloj: los límites salen del Device Pack (datasheet), no se inventan", ()
   assert.ok(S.resolve(c675, s675).messages.some((m) => /típicos, sin confirmar/.test(m.text)));
   // sin Device Pack tampoco se inventan las frecuencias del oscilador interno
   assert.equal(chip("pic16f887", { withPack: false }).blocks.osc.internal.kind, "unknown");
+});
+
+test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y capacitores del datasheet", () => {
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  S.setValue(s, "SYSTEM", "clock.source", "HS");
+  S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+  // HS del 16F876A: de 4 a 20 MHz, todas las comerciales, no solo el máximo
+  const options = S.SYSTEM.form(c, s.system).find((f) => f.key === "clock.hz").options.map((o) => o.value);
+  for (const hz of [4e6, 8e6, 10e6, 11059200, 16e6, 20e6]) assert.ok(options.includes(hz), String(hz));
+  assert.ok(options.every((hz) => hz >= 4e6 && hz <= 20e6));
+  // BOREN = ON por omisión: D001A garantiza hasta 14 MHz
+  let r = S.resolve(c, s);
+  assert.ok(r.messages.some((m) => m.level === "warning" && /hasta 14 MHz con BOREN = ON \(D001A/.test(m.text)));
+  assert.match(r.results.SYSTEM.info.find((i) => /Capacitores del cristal/.test(i.label)).value, /C1 15-33 pF · C2 15-33 pF \(HS 20 MHz\)/);
+  S.setValue(s, "SYSTEM", "config.BOREN", "OFF");
+  r = S.resolve(c, s);
+  assert.ok(!r.messages.some((m) => /D001A/.test(m.text)));
+  // D001: 4,0 a 5,5 V
+  S.setValue(s, "SYSTEM", "clock.vdd", 3.3);
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /VDD = 3.3 V está fuera de 4 a 5.5 V \(D001/.test(m.text)));
+  // reloj externo en OSC1 con HS (figura 14-2): OSC2 abierta y sin capacitores
+  S.setValue(s, "SYSTEM", "clock.vdd", 5);
+  S.setValue(s, "SYSTEM", "clock.external", true);
+  r = S.resolve(c, s);
+  assert.ok(r.results.SYSTEM.info.some((i) => /Reloj externo \(figura 14-2/.test(i.label)));
+  assert.ok(!r.results.SYSTEM.info.some((i) => /Capacitores/.test(i.label)));
+});
+
+test("menú de la pata: GPIO y cada función de la pata con el módulo que la usa", () => {
+  const { buildView } = require("../mcc/view");
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  S.addModule(s, c, "PWM1");
+  const pins = buildView(c, s, S.resolve(c, s)).package.pins;
+  const labels = (n) => pins.find((p) => p.name === n).options.map((o) => o.label);
+  assert.ok(labels("RC2").some((l) => /CCP1 en uso por PWM1/.test(l)));
+  assert.ok(labels("RA0").some((l) => /Usar como AN0 → ADC/.test(l)));
+  assert.ok(labels("RC6").some((l) => /Usar como TX → USART/.test(l)));
+  assert.ok(labels("RC3").some((l) => /SCL → I2C/.test(l)) && labels("RC3").some((l) => /SCK → SPI/.test(l)));
+  assert.ok(labels("MCLR").some((l) => /MCLR/.test(l)));
+  assert.ok(labels("RB3").some((l) => /PGM → programación en bajo voltaje/.test(l)));
+  assert.deepEqual(pins.find((p) => p.name === "RA4").options.find((o) => /T0CKI/.test(o.label)).action, { kind: "module", id: "TMR0", set: { clock: "t0cki" } });
 });

@@ -124,6 +124,12 @@ function clockChoices(chip) {
     kind: s.kind,
     detail: s.desc,
     hz: s.kind === "internal" ? osc.internal?.values?.map((v) => v.hz) : undefined,
+    // las frecuencias comerciales que caben en el rango del modo según el datasheet (Device Pack), y el rango
+    ...(() => {
+      const range = s.kind === "internal" ? undefined : S.SYSTEM.rangeFor(chip, s);
+      const all = require("./variants/crystals.json").hz;
+      return range ? { options: all.filter((h) => h >= range.min && h <= range.max), range: { min: range.min, max: range.max, source: range.source, confirmed: range.confirmed } } : {};
+    })(),
   }));
 }
 

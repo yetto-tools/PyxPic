@@ -81,8 +81,57 @@ function grid(chip, state, resolved) {
   return { ports, rows: visible, used: [...assignments.keys()], conflicts: [...conflicts] };
 }
 
+/**
+ * Qué se puede hacer con una pata desde su menú: GPIO y cada función que tiene (del EDC), con el módulo que la usa.
+ * Una función cuyo módulo no está se ofrece igual: elegirla agrega el módulo (como arrastrarlo desde Device Resources).
+ */
+function pinOptions(chip, state, resolved, pin, claims) {
+  const available = new Set(S.catalogFor(chip).map((m) => m.id));
+  const has = (id) => available.has(id);
+  const added = (id) => !!state.modules[id];
+  const mine = (module, fn) => claims.some((c) => c.module === module && (!fn || c.fn === fn));
+  const out = [];
+  const option = (o) => out.push(o);
+  if (pin.port && !pin.power) {
+    const gpio = state.pins?.[pin.name]?.gpio;
+    option({ label: `${gpio === "in" ? "Quitar" : "Usar como"} GPIO de entrada`, action: { kind: "gpio", dir: "in" }, active: gpio === "in" });
+    if (!pin.inputOnly) option({ label: `${gpio === "out" ? "Quitar" : "Usar como"} GPIO de salida`, action: { kind: "gpio", dir: "out" }, active: gpio === "out" });
+  }
+  const module = (id, fn, label, set) => {
+    if (!has(id)) return;
+    const active = added(id) && mine(id, fn);
+    option({ label: active ? `${fn} en uso por ${id} (abrir)` : `Usar como ${fn} → ${label || id}${added(id) ? "" : " (lo agrega)"}`, action: { kind: "module", id, set: active ? undefined : set }, active });
+  };
+  // las funciones de la pata; su nombre también cuenta si no es de un puerto (MCLR, OSC1...)
+  for (const key of pin.keys.filter((k, i) => i > 0 || !pin.port)) {
+    let m;
+    if ((m = /^AN(\d+)$/.exec(key)) && has("ADC")) {
+      const on = (state.modules.ADC?.channels || []).map(Number).includes(Number(m[1]));
+      option({ label: `${on ? "Quitar" : "Usar como"} ${key} → ADC${added("ADC") ? "" : " (lo agrega)"}`, action: { kind: "adc", channel: Number(m[1]) }, active: on });
+    } else if ((m = /^CCP(\d)$/.exec(key))) {
+      module(`PWM${m[1]}`, key, `PWM${m[1]}`);
+      module(`CCP${m[1]}`, key, `CCP${m[1]} (captura/comparación)`);
+    } else if (/^P1A$/.test(key)) module("PWM1", "CCP1", "PWM1 (ECCP)");
+    else if (/^(TX|RX|CK|DT)$/.test(key)) module("EUSART", /^(TX|CK)$/.test(key) ? "TX" : "RX", chip.blocks.uart?.kind);
+    else if (/^(SCL|SDA)$/.test(key)) module("I2C", key, "I2C (MSSP)");
+    else if (/^(SCK|SDI|SDO)$/.test(key)) module("SPI", key, "SPI (MSSP)");
+    else if (key === "T0CKI") module("TMR0", key, "TMR0 con reloj externo", { clock: "t0cki" });
+    else if (key === "T1CKI") module("TMR1", key, "TMR1 con reloj externo", { clock: "t1cki" });
+    else if (/^T1OS[OI]|^T1OSCI$/.test(key)) module("TMR1", "T1OSO", "TMR1 con cristal de 32 kHz", { clock: "t1osc" });
+    else if (key === "INT") module("EXT_INT", key, "INT (interrupción externa)");
+    else if (/^(C\d?OUT|C\d?IN[+-]?|C12IN\d-|CMP\d)$/.test(key)) module("CMP", key, "Comparadores");
+    else if (/^C?VREF$/.test(key) && !/^VREF[+-]$/.test(key)) module("VREF", key, "Referencia de voltaje", { output: true });
+    else if (/^VREF[+-]$/.test(key) && has("ADC")) option({ label: `Usar como ${key} → referencia externa del ADC`, action: { kind: "module", id: "ADC", set: { vref: key === "VREF-" ? "ext+-" : "ext+" } }, active: mine("ADC", key) });
+    else if (key === "MCLR") option({ label: `${mine("SYSTEM", "MCLR") ? "MCLR en uso (abrir System Module)" : "Usar como MCLR (reset externo) → MCLRE = ON"}`, action: { kind: "system", key: "config.MCLRE", value: "ON" }, active: mine("SYSTEM", "MCLR") });
+    else if (key === "PGM") option({ label: "Usar como PGM → programación en bajo voltaje (LVP = ON)", action: { kind: "system", key: "config.LVP", value: "ON" }, active: mine("SYSTEM", "PGM") });
+    else if (/^(OSC1|OSC2|CLKIN|CLKOUT|CLKI|CLKO)$/.test(key)) option({ label: `${key}: se elige con la fuente de reloj (System Module)`, action: { kind: "select", id: "SYSTEM" }, active: mine("SYSTEM") });
+  }
+  // sin repetir la misma acción (T1OSO y T1OSI llevan a lo mismo)
+  return out.filter((o, i) => out.findIndex((x) => JSON.stringify(x.action) === JSON.stringify(o.action) && x.label === o.label) === i);
+}
+
 /** Las patas del encapsulado con su uso, para la Package View. */
-function packageView(chip, resolved) {
+function packageView(chip, state, resolved) {
   const pkg = chip.packages[0];
   const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
   const conflicts = new Set(resolved.results.PINS?.data.conflicts || []);
@@ -100,6 +149,7 @@ function packageView(chip, resolved) {
         modules: [...new Set(claims.map((c) => c.module))],
         analog: claims.some((c) => c.analog),
         state: conflicts.has(p.name) ? "conflict" : claims.length ? "used" : p.power ? "power" : "free",
+        options: pinOptions(chip, state, resolved, chip.pins.find((x) => x.name === p.name) || p, claims),
       };
     }),
   };
@@ -194,7 +244,7 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
     selected,
     composer: withManual(chip, composer(chip, state, resolved, selected) || composer(chip, state, resolved, "SYSTEM")),
     grid: grid(chip, state, resolved),
-    package: packageView(chip, resolved),
+    package: packageView(chip, state, resolved),
     pinTable: pinTable(chip, state, resolved),
     registers: registers(chip, resolved),
     configBits: (resolved.results.SYSTEM?.data.words || []).map((w) => ({ name: w.name, address: `0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, settings: w.settings })),

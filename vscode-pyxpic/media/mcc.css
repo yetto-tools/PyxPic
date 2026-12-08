@@ -314,3 +314,8 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .link-button { color: var(--vscode-textLink-foreground, var(--info)); }
 .composer > header .help { appearance: none; align-self: center; width: 22px; height: 22px; margin-left: auto; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--raised); color: var(--vscode-textLink-foreground, var(--info)); font-weight: 700; cursor: pointer; }
 .composer > header .help:hover { border-color: var(--focus); }
+.freq { display: flex; gap: var(--s2); }
+.freq select { flex: 1; }
+.freq .freq-other { width: 130px; font-family: var(--mono); }
+.popover button.active { color: var(--used); }
+.popover p { max-width: 360px; white-space: normal; }

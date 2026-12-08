@@ -10,6 +10,8 @@
   let composerTab = saved.composerTab || "easy";
   // secciones plegadas del Composer y módulos plegados de la Grid View (como los ▼ de MCC)
   const closed = new Set(saved.closed || []);
+  // campos de frecuencia en los que el usuario eligió "Otra frecuencia…"
+  const customFreq = new Set();
   let popover;
 
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -73,6 +75,15 @@
       case "time":
         control = `<input id="${id}" ${data} value="${esc(f.value)}" placeholder="1ms, 250us, 2s" spellcheck="false">`;
         break;
+      case "freq": {
+        // lista con todas las frecuencias válidas del modo; "Otra frecuencia…" abre un campo para escribir una propia
+        const listed = f.options.some((o) => Number(o.value) === Number(f.value));
+        const custom = customFreq.has(f.key) || !listed;
+        const select = `<select id="${id}" data-target="${esc(target)}" data-key="${esc(f.key)}" data-type="freqSelect">${f.options.map((o) => `<option value="${esc(o.value)}"${!custom && Number(o.value) === Number(f.value) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}<option value="__other"${custom ? " selected" : ""}>Otra frecuencia…</option></select>`;
+        const input = custom ? `<input class="freq-other" data-target="${esc(target)}" data-key="${esc(f.key)}" data-type="hz" value="${esc(f.display)}" placeholder="7.3728MHz, 32.768kHz" spellcheck="false" aria-label="${esc(f.label)}: otra frecuencia">` : "";
+        control = `<div class="freq">${select}${input}</div>`;
+        break;
+      }
       case "hz":
         control = `<input id="${id}" ${data} value="${esc(f.value)}" placeholder="20MHz, 32.768kHz, 4000000" spellcheck="false"${f.options ? ` list="${id}-list"` : ""}>${f.options ? `<datalist id="${id}-list">${f.options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</datalist>` : ""}`;
         break;
@@ -282,12 +293,13 @@
     closePopover();
     const name = button.dataset.pin;
     const p = view.package.pins.find((x) => x.name === name);
-    const grid = view.grid.rows.map((r, i) => ({ r, i })).filter(({ r }) => r.action && r.cells[name]);
-    if (!grid.length) return;
+    // todas las funciones de la pata: GPIO, canal del ADC, cada periférico que la usa y lo que depende de System
+    const options = p.options || [];
+    if (!options.length) return;
     popover = document.createElement("div");
     popover.className = "popover";
     popover.setAttribute("role", "menu");
-    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}</p>${grid.map(({ r, i }) => `<button role="menuitem" data-grid="${i}" data-pin="${esc(name)}">${r.cells[name] === "selected" ? "Quitar" : "Usar como"} ${esc(rowName(r, name))}</button>`).join("")}`;
+    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}${p.use ? ` · en uso: ${esc(p.use)}` : ""}</p>${options.map((o, i) => `<button role="menuitem" class="${o.active ? "active" : ""}" data-pin-option="${i}" data-pin="${esc(name)}">${o.active ? "✓ " : ""}${esc(o.label)}</button>`).join("")}`;
     document.body.appendChild(popover);
     const rect = button.getBoundingClientRect();
     popover.style.top = `${Math.min(window.innerHeight - popover.offsetHeight - 8, rect.bottom + 4)}px`;
@@ -317,6 +329,11 @@
       composerTab = t.dataset.ctab;
       remember();
       render();
+    } else if (t.dataset.pinOption !== undefined) {
+      const p = view.package.pins.find((x) => x.name === t.dataset.pin);
+      const o = p?.options?.[Number(t.dataset.pinOption)];
+      closePopover();
+      if (o) post({ type: "pin", pin: p.name, action: o.action });
     } else if (t.dataset.grid !== undefined) {
       const row = view.grid.rows[Number(t.dataset.grid)];
       closePopover();
@@ -347,6 +364,17 @@
       return;
     }
     if (!el.dataset.target) return;
+    if (el.dataset.type === "freqSelect") {
+      if (el.value === "__other") {
+        customFreq.add(el.dataset.key);
+        render();
+        app.querySelector(`.freq-other[data-key="${el.dataset.key}"]`)?.focus();
+        return;
+      }
+      customFreq.delete(el.dataset.key);
+      post({ type: "set", target: el.dataset.target, key: el.dataset.key, value: Number(el.value) });
+      return;
+    }
     if (el.dataset.type === "channel") {
       const values = [...app.querySelectorAll(`[data-type="channel"][data-key="${el.dataset.key}"]`)].filter((x) => x.checked).map((x) => Number(x.value));
       post({ type: "set", target: el.dataset.target, key: el.dataset.key, value: values });

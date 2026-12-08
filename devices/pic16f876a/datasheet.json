@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "description": "Valores del datasheet que el .atpack de Microchip no trae (características eléctricas y del oscilador). Los usa el Code Configurator; el compilador no lee este archivo. Cada dato cita el parámetro, la tabla o la figura y la página.",
+  "document": "DS39582C (PIC16F87XA)",
+  "supply": [
+    { "param": "D001", "page": 175, "vdd_min": 4.0, "vdd_max": 5.5, "fmax_hz": 20000000, "conditions": "PIC16F87XA, todas las configuraciones" },
+    { "param": "D001A", "page": 175, "vdd_min": "VBOR", "vdd_max": 5.5, "fmax_hz": 14000000, "when": { "BOREN": "ON" }, "conditions": "BOR encendido: el dispositivo funciona hasta el punto de disparo VBOR (nota 7)" }
+  ],
+  "vbor": { "param": "D005", "page": 175, "min": 3.65, "typ": 4.0, "max": 4.35 },
+  "crystal_caps": {
+    "table": "14-2",
+    "page": 146,
+    "note": "Solo orientativo: cada cristal tiene sus características, consulta al fabricante del cristal. Más capacitancia da más estabilidad pero alarga el arranque.",
+    "rows": [
+      { "mode": "LP", "hz": 32000, "c1": "33 pF", "c2": "33 pF" },
+      { "mode": "LP", "hz": 200000, "c1": "15 pF", "c2": "15 pF" },
+      { "mode": "XT", "hz": 200000, "c1": "47-68 pF", "c2": "47-68 pF" },
+      { "mode": "XT", "hz": 1000000, "c1": "15 pF", "c2": "15 pF" },
+      { "mode": "XT", "hz": 4000000, "c1": "15 pF", "c2": "15 pF" },
+      { "mode": "HS", "hz": 4000000, "c1": "15 pF", "c2": "15 pF" },
+      { "mode": "HS", "hz": 8000000, "c1": "15-33 pF", "c2": "15-33 pF" },
+      { "mode": "HS", "hz": 20000000, "c1": "15-33 pF", "c2": "15-33 pF" }
+    ]
+  },
+  "resonator_caps": {
+    "table": "14-1",
+    "page": 145,
+    "note": "Solo orientativo; resonadores sin capacitores integrados.",
+    "rows": [
+      { "mode": "XT", "hz": 455000, "c1": "68-100 pF", "c2": "68-100 pF" },
+      { "mode": "XT", "hz": 2000000, "c1": "15-68 pF", "c2": "15-68 pF" },
+      { "mode": "XT", "hz": 4000000, "c1": "15-68 pF", "c2": "15-68 pF" },
+      { "mode": "HS", "hz": 8000000, "c1": "10-68 pF", "c2": "10-68 pF" },
+      { "mode": "HS", "hz": 16000000, "c1": "10-22 pF", "c2": "10-22 pF" }
+    ]
+  },
+  "external_clock": { "figure": "14-2", "page": 145, "modes": ["HS", "XT", "LP"], "note": "Señal de reloj de otro circuito en OSC1; OSC2 queda abierta." }
+}

@@ -64,7 +64,7 @@ function defaults(chip) {
   const hz = source?.kind === "internal" && osc.internal?.values?.length ? Math.max(...osc.internal.values.map((v) => v.hz)) : 4e6;
   const config = {};
   for (const word of chip.config) for (const f of word.fields) if (f.name !== "FOSC" && !f.hidden) config[f.name] = defaultValue(word, f);
-  return { clock: { source: source?.value, hz }, config };
+  return { clock: { source: source?.value, hz, vdd: 5 }, config };
 }
 
 /** El nombre de cada campo -> valor numérico elegido, y la palabra completa. */
@@ -109,7 +109,10 @@ function resolve(chip, cfg) {
     else if (range && !range.confirmed) messages.push({ level: "warning", text: `Los límites del modo ${range.mode} de ${chip.device} están marcados en su Device Pack como típicos, sin confirmar con el datasheet: revísalos (${DATA}).` });
     else if (chip.blocks.osc.limits && !range && source.kind !== "internal") messages.push({ level: "warning", text: `El Device Pack de ${chip.device} no trae el rango del modo ${modeOf(source)}: agrégalo (${DATA}).` });
     if (source.kind === "internal" && chip.blocks.osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están en el .atpack (el EDC solo dice que existe IRCF): créalas en su Device Pack (${DATA}).` });
-    if (source.kind === "crystal") {
+    if (source.kind === "crystal" && externalIn(chip, cfg, source)) {
+      // un reloj de otro circuito en OSC1 con el modo LP/XT/HS (el 16F876A no tiene modo EC): OSC2 queda abierta
+      claims.push({ fn: "OSC1", dir: "in", label: "reloj externo" }, { fn: "OSC2", dir: "in", label: "abierta" });
+    } else if (source.kind === "crystal") {
       claims.push({ fn: "OSC1", dir: "in", label: "cristal" }, { fn: "OSC2", dir: "out", label: "cristal" });
     } else if (source.kind === "external" || source.kind === "rc") {
       claims.push({ fn: "OSC1", dir: "in", label: source.kind === "rc" ? "RC" : "reloj externo" });
@@ -135,6 +138,8 @@ function resolve(chip, cfg) {
     claims.push({ fn: chip.pinFor("PGC") ? "PGC" : "ICSPCLK", dir: "in", label: "depurador" }, { fn: chip.pinFor("PGD") ? "PGD" : "ICSPDAT", dir: "in", label: "depurador" });
   }
   if (setting("WDTE") === "ON") messages.push({ level: "warning", text: "El watchdog está encendido: el programa tiene que llamar a CLRWDT() con regularidad o el PIC se reinicia." });
+  const electrical = checkSupply(chip, cfg, hz, setting);
+  messages.push(...electrical.messages);
   return {
     claims,
     writes,
@@ -142,11 +147,73 @@ function resolve(chip, cfg) {
     info: [
       { label: "Reloj del sistema (Fosc)", value: calc.formatHz(hz) },
       { label: "Ciclo de instrucción (Fosc/4)", value: calc.formatTime(calc.tcy(hz)) },
+      ...electrical.info,
+      ...capacitorInfo(chip, cfg, source, hz),
       ...words.map((w) => ({ label: `${w.name} (${`0x${w.address.toString(16).toUpperCase()}`})`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}` })),
     ],
     messages,
     data: { hz, source, words },
   };
+}
+
+/** ¿Reloj de otro circuito en OSC1 con un modo de cristal? Solo si el datasheet del PIC lo admite para ese modo. */
+function externalIn(chip, cfg, source) {
+  const ext = chip.datasheet?.external_clock;
+  return !!cfg.clock.external && !!ext && ext.modes.includes(modeOf(source));
+}
+
+const ref = (doc, row) => `${row.param || (row.table ? `tabla ${row.table}` : `figura ${row.figure}`)}, ${doc} p.${row.page}`;
+
+/**
+ * VDD del circuito contra las características DC del datasheet (`datasheet.json` del Device Pack): rango de VDD y la
+ * frecuencia máxima de cada condición (en el 16F87XA, D001: 4,0-5,5 V hasta 20 MHz; D001A: con BOR, hasta 14 MHz).
+ */
+function checkSupply(chip, cfg, hz, setting) {
+  const ds = chip.datasheet;
+  const messages = [];
+  const info = [];
+  if (!ds?.supply?.length) {
+    messages.push({ level: "info", text: `El Device Pack de ${chip.device} no tiene datasheet.json: no se comprueban VDD, la frecuencia máxima por condición ni los capacitores del cristal (el .atpack no trae esos datos).` });
+    return { messages, info };
+  }
+  const vdd = Number(cfg.clock.vdd ?? 5);
+  const applies = (row) => !row.when || Object.entries(row.when).every(([k, v]) => setting(k) === v);
+  const vbor = ds.vbor;
+  for (const row of ds.supply.filter(applies)) {
+    const min = row.vdd_min === "VBOR" ? vbor?.max : row.vdd_min;
+    const where = ref(ds.document, row);
+    if (!row.when && (vdd < min || vdd > row.vdd_max)) {
+      messages.push({ level: "error", text: `VDD = ${vdd} V está fuera de ${min} a ${row.vdd_max} V (${where}: ${row.conditions}).` });
+    }
+    if (hz > row.fmax_hz) {
+      const cause = row.when ? ` con ${Object.entries(row.when).map(([k, v]) => `${k} = ${v}`).join(", ")}` : "";
+      messages.push({
+        level: row.when ? "warning" : "error",
+        text: `El datasheet garantiza hasta ${calc.formatHz(row.fmax_hz)}${cause} (${where}: ${row.conditions}); estás a ${calc.formatHz(hz)}.${row.when ? ` Apaga ${Object.keys(row.when).join(", ")} o baja la frecuencia.` : ""}`,
+      });
+    }
+    if (!row.when) info.push({ label: `VDD (${row.param})`, value: `${row.vdd_min} a ${row.vdd_max} V hasta ${calc.formatHz(row.fmax_hz)}` });
+  }
+  if (setting("BOREN") === "ON" && vbor) info.push({ label: `Brown-out VBOR (${vbor.param})`, value: `${vbor.min} / ${vbor.typ} / ${vbor.max} V` });
+  return { messages, info };
+}
+
+/** Capacitores recomendados del cristal o resonador (tablas del datasheet): la fila del modo con la frecuencia más cercana. */
+function capacitorInfo(chip, cfg, source, hz) {
+  const ds = chip.datasheet;
+  if (source?.kind !== "crystal" || !ds) return [];
+  if (externalIn(chip, cfg, source)) {
+    const e = ds.external_clock;
+    return [{ label: `Reloj externo (figura ${e.figure}, p.${e.page})`, value: e.note }];
+  }
+  const out = [];
+  for (const [what, table] of [["cristal", ds.crystal_caps], ["resonador", ds.resonator_caps]]) {
+    const rows = table?.rows.filter((r) => r.mode === source.crystal);
+    if (!rows?.length) continue;
+    const row = rows.reduce((best, r) => (Math.abs(Math.log(r.hz / hz)) < Math.abs(Math.log(best.hz / hz)) ? r : best));
+    out.push({ label: `Capacitores del ${what} (tabla ${table.table}, p.${table.page})`, value: `C1 ${row.c1} · C2 ${row.c2} (${source.crystal} ${calc.formatHz(row.hz)})` });
+  }
+  return out;
 }
 
 /** Secciones del System Module, como en MCC: cada ajuste de configuración va a la suya por su nombre. */
@@ -159,7 +226,8 @@ const GROUPS = [
 ];
 
 /** Frecuencias habituales de cristal y de reloj externo para el selector editable. */
-const COMMON_HZ = [32768, 100e3, 200e3, 455e3, 1e6, 2e6, 4e6, 4.194304e6, 6e6, 8e6, 10e6, 11.0592e6, 12e6, 16e6, 20e6];
+/** Frecuencias comerciales de cristal/resonador (un catálogo, no un dato del PIC): se ofrecen las que caben en el rango del modo. */
+const COMMON_HZ = require("../variants/crystals.json").hz;
 
 const cleanDesc = (text) => String(text || "").replace(/\s+bits?$/i, "").trim();
 
@@ -172,9 +240,10 @@ function form(chip, cfg) {
     : (() => {
         // solo se sugieren frecuencias dentro del rango seguro del modo, y el rango se muestra con su fuente
         const range = rangeFor(chip, source);
-        const options = (range ? fitting(range) : COMMON_HZ).map((h) => opt(calc.formatHz(h).replace(" ", ""), calc.formatHz(h)));
+        // una lista con todas las frecuencias del modo (HS del 16F876A: de 4 a 20 MHz), no solo el máximo; "Otra" deja escribir
+        const options = (range ? fitting(range) : COMMON_HZ).map((h) => opt(h, calc.formatHz(h)));
         const hint = range ? `Rango seguro ${range.mode}: ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} · ${range.confirmed ? range.source : `sin confirmar · ${range.source}`}` : undefined;
-        return { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : source?.kind === "rc" ? "Frecuencia de la red RC" : source?.kind === "internal" ? "Internal Clock" : "External Clock", type: "hz", value: calc.formatHz(hz).replace(" ", ""), options, hint, min: range?.min, max: range?.max };
+        return { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : source?.kind === "rc" ? "Frecuencia de la red RC" : source?.kind === "internal" ? "Internal Clock" : "External Clock", type: "freq", value: hz, display: calc.formatHz(hz).replace(" ", ""), options, hint, min: range?.min, max: range?.max };
       })();
   const fields = [
     { section: "Oscilador" },
@@ -182,6 +251,10 @@ function form(chip, cfg) {
     // como en MCC, la fuente se elige por su descripción; el nombre del valor de FOSC queda entre paréntesis
     { key: "clock.source", label: "Oscillator Select", type: "select", options: osc.sources.map((s) => opt(s.value, `${s.desc || s.value} (${s.value})`)) },
     freq,
+    // VDD del circuito: con datasheet.json se comprueba contra las características DC (D001, D001A...)
+    ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: chip.datasheet.supply.filter((r) => !r.when).map((r) => `${r.param}: ${r.vdd_min} a ${r.vdd_max} V hasta ${calc.formatHz(r.fmax_hz)} (${chip.datasheet.document} p.${r.page})`).join(" · ") }] : []),
+    // reloj de otro circuito en OSC1 con un modo de cristal (figura 14-2 en el 16F87XA): solo si el datasheet lo admite
+    ...(source?.kind === "crystal" && chip.datasheet?.external_clock?.modes.includes(source.crystal) ? [{ key: "clock.external", label: `Señal de reloj externa en OSC1, sin cristal (OSC2 abierta · figura ${chip.datasheet.external_clock.figure}, p.${chip.datasheet.external_clock.page})`, type: "bool", value: !!cfg.clock.external }] : []),
   ];
   const settings = chip.config.flatMap((w) => w.fields.filter((f) => !f.hidden && f.name !== "FOSC").map((f) => ({ f, word: w })));
   const grouped = new Map(GROUPS.map((g) => [g.title, []]));
