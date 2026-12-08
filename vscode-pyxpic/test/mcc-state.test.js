@@ -1,0 +1,167 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const calc = require("../mcc/calc");
+const { buildChip } = require("../mcc/chip");
+const S = require("../mcc/state");
+const G = require("../mcc/gen/c");
+
+const chip = (name) => {
+  const pins = path.join(__dirname, "..", "..", "devices", name, "pins.json");
+  return buildChip(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "mcc", `${name}.json`), "utf8")), { pyxpicPins: fs.existsSync(pins) ? JSON.parse(fs.readFileSync(pins, "utf8")) : undefined });
+};
+const close = (actual, expected, tolerance) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} no está cerca de ${expected}`);
+
+test("calc: baudios como en las tablas del datasheet", () => {
+  // DS39582 tabla 10-4: 9600 a 4 MHz con BRGH=1 -> SPBRG 25, +0,16 %
+  const b4 = calc.baud(4e6, 9600);
+  assert.deepEqual([b4.BRGH, b4.SPBRG], [1, 25]);
+  close(b4.error, 0.0016, 0.0001);
+  // 20 MHz, 9600: BRGH=1, SPBRG 129
+  assert.equal(calc.baud(20e6, 9600).SPBRG, 129);
+  // EUSART con BRG16 a 8 MHz y 115200: BRG16=1, BRGH=1, n=16 (+2,12 %)
+  const b8 = calc.baud(8e6, 115200, { brg16: true });
+  assert.deepEqual([b8.BRG16, b8.BRGH, b8.n], [1, 1, 16]);
+  assert.ok(calc.baud(32768, 115200).failed);
+});
+
+test("calc: timers, PWM, ADC e I2C", () => {
+  const t0 = calc.tmr0(4e6, { period: 1e-3 });
+  assert.deepEqual([t0.prescaler, t0.PSA, t0.PS, t0.reload], [4, 0, 1, 6]);
+  assert.equal(calc.tmr0(4e6, { period: 1 }).failed !== undefined, true);
+  const t1 = calc.tmr1(4e6, { period: 0.1 });
+  assert.deepEqual([t1.prescaler, t1.reload], [2, 65536 - 50000]);
+  const t2 = calc.tmr2(4e6, { period: 1e-3 });
+  close(t2.actual, 1e-3, 1e-9);
+  // PWM 1 kHz a 4 MHz: prescaler 4, PR2 249, 10 bits; 50 % -> 500
+  const p = calc.pwm(4e6, { frequency: 1000, duty: 50 });
+  assert.deepEqual([p.prescaler, p.PR2, p.dutyValue], [4, 249, 500]);
+  // ADC de 3 bits a 20 MHz: Fosc/32 da TAD 1,6 µs (el mínimo)
+  assert.equal(calc.adcClocks(20e6, 3).recommended.label, "Fosc/32");
+  assert.equal(calc.adcClocks(4e6, 2).recommended.label, "Fosc/8");
+  assert.equal(calc.i2c(4e6, 100000).SSPADD, 9);
+  assert.equal(calc.parseTime("250us"), 250e-6);
+  assert.equal(calc.parseHz("32.768kHz"), 32768);
+});
+
+test("estado: PWM agrega TMR2 y comparte el CCP con la captura", () => {
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  assert.equal(S.addModule(s, c, "PWM1"), undefined);
+  assert.ok(s.modules.TMR2, "PWM1 necesita TMR2");
+  assert.match(S.addModule(s, c, "CCP1"), /mismo hardware/);
+  assert.match(S.addModule(s, c, "SPI") || "", /^$/);
+  assert.match(S.addModule(s, c, "I2C"), /mismo hardware/);
+});
+
+test("estado: OPTION_REG combina TMR0 y las pull-ups sin choques", () => {
+  const c = chip("pic16f887");
+  const s = S.newState(c);
+  S.addModule(s, c, "TMR0");
+  S.setValue(s, "PINS", "RB1.gpio", "in");
+  S.setValue(s, "PINS", "RB1.wpu", true);
+  const r = S.resolve(c, s);
+  assert.ok(r.ok, JSON.stringify(r.messages));
+  const opt = r.registers.OPTION_REG;
+  assert.equal(opt.fieldValues.nRBPU, 0);
+  assert.equal(opt.fieldValues.T0CS, 0);
+  assert.deepEqual(opt.modules.sort(), ["PINS", "TMR0"]);
+  assert.equal(r.registers.WPUB.value, 0b10);
+  // las entradas analógicas quedan apagadas (ANSEL se resetea a 1)
+  assert.equal(r.registers.ANSEL.value, 0);
+  assert.equal(r.registers.ANSELH.value, 0);
+});
+
+test("estado: conflictos de patas y salidas en patas de solo entrada", () => {
+  const c = chip("pic16f887");
+  const s = S.newState(c);
+  S.addModule(s, c, "EUSART");
+  S.setValue(s, "PINS", "RC6.gpio", "out");
+  S.setValue(s, "PINS", "RE3.gpio", "out");
+  const r = S.resolve(c, s);
+  assert.ok(r.messages.some((m) => /Conflicto en RC6/.test(m.text)));
+  assert.ok(r.messages.some((m) => /RE3 solo puede ser entrada/.test(m.text)));
+  assert.equal(r.ok, false);
+});
+
+test("estado: la tabla PCFG del 16F876A elige el valor con menos patas analógicas de más", () => {
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  S.addModule(s, c, "ADC");
+  S.setValue(s, "ADC", "channels", [0]);
+  let r = S.resolve(c, s);
+  assert.equal(r.registers.ADCON1.fieldValues.PCFG, 14);
+  S.setValue(s, "ADC", "channels", [0, 1, 4]);
+  r = S.resolve(c, s);
+  assert.equal(r.registers.ADCON1.fieldValues.PCFG, 2);
+  // sin ADC todo PORTA es digital
+  S.removeModule(s, "ADC");
+  r = S.resolve(c, s);
+  assert.equal(r.registers.ADCON1.fieldValues.PCFG, 6);
+});
+
+test("estado: el reloj interno del 16F887 escribe IRCF y fija FOSC", () => {
+  const c = chip("pic16f887");
+  const s = S.newState(c);
+  assert.equal(s.system.clock.source, "INTRC_NOCLKOUT");
+  assert.equal(s.system.clock.hz, 8e6);
+  const r = S.resolve(c, s);
+  assert.equal(r.registers.OSCCON.fieldValues.IRCF, 7);
+  S.setValue(s, "SYSTEM", "clock.hz", 3e6);
+  assert.ok(S.resolve(c, s).messages.some((m) => /no da 3 MHz/.test(m.text)));
+});
+
+test("generador C: archivos de MCC Classic sin huecos", () => {
+  for (const [name, mods] of [["pic16f887", ["TMR0", "TMR1", "PWM1", "ADC", "EUSART", "I2C", "MEMORY", "EXT_INT", "CMP"]], ["pic16f876a", ["TMR2", "PWM2", "SPI", "VREF"]], ["pic16f628a", ["TMR0", "PWM1", "EUSART", "CMP", "MEMORY"]], ["pic12f675", ["TMR1", "ADC", "CMP", "MEMORY"]]]) {
+    const c = chip(name);
+    const s = S.newState(c);
+    for (const m of mods) assert.equal(S.addModule(s, c, m), undefined, `${name} ${m}`);
+    if (s.modules.TMR0) s.modules.TMR0.interrupt = true;
+    if (s.modules.EUSART) s.modules.EUSART.interrupt = true;
+    const r = S.resolve(c, s);
+    const files = G.generate(c, s, r);
+    for (const f of ["mcc.h", "mcc.c", "pin_manager.h", "pin_manager.c", "device_config.c", "interrupt_manager.h"]) assert.ok(files[`${G.DIR}/${f}`], `${name}: falta ${f}`);
+    for (const [file, text] of Object.entries(files)) {
+      assert.ok(!/undefined|NaN|\[object/.test(text), `${name} ${file} tiene un hueco:\n${text.split("\n").find((l) => /undefined|NaN|\[object/.test(l))}`);
+      assert.ok(text.startsWith(`// PIC: ${c.device.replace(/^PIC/, "")}`), `${file} no declara el PIC`);
+    }
+    assert.match(files[`${G.DIR}/device_config.c`], /#pragma config FOSC = /);
+  }
+});
+
+// Compila de verdad con el compilador de PyxPic si está construido (cargo build) y tiene el Device Pack.
+const repo = path.join(__dirname, "..", "..");
+const cli = path.join(repo, "target", "debug", process.platform === "win32" ? "pyxpic.exe" : "pyxpic");
+test("generador C: PyxPic compila el proyecto generado", { skip: !fs.existsSync(cli) && "sin target/debug/pyxpic" }, () => {
+  for (const [name, mods] of [["pic16f887", ["TMR0", "TMR1", "PWM1", "ADC", "EUSART", "I2C", "MEMORY", "EXT_INT"]], ["pic16f876a", ["TMR0", "PWM1", "PWM2", "ADC", "EUSART", "I2C", "MEMORY"]], ["pic16f628a", ["TMR0", "TMR2", "PWM1", "EUSART", "CMP", "MEMORY", "EXT_INT"]]]) {
+    const c = chip(name);
+    const s = S.newState(c);
+    for (const m of mods) S.addModule(s, c, m);
+    if (s.modules.TMR0) s.modules.TMR0.interrupt = true;
+    if (s.modules.EUSART) s.modules.EUSART.interrupt = true;
+    S.setValue(s, "PINS", "RB5.gpio", "out");
+    S.setValue(s, "PINS", "RB5.name", "LED");
+    const r = S.resolve(c, s);
+    assert.ok(r.ok, `${name}: ${JSON.stringify(r.messages.filter((m) => m.level === "error"))}`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic-mcc-"));
+    try {
+      for (const [file, text] of Object.entries(G.generate(c, s, r))) {
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        fs.writeFileSync(path.join(dir, file), text);
+      }
+      fs.writeFileSync(path.join(dir, "main.c"), G.mainTemplate(c, r).replace("// agrega aquí el código de la aplicación", "LED_Toggle();"));
+      fs.writeFileSync(path.join(dir, "pyxpic.toml"), '[project]\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
+      execFileSync(cli, ["build", "main.c", "--devices-dir", path.join(repo, "devices"), "-o", "out.hex"], { cwd: dir, stdio: "pipe" });
+      assert.ok(fs.existsSync(path.join(dir, "out.hex")), name);
+    } catch (error) {
+      assert.fail(`${name}: ${error.stdout || ""}${error.stderr || error.message}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
