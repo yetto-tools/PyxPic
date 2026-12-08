@@ -29,7 +29,7 @@ function register(vscode, context, deps) {
     panel.onDidDispose(() => (panel = undefined));
     panel.webview.html = html(panel.webview, context.extensionUri);
     const devicesDir = deps.devicesDir?.();
-    const list = () => devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: catalog.pyxpicSupports(d.name, devicesDir) }));
+    const list = () => devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: catalog.pyxpicSupports(d.name, devicesDir), supported: d.supported !== false, reason: d.reason }));
     // de dónde salen los PIC: los .atpack encontrados y las carpetas donde se buscaron
     const packInfo = () => ({ packs: packs.map((p) => ({ name: `${p.pack} ${p.version}`, path: p.file || p.dir, error: p.error })), folders: deps.packFolders?.() || [] });
     const parent = vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : require("node:os").homedir();

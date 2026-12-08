@@ -383,3 +383,5 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .grid .module-link { padding: 3px 4px 3px 8px; border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
 .grid .module-link:hover { text-decoration-color: currentColor; }
 .grid .module-head .fold { width: auto; padding: 3px 4px; color: var(--muted); }
+.device-list small.no { color: var(--muted); font-style: italic; }
+.device-list button:disabled { opacity: .55; cursor: not-allowed; }

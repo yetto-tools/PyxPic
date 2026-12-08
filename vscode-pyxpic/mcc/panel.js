@@ -26,8 +26,13 @@ function register(vscode, context, deps = {}) {
   // dónde se buscan los .atpack: pyxpic.dfpPath (un .atpack o una carpeta), ~/.mchp_packs y los packs de MPLAB X
   const packFolders = () => catalog.defaultFolders(vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined);
 
+  // la huella de los .atpack del último catálogo: si alguien pega o borra un pack, la siguiente lectura lo nota
+  let catalogSignature;
   const loadCatalog = (force) => {
+    const now = catalog.packSignature(packFolders());
+    if (catalogPromise && !force && now !== catalogSignature) force = true;
     if (!catalogPromise || force) {
+      catalogSignature = now;
       const folders = packFolders();
       catalogPromise = vscode.window
         .withProgress({ location: vscode.ProgressLocation.Notification, title: "PyxPic: leyendo los Device Family Packs de Microchip…" }, () => catalog.catalog({ folders, store: storeDir() }))
@@ -101,9 +106,15 @@ function register(vscode, context, deps = {}) {
         family = f;
       }
       const native = catalog.pyxpicSupports(d.name, devicesDir);
-      items.push({ label: d.name, description: native ? "compila con PyxPic y XC8" : "genera código para XC8", detail: `${d.pack} ${d.version}`, entry: d, picked: d.name === suggested });
+      // los de una arquitectura sin generadores (gama base, PIC16F1xxx, PIC18) se listan pero no se pueden elegir
+      if (d.supported === false) items.push({ label: `$(circle-slash) ${d.name}`, description: "aún no soportado", detail: `${d.reason} · ${d.pack} ${d.version}`, unsupported: d });
+      else items.push({ label: d.name, description: native ? "compila con PyxPic y XC8" : "genera código para XC8", detail: `${d.pack} ${d.version}`, entry: d, picked: d.name === suggested });
     }
     const pick = await vscode.window.showQuickPick(items, { title: "PyxPic Code Configurator: elige el PIC", placeHolder: suggested ? `Sugerido: ${suggested}` : "Escribe para filtrar (16F876A, 12F675…)", matchOnDescription: true });
+    if (pick?.unsupported) {
+      void vscode.window.showWarningMessage(`${pick.unsupported.name}: ${pick.unsupported.reason}. El configurador genera código para la gama media clásica (PIC10/12/16 de 14 bits).`);
+      return undefined;
+    }
     return pick?.entry;
   }
 
@@ -162,6 +173,10 @@ function register(vscode, context, deps = {}) {
       entry = devices.find((d) => d.name === saved.device);
       if (!entry) {
         void vscode.window.showErrorMessage(`${S.FILE} es para ${saved.device}, pero no hay un DFP de Microchip que lo traiga.`);
+        return;
+      }
+      if (entry.supported === false) {
+        void vscode.window.showErrorMessage(`${saved.device}: ${entry.reason}.`);
         return;
       }
     } else {
@@ -471,9 +486,46 @@ function register(vscode, context, deps = {}) {
     vscode.commands.registerCommand("pyxpic.mcc.packs", managePacks),
     // otra carpeta o .atpack en la configuración: el catálogo se vuelve a leer la próxima vez
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("pyxpic.dfpPath")) catalogPromise = undefined;
+      if (e.affectsConfiguration("pyxpic.dfpPath")) {
+        catalogPromise = undefined;
+        watchPacks();
+      }
     }),
+    { dispose: () => watchers.forEach((w) => w.close()) },
   );
+
+  // se vigilan las carpetas de packs: pegar o borrar un .atpack vuelve a leer el catálogo y avisa qué cambió
+  const watchers = [];
+  let watchTimer;
+  function watchPacks() {
+    watchers.splice(0).forEach((w) => w.close());
+    for (const folder of packFolders()) {
+      try {
+        if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue;
+        watchers.push(
+          fs.watch(folder, { persistent: false }, (event, file) => {
+            if (file && !/\.atpack$/i.test(String(file))) return;
+            clearTimeout(watchTimer);
+            // un .atpack grande tarda en copiarse: se espera a que la huella deje de cambiar
+            watchTimer = setTimeout(async () => {
+              if (!catalogPromise || catalog.packSignature(packFolders()) === catalogSignature) return;
+              const before = new Set((await catalogPromise).packs.map((p) => `${p.pack} ${p.version}`));
+              const after = await loadCatalog(true);
+              const added = after.packs.filter((p) => !before.has(`${p.pack} ${p.version}`));
+              const count = (p) => after.devices.filter((d) => d.pack === p.pack && d.version === p.version);
+              const text = added.length
+                ? `Se agregó ${added.map((p) => `${p.pack} ${p.version} (${count(p).length} PIC, ${count(p).filter((d) => d.supported).length} configurables)`).join(", ")}.`
+                : `Cambiaron los Device Family Packs: ${after.devices.length} PIC disponibles.`;
+              void vscode.window.showInformationMessage(`PyxPic: ${text}`);
+            }, 1500);
+          }),
+        );
+      } catch {
+        // una carpeta que no se puede vigilar (de red, sin permisos): queda la huella al abrir el configurador
+      }
+    }
+  }
+  watchPacks();
   // asistente de proyecto tipo MPLAB X: comparte el catálogo de DFP y al terminar puede abrir el configurador
   require("./wizard").register(vscode, context, { loadCatalog, devicesDir: deps.devicesDir, openConfigurator: open, managePacks, packFolders });
   return { open };

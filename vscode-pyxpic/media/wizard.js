@@ -37,14 +37,17 @@
   function deviceStep() {
     const families = [...new Set(s.devices.map((d) => d.family))];
     const q = s.filter.trim().toUpperCase().replace(/^PIC/, "");
-    const list = s.devices.filter((d) => (!s.family || d.family === s.family) && (!q || d.name.includes(q)));
+    const matches = s.devices.filter((d) => (!s.family || d.family === s.family) && (!q || d.name.includes(q)));
+    // los de arquitecturas sin generadores (gama base, PIC16F1xxx, PIC18) se ocultan salvo que se pidan
+    const hidden = matches.filter((d) => !d.supported).length;
+    const list = s.showUnsupported ? matches : matches.filter((d) => d.supported);
     const sum = s.summary;
     return `<div class="device-step">
       <div class="device-pick">
         <div class="filters"><input data-field="filter" value="${esc(s.filter)}" placeholder="Buscar: 16F876A, 12F675…" aria-label="Buscar PIC" spellcheck="false">
         <select data-field="family" aria-label="Familia"><option value="">Todas las familias (${s.devices.length})</option>${families.map((f) => `<option${s.family === f ? " selected" : ""}>${esc(f)}</option>`).join("")}</select></div>
-        <p class="hint packs-line">PIC de ${s.packs?.length ? s.packs.map((p) => esc(p.name)).join(", ") : "ningún .atpack"} · <button class="link" data-action="packs" title="${esc((s.packs || []).map((p) => p.path).join(" · ") || (s.folders || []).join(" · "))}">Descargar o elegir .atpack…</button></p>
-        <ul class="device-list" role="listbox" aria-label="PIC">${list.map((d) => `<li role="option" aria-selected="${s.device === d.name}"><button data-device="${esc(d.name)}" class="${s.device === d.name ? "selected" : ""}"><span>${esc(d.name)}</span><small class="${d.pyxpic ? "ok" : "xc8"}">${d.pyxpic ? "PyxPic + XC8" : "XC8"}</small></button></li>`).join("") || '<li class="empty">Ningún PIC coincide.</li>'}</ul>
+        <p class="hint packs-line">${hidden ? `<button class="link" data-action="toggleUnsupported">${s.showUnsupported ? "Ocultar" : "Mostrar"} ${hidden} no soportados</button> · ` : ""}PIC de ${s.packs?.length ? s.packs.map((p) => esc(p.name)).join(", ") : "ningún .atpack"} · <button class="link" data-action="packs" title="${esc((s.packs || []).map((p) => p.path).join(" · ") || (s.folders || []).join(" · "))}">Descargar o elegir .atpack…</button></p>
+        <ul class="device-list" role="listbox" aria-label="PIC">${list.map((d) => `<li role="option" aria-selected="${s.device === d.name}">${d.supported ? `<button data-device="${esc(d.name)}" class="${s.device === d.name ? "selected" : ""}"><span>${esc(d.name)}</span><small class="${d.pyxpic ? "ok" : "xc8"}">${d.pyxpic ? "PyxPic + XC8" : "XC8"}</small></button>` : `<button disabled title="${esc(d.reason || "aún no soportado")}"><span>${esc(d.name)}</span><small class="no">no soportado</small></button>`}</li>`).join("") || '<li class="empty">Ningún PIC coincide.</li>'}</ul>
       </div>
       <aside class="device-info">${sum ? `<h2>${esc(s.device)}</h2><dl class="info">
         <div><dt>Núcleo</dt><dd>${esc(sum.arch)}</dd></div><div><dt>Programa</dt><dd>${sum.memory.program_words} palabras</dd></div>
@@ -139,6 +142,7 @@
     else if (t.dataset.action === "browse") post({ type: "browse", current: s.parent });
     else if (t.dataset.action === "browseMplab") post({ type: "browseMplab" });
     else if (t.dataset.action === "browseHex") post({ type: "browseHex" });
+    else if (t.dataset.action === "toggleUnsupported") s.showUnsupported = !s.showUnsupported;
     else if (t.dataset.action === "packs") {
       post({ type: "packs" });
       return;

@@ -119,3 +119,30 @@ test("chip: Device Resources solo lista lo que el PIC tiene", () => {
   assert.ok(ids("pic16f877a").includes("I2C"));
   assert.ok(!ids("pic16f88").includes("I2C"), "el SSP del 16F88 no es maestro I2C");
 });
+
+test("catálogo: la arquitectura sale del EDC y pegar un .atpack cambia la huella", async () => {
+  const os = require("node:os");
+  const catalog = require("../mcc/catalog");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic-packs-"));
+  try {
+    const dfp = path.join(root, "Microchip.TEST_DFP.1.0.0");
+    fs.mkdirSync(path.join(dfp, "edc"), { recursive: true });
+    const pic = (name, arch) => fs.writeFileSync(path.join(dfp, "edc", `${name}.PIC`), `<?xml version="1.0"?>\n<edc:PIC xmlns:edc="http://crownking/edc" edc:arch="${arch}" edc:name="${name}"></edc:PIC>`);
+    pic("PIC16F877A", "16xxxx");
+    pic("PIC10F200", "16c5x");
+    pic("PIC18F4550", "18xxxx");
+    const before = catalog.packSignature([root]);
+    const r = await catalog.catalog({ folders: [root], store: path.join(root, "store") });
+    const by = Object.fromEntries(r.devices.map((d) => [d.name, d]));
+    assert.equal(by.PIC16F877A.supported, true);
+    assert.equal(by.PIC10F200.supported, false);
+    assert.match(by.PIC10F200.reason, /gama base/);
+    assert.equal(by.PIC18F4550.arch, "pic18");
+    assert.equal(by.PIC18F4550.supported, false);
+    // "pegar" otro pack en la carpeta: la huella cambia y el configurador vuelve a leer
+    fs.writeFileSync(path.join(root, "Microchip.OTRO_DFP.2.0.0.atpack"), "x");
+    assert.notEqual(catalog.packSignature([root]), before);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

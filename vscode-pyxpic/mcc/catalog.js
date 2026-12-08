@@ -93,10 +93,52 @@ async function catalog({ folders, store, run = runTool }) {
     }
     for (const name of edc.listDevices(dfp)) {
       const prev = devices.get(name);
-      if (!prev || compareVersions(pack.version, prev.version) > 0) devices.set(name, { name, pack: pack.pack, version: pack.version, dfp });
+      if (!prev || compareVersions(pack.version, prev.version) > 0) devices.set(name, { name, pack: pack.pack, version: pack.version, dfp, ...support(dfp, name) });
     }
   }
-  return { packs, devices: [...devices.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) };
+  return { packs, devices: [...devices.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })), signature: packSignature(folders) };
+}
+
+/** Arquitecturas del EDC (`edc:arch`) y si el configurador tiene generadores para ellas. */
+const ARCHS = {
+  "16xxxx": { arch: "mid-range", supported: true },
+  "16c5x": { arch: "baseline", reason: "gama base de 12 bits (sin interrupciones ni OPTION_REG): aún no soportada" },
+  "16Exxx": { arch: "enhanced-mid-range", reason: "gama media mejorada (PIC16F1xxx: LATx, PPS, BSR): aún no soportada" },
+  "18xxxx": { arch: "pic18", reason: "PIC18: aún no soportado" },
+};
+
+/** La arquitectura de un PIC leyendo solo la cabecera de su EDC (`<edc:PIC edc:arch="16xxxx" …>`). */
+function support(dfp, name) {
+  let arch;
+  try {
+    const fd = fs.openSync(path.join(dfp, "edc", `${name}.PIC`), "r");
+    const buf = Buffer.alloc(2048);
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    arch = /edc:arch="([^"]+)"/.exec(buf.toString("utf8"))?.[1];
+  } catch {
+    arch = undefined;
+  }
+  const known = ARCHS[arch];
+  if (known) return { arch: known.arch, supported: !!known.supported, reason: known.reason };
+  return { arch: arch || "desconocida", supported: false, reason: `arquitectura ${arch || "desconocida"}: aún no soportada` };
+}
+
+/**
+ * Una huella de los .atpack de las carpetas (nombre, tamaño y fecha): si cambia, hay que volver a leer el catálogo.
+ * Es barata (solo lista carpetas), así que se calcula cada vez que se abre el configurador o el asistente.
+ */
+function packSignature(folders) {
+  const parts = [];
+  for (const pack of findPacks(folders)) {
+    try {
+      const st = fs.statSync(pack.file || pack.dir);
+      parts.push(`${pack.file || pack.dir}|${st.size}|${st.mtimeMs}`);
+    } catch {
+      parts.push(pack.file || pack.dir);
+    }
+  }
+  return parts.sort().join("\n");
 }
 
 /** Familia para agrupar en listas: PIC10F, PIC12F, PIC16F8xx... */
@@ -147,4 +189,4 @@ function pyxpicSupports(name, devicesDir) {
   return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
 }
 
-module.exports = { findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
+module.exports = { packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
