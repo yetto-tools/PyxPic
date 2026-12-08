@@ -1,0 +1,121 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const edc = require("../mcc/edc");
+const { buildChip, deviceResources } = require("../mcc/chip");
+
+const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "mcc", `${name}.json`), "utf8"));
+const pyxpicPins = (name) => {
+  const file = path.join(__dirname, "..", "..", "devices", name, "pins.json");
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+};
+const chip = (name) => buildChip(fixture(name), { pyxpicPins: pyxpicPins(name) });
+
+const MINI = `<?xml version="1.0"?>
+<edc:PIC xmlns:edc="http://crownking/edc" edc:arch="16xxxx" edc:name="PIC16FTEST">
+  <edc:Power><edc:VDD edc:minvoltage="2.000" edc:maxvoltage="5.500"/></edc:Power>
+  <edc:ProgramSpace><edc:CodeSector edc:beginaddr="0x0" edc:endaddr="0x800"/>
+    <edc:ConfigFuseSector><edc:DCRDef edc:cname="CONFIG" edc:default="0x3FFF" edc:impl="0x3fff" edc:_addr="0x2007">
+      <edc:DCRModeList><edc:DCRMode edc:id="DS.0">
+        <edc:DCRFieldDef edc:cname="FOSC" edc:desc="Oscilador" edc:mask="0x13" edc:nzwidth="0x5">
+          <edc:DCRFieldSemantic edc:cname="INTOSCIO" edc:desc="interno" edc:when="(field &amp; 0x13) == 0x10"/>
+          <edc:DCRFieldSemantic edc:cname="HS" edc:desc="cristal" edc:when="(field &amp; 0x13) == 0x2"/>
+        </edc:DCRFieldDef>
+        <edc:AdjustPoint edc:offset="2"/>
+        <edc:DCRFieldDef edc:cname="WDTE" edc:mask="0x1" edc:nzwidth="0x1">
+          <edc:DCRFieldSemantic edc:cname="ON" edc:when="(field &amp; 0x1) == 0x1"/>
+          <edc:DCRFieldSemantic edc:cname="OFF" edc:when="(field &amp; 0x1) == 0x0"/>
+        </edc:DCRFieldDef>
+      </edc:DCRMode></edc:DCRModeList></edc:DCRDef></edc:ConfigFuseSector>
+  </edc:ProgramSpace>
+  <edc:DataSpace><edc:SFRDataSector>
+    <edc:SFRDef edc:cname="ADCON1" edc:nzwidth="0x8" edc:por="00--0000" edc:_addr="0x9F">
+      <edc:SFRModeList>
+        <edc:SFRMode edc:id="DS.0">
+          <edc:SFRFieldDef edc:cname="PCFG" edc:mask="0xf" edc:nzwidth="0x4"/>
+          <edc:AdjustPoint edc:offset="2"/>
+          <edc:SFRFieldDef edc:cname="ADCS2" edc:nzwidth="0x1"/>
+          <edc:SFRFieldDef edc:cname="ADFM" edc:nzwidth="0x1"/>
+        </edc:SFRMode>
+        <edc:SFRMode edc:id="LT.0"><edc:SFRFieldDef edc:cname="PCFG0" edc:nzwidth="0x1"/></edc:SFRMode>
+      </edc:SFRModeList>
+    </edc:SFRDef>
+  </edc:SFRDataSector></edc:DataSpace>
+  <edc:PinList edc:ppsflavor="none">
+    <edc:Pin><edc:VirtualPin edc:name="MCLR"/><edc:VirtualPin edc:name="VPP"/></edc:Pin>
+    <edc:Pin><edc:VirtualPin edc:name="RA0"/><edc:VirtualPin edc:name="AN0"/></edc:Pin>
+  </edc:PinList>
+</edc:PIC>`;
+
+test("edc: campos de bit desde el bit 0 con AdjustPoint, alias de otros modos y máscaras no contiguas", () => {
+  const parsed = edc.parseEdc(MINI, { pack: "X_DFP" });
+  assert.equal(parsed.schema, edc.SCHEMA);
+  assert.equal(parsed.device, "PIC16FTEST");
+  assert.equal(parsed.arch, "mid-range");
+  assert.deepEqual(parsed.registers.ADCON1.fields, { PCFG: { pos: 0, width: 4 }, ADCS2: { pos: 6, width: 1 }, ADFM: { pos: 7, width: 1 } });
+  assert.deepEqual(parsed.registers.ADCON1.aliases, { PCFG0: { pos: 0, width: 1 } });
+  assert.equal(parsed.registers.ADCON1.address, 0x9f);
+  const [word] = parsed.config;
+  assert.equal(word.address, 0x2007);
+  assert.deepEqual(word.fields.map((f) => [f.name, f.pos, f.mask]), [["FOSC", 0, 0x13], ["WDTE", 7, 1]]);
+  assert.deepEqual(word.fields[0].values.map((v) => [v.name, v.value]), [["INTOSCIO", 0x10], ["HS", 2]]);
+  assert.equal(parsed.packages[0].name, "PDIP2");
+  assert.deepEqual(parsed.packages[0].pins[1], { pin: 2, name: "RA0", functions: ["AN0"] });
+  assert.equal(parsed.memory.program_words, 0x800);
+});
+
+test("chip: bloques de GPIO tipo A/B/C según los registros", () => {
+  assert.equal(chip("pic16f84a").blocks.gpio.type, "TYPE_A");
+  assert.equal(chip("pic16f628a").blocks.gpio.type, "TYPE_B");
+  assert.equal(chip("pic16f876a").blocks.gpio.type, "TYPE_B");
+  assert.equal(chip("pic16f887").blocks.gpio.type, "TYPE_C");
+  assert.equal(chip("pic12f675").blocks.gpio.type, "TYPE_C");
+  assert.deepEqual(chip("pic12f675").blocks.gpio.ports.map((p) => [p.port, p.tris]), [["GPIO", "TRISIO"]]);
+});
+
+test("chip: el ADC elige ANSEL o la tabla PCFG y reparte ADCS entre registros", () => {
+  const a887 = chip("pic16f887").blocks.adc;
+  assert.equal(a887.select.kind, "ansel");
+  assert.equal(a887.adcsWidth, 2);
+  assert.equal(a887.channels.length, 14);
+  const a876 = chip("pic16f876a").blocks.adc;
+  assert.equal(a876.select.kind, "pcfg");
+  assert.ok(a876.select.table.length > 10);
+  assert.equal(a876.adcsWidth, 3);
+  assert.deepEqual(a876.channels.map((c) => c.pin), ["RA0", "RA1", "RA2", "RA3", "RA5"]);
+  assert.equal(chip("pic16f628a").blocks.adc, undefined);
+  assert.equal(chip("pic12f675").blocks.adc.adcs[0].reg, "ANSEL");
+});
+
+test("chip: el encapsulado DIP de PyxPic manda sobre el orden del EDC", () => {
+  const c = chip("pic16f887");
+  assert.equal(c.packages[0].name, "PDIP40");
+  assert.equal(c.pins[0].pin, 1);
+  assert.ok(c.pins[0].inputOnly);
+  assert.equal(c.pinFor("TX").name, "RC6");
+  assert.equal(chip("pic16f628a").pinFor("TX").name, "RB2");
+});
+
+test("chip: USART/EUSART, CCP/ECCP, oscilador interno e interrupciones", () => {
+  const c887 = chip("pic16f887");
+  assert.deepEqual(c887.blocks.uart, { kind: "EUSART", brg16: true });
+  assert.equal(c887.blocks.ccp[0].eccp, true);
+  assert.equal(c887.blocks.osc.internal.kind, "ircf");
+  assert.equal(c887.blocks.osc.internal.values.at(-1).hz, 8000000);
+  const ids = c887.interrupts.list.map((i) => i.id);
+  for (const id of ["T0", "INT", "RB", "TMR1", "TMR2", "RC", "TX", "AD"]) assert.ok(ids.includes(id), id);
+  assert.equal(chip("pic16f876a").blocks.uart.kind, "USART");
+  assert.equal(chip("pic16f876a").blocks.osc.internal, undefined);
+  assert.equal(chip("pic16f628a").blocks.osc.internal.kind, "fixed");
+});
+
+test("chip: Device Resources solo lista lo que el PIC tiene", () => {
+  const ids = (name) => deviceResources(chip(name)).map((r) => r.id);
+  assert.deepEqual(ids("pic16f84a"), ["TMR0", "MEMORY", "EXT_INT"]);
+  assert.ok(!ids("pic16f628a").includes("ADC"));
+  assert.ok(ids("pic16f877a").includes("I2C"));
+  assert.ok(!ids("pic16f88").includes("I2C"), "el SSP del 16F88 no es maestro I2C");
+});

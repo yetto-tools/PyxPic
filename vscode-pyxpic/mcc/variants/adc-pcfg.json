@@ -1,0 +1,28 @@
+{
+  "description": "Tablas PCFG de ADCON1 (qué pines son analógicos y cuáles referencia) en los PIC sin ANSEL. El EDC solo da el ancho del campo; el significado de cada valor sale del datasheet.",
+  "tables": [
+    {
+      "id": "pcfg4-87x",
+      "devices": "^PIC16L?F87[03-7]A?$",
+      "source": "DS39582C (PIC16F87XA) Registro 11-2, p.128; DS30292D (PIC16F87X) Registro 11-2",
+      "width": 4,
+      "values": [
+        { "pcfg": 0,  "analog": [0, 1, 2, 3, 4, 5, 6, 7], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 1,  "analog": [0, 1, 2, 4, 5, 6, 7], "vref_plus": 3, "vref_minus": null },
+        { "pcfg": 2,  "analog": [0, 1, 2, 3, 4], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 3,  "analog": [0, 1, 2, 4], "vref_plus": 3, "vref_minus": null },
+        { "pcfg": 4,  "analog": [0, 1, 3], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 5,  "analog": [0, 1], "vref_plus": 3, "vref_minus": null },
+        { "pcfg": 6,  "analog": [], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 8,  "analog": [0, 1, 4, 5, 6, 7], "vref_plus": 3, "vref_minus": 2 },
+        { "pcfg": 9,  "analog": [0, 1, 2, 3, 4, 5], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 10, "analog": [0, 1, 2, 4, 5], "vref_plus": 3, "vref_minus": null },
+        { "pcfg": 11, "analog": [0, 1, 4, 5], "vref_plus": 3, "vref_minus": 2 },
+        { "pcfg": 12, "analog": [0, 1, 4], "vref_plus": 3, "vref_minus": 2 },
+        { "pcfg": 13, "analog": [0, 1], "vref_plus": 3, "vref_minus": 2 },
+        { "pcfg": 14, "analog": [0], "vref_plus": null, "vref_minus": null },
+        { "pcfg": 15, "analog": [0], "vref_plus": 3, "vref_minus": 2 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+"use strict";
+
+// Capa 1 del Code Configurator: el catálogo de PIC disponibles. Busca los Device Family Packs de Microchip (`*.atpack` en
+// ~/.mchp_packs o la carpeta configurada, o DFP ya extraídos), extrae solo su carpeta `edc/` y guarda el JSON normalizado
+// de cada chip en `store` para no volver a leer el XML. Si dos packs traen el mismo PIC gana la versión más nueva.
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+const edc = require("./edc");
+const { buildChip } = require("./chip");
+
+function runTool(executable, args, cwd) {
+  return new Promise((resolve) => {
+    execFile(executable, args, { cwd, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
+  });
+}
+
+const compareVersions = (a, b) => {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  return 0;
+};
+
+/** Las fuentes de DFP en `folders`: `.atpack` sueltos y carpetas que ya tienen `edc/`. */
+function findPacks(folders) {
+  const packs = [];
+  const visit = (dir, depth) => {
+    if (!dir || !fs.existsSync(dir) || depth > 3) return;
+    if (fs.statSync(dir).isFile()) {
+      if (/\.atpack$/i.test(dir)) packs.push({ kind: "atpack", file: dir, ...edc.packInfo(dir.replace(/\.atpack$/i, "")) });
+      return;
+    }
+    if (fs.existsSync(path.join(dir, "edc"))) {
+      packs.push({ kind: "dir", dir, ...edc.packInfo(dir) });
+      return;
+    }
+    for (const entry of fs.readdirSync(dir)) visit(path.join(dir, entry), depth + 1);
+  };
+  for (const folder of folders) visit(folder, 0);
+  return packs;
+}
+
+/** Las carpetas donde buscar por defecto: lo configurado, ~/.mchp_packs y los packs de MPLAB X. */
+function defaultFolders(configured, home = os.homedir()) {
+  const list = [];
+  if (configured) list.push(configured);
+  list.push(path.join(home, ".mchp_packs"));
+  for (const base of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean)) {
+    const mplab = path.join(base, "Microchip", "MPLABX");
+    if (fs.existsSync(mplab)) for (const v of fs.readdirSync(mplab)) list.push(path.join(mplab, v, "packs", "Microchip"));
+  }
+  return list;
+}
+
+/** Extrae `edc/` de un `.atpack` (un ZIP) en `store`; se reutiliza si ya está. Devuelve la carpeta del DFP. */
+async function extractEdc(pack, store, run = runTool) {
+  if (pack.kind === "dir") return pack.dir;
+  const target = path.join(store, "dfp", `${pack.pack}.${pack.version}`);
+  if (fs.existsSync(path.join(target, "edc"))) return target;
+  const partial = `${target}.partial`;
+  fs.rmSync(partial, { recursive: true, force: true });
+  fs.mkdirSync(partial, { recursive: true });
+  // en Windows el tar del sistema (bsdtar) lee ZIP; el de Git, que puede estar antes en el PATH, no
+  const [tool, args] = process.platform === "win32"
+    ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack.file, "-C", partial, "edc"]]
+    : process.platform === "darwin" ? ["tar", ["-xf", pack.file, "-C", partial, "edc"]] : ["unzip", ["-q", pack.file, "edc/*", "-d", partial]];
+  const result = await run(tool, args, partial);
+  if (result.error) throw new Error(`no se pudo extraer ${pack.file}: ${result.stderr || result.error.message}`);
+  fs.renameSync(partial, target);
+  return target;
+}
+
+/**
+ * El catálogo: `{ devices: [{ name, pack, version, dfp }], packs }`. Con varios packs que traen el mismo PIC queda el más nuevo.
+ */
+async function catalog({ folders, store, run = runTool }) {
+  const packs = findPacks(folders);
+  const devices = new Map();
+  for (const pack of packs) {
+    let dfp;
+    try {
+      dfp = await extractEdc(pack, store, run);
+    } catch (error) {
+      pack.error = error.message;
+      continue;
+    }
+    for (const name of edc.listDevices(dfp)) {
+      const prev = devices.get(name);
+      if (!prev || compareVersions(pack.version, prev.version) > 0) devices.set(name, { name, pack: pack.pack, version: pack.version, dfp });
+    }
+  }
+  return { packs, devices: [...devices.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })) };
+}
+
+/** Familia para agrupar en listas: PIC10F, PIC12F, PIC16F8xx... */
+function family(name) {
+  const m = /^PIC(1[026])(L?F|HV|C)(\d)/.exec(name);
+  return m ? `PIC${m[1]}${m[2]}${m[3]}xx` : "Otros";
+}
+
+/** El JSON normalizado de un PIC, desde la caché de `store` o leyendo su EDC. */
+function loadEdc(entry, store) {
+  const cache = store && path.join(store, "chips", `${entry.pack}.${entry.version}`, `${entry.name.toLowerCase()}.json`);
+  if (cache && fs.existsSync(cache)) {
+    try {
+      const json = JSON.parse(fs.readFileSync(cache, "utf8"));
+      if (json.schema === edc.SCHEMA) return json;
+    } catch {
+      // caché dañada: se vuelve a leer el EDC
+    }
+  }
+  const json = edc.loadFromDfp(entry.dfp, entry.name);
+  if (cache) {
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    fs.writeFileSync(cache, JSON.stringify(json));
+  }
+  return json;
+}
+
+/** El chip del configurador; `devicesDir` (los Device Packs de PyxPic) aporta el encapsulado DIP verificado si existe. */
+function loadChip(entry, { store, devicesDir } = {}) {
+  let pyxpicPins;
+  if (devicesDir) {
+    const file = path.join(devicesDir, entry.name.toLowerCase(), "pins.json");
+    try {
+      if (fs.existsSync(file)) pyxpicPins = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      pyxpicPins = undefined;
+    }
+  }
+  return buildChip(loadEdc(entry, store), { pyxpicPins });
+}
+
+/** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */
+function pyxpicSupports(name, devicesDir) {
+  return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
+}
+
+module.exports = { findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
