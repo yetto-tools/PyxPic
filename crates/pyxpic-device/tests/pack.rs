@@ -418,6 +418,17 @@ fn settings_apply_by_name_on_top_of_the_build_words() {
 }
 
 #[test]
+fn settings_accept_the_xc8_aliases_of_the_pack() {
+    // el 16F628A nombra FOSC como el 16F887 (INTRC_NOCLKOUT), pero XC8 y MCC escriben INTOSCIO
+    let p = DevicePack::load(&pack_dir().parent().unwrap().join("pic16f628a")).expect("el pack pic16f628a debe cargar");
+    let mut by_alias = p.config.build_words();
+    let mut by_name = by_alias.clone();
+    p.config.apply(&mut by_alias, "FOSC", "INTOSCIO").unwrap();
+    p.config.apply(&mut by_name, "FOSC", "INTRC_NOCLKOUT").unwrap();
+    assert_eq!(by_alias, by_name);
+}
+
+#[test]
 fn settings_that_do_not_exist_list_the_valid_choices() {
     let p = pack();
     let mut w = p.config.build_words();
