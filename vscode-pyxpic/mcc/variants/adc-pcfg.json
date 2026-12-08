@@ -3,8 +3,8 @@
   "tables": [
     {
       "id": "pcfg4-87x",
-      "devices": "^PIC16L?F87[03-7]A?$|^PIC18L?F([24][45]2|[24][45]8|[24][45]39)$",
-      "source": "DS39582C (PIC16F87XA) Registro 11-2, p.128; DS30292D (PIC16F87X) Registro 11-2; DS39564C (PIC18FXX2) Registro 17-2, p.182 (misma tabla; 011x = todo digital); DS41159E (PIC18F248/258/448/458) Registro 20-2, p.242; DS30485B (PIC18FXX39) Registro 18-2, p.182",
+      "devices": "^PIC16L?F87[0-7]A?$|^PIC16L?F81[89]$|^PIC18L?F([24][45]2|[24][45]8|[24][45]39)$",
+      "source": "DS39582C (PIC16F87XA) Registro 11-2, p.128; DS30292D (PIC16F87X) Registro 11-2; DS39564C (PIC18FXX2) Registro 17-2, p.182 (misma tabla; 011x = todo digital); DS41159E (PIC18F248/258/448/458) Registro 20-2, p.242; DS30485B (PIC18FXX39) Registro 18-2, p.182; DS30569C (PIC16F870/871) Registro 10-2, p.80 del PDF; DS30221C (PIC16F872) Registro 10-2, p.82 del PDF; DS39598F (PIC16F818/819, 5 canales) Registro 11-2, p.82 del PDF (las 16 combinaciones comparadas con esta tabla)",
       "width": 4,
       "values": [
         {

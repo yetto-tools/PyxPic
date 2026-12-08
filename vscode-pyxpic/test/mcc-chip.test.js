@@ -438,3 +438,20 @@ test("grados de velocidad (PIC16F877-04/-10/-20): por omisión el más bajo; HS 
   assert.equal(c84.blocks.osc.limits.byGrade["-04"].modes.HS, undefined);
   assert.deepEqual(c84.blocks.osc.limits.byGrade["-20"].modes.HS, [1e6, 20e6]);
 });
+
+test("ADC del 16F872 y del 16F818: la tabla PCFG del 87x, comparada fila por fila con sus datasheets", () => {
+  const S = require("../mcc/state");
+  for (const name of ["pic16f872", "pic16f818"]) {
+    const c = chip(name, { withPack: false });
+    assert.ok(c.blocks.adc.supported, name);
+    assert.match(c.blocks.adc.select.source, name === "pic16f872" ? /DS30221C/ : /DS39598F/);
+    const s = S.newState(c);
+    S.addModule(s, c, "ADC");
+    // AN0, AN1 y AN4 con VREF+ externa: PCFG = 0011 (AN0-AN2 y AN4 analógicas, VREF+ en AN3); AN2 queda analógica de más
+    s.modules.ADC.channels = [0, 1, 4];
+    s.modules.ADC.vref = "ext+";
+    const r = S.resolve(c, s);
+    assert.ok(r.ok, r.messages.map((m) => m.text).join(" | "));
+    assert.equal(r.registers.ADCON1.value & 0xf, 0b0011, name);
+  }
+});

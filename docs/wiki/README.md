@@ -22,7 +22,7 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | Todo documentado, algo sin verificar | 0 |
 | Con datos que faltan | 178 |
 | Probados en hardware | 1 |
-| Código del configurador compilado con XC8 | 12 |
+| Código del configurador compilado con XC8 | 14 |
 | Compilados con pyxpic build | 3 |
 
 ## PIC10F3xx
@@ -120,11 +120,11 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F818](pic/pic16f818.md) | ❌ | ✅ | ✅ | ❌ | ❌ | — | incompleto |
-| [PIC16F819](pic/pic16f819.md) | ❌ | ✅ | ✅ | ❌ | ❌ | — | incompleto |
+| [PIC16F818](pic/pic16f818.md) | ❌ | ✅ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
+| [PIC16F819](pic/pic16f819.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC16F870](pic/pic16f870.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC16F871](pic/pic16f871.md) | ❌ | ✅ | — | ❌ | ❌ | — | incompleto |
-| [PIC16F872](pic/pic16f872.md) | ❌ | ✅ | — | ❌ | ❌ | — | incompleto |
+| [PIC16F871](pic/pic16f871.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F872](pic/pic16f872.md) | ❌ | ✅ | — | ✅ | ❌ | xc8, unitarias | incompleto |
 | [PIC16F873](pic/pic16f873.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC16F873A](pic/pic16f873a.md) | ✅ | ✅ | — | ✅ | ✅ | — | verificado |
 | [PIC16F874](pic/pic16f874.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |

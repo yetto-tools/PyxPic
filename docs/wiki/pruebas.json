@@ -128,6 +128,22 @@
       "resultado": "ok",
       "fecha": "2026-12-08",
       "evidencia": "fase D (commit d17e942); prueba en vscode-pyxpic/test/mcc-chip.test.js"
+    },
+    {
+      "pic": "PIC16F818",
+      "tipo": "xc8",
+      "que": "proyecto C del Code Configurator: ADC con AN0, AN1, AN4 y VREF+ externa (PCFG = 0011), con XC8 4.00",
+      "resultado": "ok",
+      "fecha": "2026-12-08",
+      "evidencia": "vscode-pyxpic/test/mcc-chip.test.js (ADC del 16F872 y del 16F818)"
+    },
+    {
+      "pic": "PIC16F872",
+      "tipo": "xc8",
+      "que": "proyecto C del Code Configurator: ADC con AN0, AN1, AN4 y VREF+ externa (PCFG = 0011), con XC8 4.00",
+      "resultado": "ok",
+      "fecha": "2026-12-08",
+      "evidencia": "vscode-pyxpic/test/mcc-chip.test.js (ADC del 16F872 y del 16F818)"
     }
   ]
 }
