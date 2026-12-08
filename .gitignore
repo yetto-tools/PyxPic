@@ -9,3 +9,6 @@ examples/python/proyecto/build/
 
 # paquetes de la extension de VS Code (salen de vsce package)
 *.vsix
+
+# datasheets de Microchip descargados con los enlaces del .pdsc (se vuelven a bajar; no se versionan)
+docs/datasheets/

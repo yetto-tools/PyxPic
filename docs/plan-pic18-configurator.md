@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: Fase A hecha; fases B a F pendientes.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A y B hechas; C a F pendientes.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -29,9 +29,16 @@ reloj con PLL, tablas PCFG, curva VDD-frecuencia, VBOR y capacitores del cristal
 **A · Todo lo útil del `.atpack`** (hecha). Device ID y revisiones, erratas de XC8, arquitectura, y la detección de packs
 nuevos sin reiniciar.
 
-**B · Datos de referencia PIC18 (datasheets).** Descargar con los enlaces del `.pdsc` los datasheets de las subfamilias
-(18F1220/1320, 18F2420/4420/2520/4520, 18F2455/2550/4455/4550, 18F452/242, 18F4620) y crear por subfamilia `pins.json`
-(PDIP + TQFP44 + QFN44), `oscillator.json` y `datasheet.json`, cada valor con su página.
+**B · Encapsulados PIC18 desde los datasheets** (hecha). Los 25 datasheets de la familia se bajan con los enlaces del
+`.pdsc` a `docs/datasheets/` (fuera de git). `devices/pins_from_datasheet.js` lee la tabla "PINOUT I/O DESCRIPTIONS" y
+escribe `devices/<pic>/pins.json` con todos los encapsulados de 18 PIC: 18F2455/2550/4455/4550 (PDIP28; PDIP40, QFN44,
+TQFP44), 18F2420/2520/4420/4520 (SPDIP28, QFN28; PDIP40, QFN44, TQFP44), 18F2525/2620/4525/4620 (SPDIP28; PDIP40, QFN44,
+TQFP44), 18F242/252/442/452 (PDIP28, SOIC28; PDIP40, PLCC44, TQFP44) y 18F1220/1320 (PDIP18, SSOP20, QFN28). Comprueba
+que cada encapsulado tenga cada pata una sola vez y que la columna DIP coincida con el EDC. Donde pdftotext desordena la
+tabla (18F452, 18F1220) las filas van escritas a mano desde la tabla y los diagramas, y la herramienta avisa de cada
+diferencia con lo que leyó. Estas carpetas no tienen `device.json`: el compilador y el visor de pinout las ignoran.
+Los límites del oscilador y la alimentación de PIC18 pasan a la fase E (el PLL cambia el esquema de `oscillator.json`, y
+el datasheet del 4550 se contradice: XT hasta 1 MHz en la tabla 28-8 y cristales de 4 MHz en la tabla 2-2).
 
 **C · Capa de datos PIC18** (`chip.js`, deducida de registros): GPIO con LATx, ADC con ADCON2 (ACQT), TMR0 con T0CON
 (8/16 bits), TMR1/TMR3, interrupciones con prioridad (IPEN, IPRx, GIEH/GIEL, INT0/1/2), EUSART con BAUDCON y varias
@@ -41,7 +48,7 @@ EUSART (TXSTA1/2), MSSP con SSPCON1, ECCP, EEPROM con CFGS.
 (`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados
 para PIC18.
 
-**E · Reloj con PLL** (`datasheet.json`): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
+**E · Reloj con PLL y límites eléctricos** (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
 PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
 
 **F · Package View con varios encapsulados**: selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo

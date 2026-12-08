@@ -1,0 +1,551 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "name": "SPDIP28",
+      "pin_count": 28,
+      "source": "DS30009613F tabla 1-2, p.10",
+      "pins": [
+        {
+          "number": 1,
+          "name": "RE3",
+          "port": "E",
+          "bit": 3,
+          "input_only": true,
+          "functions": [
+            "MCLR",
+            "Vpp"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "RA0",
+          "port": "A",
+          "bit": 0,
+          "functions": [
+            "AN0"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "RA1",
+          "port": "A",
+          "bit": 1,
+          "functions": [
+            "AN1"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "RA2",
+          "port": "A",
+          "bit": 2,
+          "functions": [
+            "AN2",
+            "Vref-",
+            "CVref"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "RA3",
+          "port": "A",
+          "bit": 3,
+          "functions": [
+            "AN3",
+            "Vref+"
+          ]
+        },
+        {
+          "number": 6,
+          "name": "RA4",
+          "port": "A",
+          "bit": 4,
+          "functions": [
+            "T0CKI",
+            "C1OUT"
+          ]
+        },
+        {
+          "number": 7,
+          "name": "RA5",
+          "port": "A",
+          "bit": 5,
+          "functions": [
+            "AN4",
+            "SS",
+            "HLVDIN",
+            "C2OUT"
+          ]
+        },
+        {
+          "number": 8,
+          "name": "VSS",
+          "power": true
+        },
+        {
+          "number": 9,
+          "name": "RA7",
+          "port": "A",
+          "bit": 7,
+          "functions": [
+            "OSC1",
+            "CLKI"
+          ]
+        },
+        {
+          "number": 10,
+          "name": "RA6",
+          "port": "A",
+          "bit": 6,
+          "functions": [
+            "OSC2",
+            "CLKO"
+          ]
+        },
+        {
+          "number": 11,
+          "name": "RC0",
+          "port": "C",
+          "bit": 0,
+          "functions": [
+            "T1OSO",
+            "T13CKI"
+          ]
+        },
+        {
+          "number": 12,
+          "name": "RC1",
+          "port": "C",
+          "bit": 1,
+          "functions": [
+            "T1OSI",
+            "CCP2"
+          ]
+        },
+        {
+          "number": 13,
+          "name": "RC2",
+          "port": "C",
+          "bit": 2,
+          "functions": [
+            "CCP1"
+          ]
+        },
+        {
+          "number": 14,
+          "name": "RC3",
+          "port": "C",
+          "bit": 3,
+          "functions": [
+            "SCK",
+            "SCL"
+          ]
+        },
+        {
+          "number": 15,
+          "name": "RC4",
+          "port": "C",
+          "bit": 4,
+          "functions": [
+            "SDI",
+            "SDA"
+          ]
+        },
+        {
+          "number": 16,
+          "name": "RC5",
+          "port": "C",
+          "bit": 5,
+          "functions": [
+            "SDO"
+          ]
+        },
+        {
+          "number": 17,
+          "name": "RC6",
+          "port": "C",
+          "bit": 6,
+          "functions": [
+            "TX",
+            "CK"
+          ]
+        },
+        {
+          "number": 18,
+          "name": "RC7",
+          "port": "C",
+          "bit": 7,
+          "functions": [
+            "RX",
+            "DT"
+          ]
+        },
+        {
+          "number": 19,
+          "name": "VSS",
+          "power": true
+        },
+        {
+          "number": 20,
+          "name": "VDD",
+          "power": true
+        },
+        {
+          "number": 21,
+          "name": "RB0",
+          "port": "B",
+          "bit": 0,
+          "functions": [
+            "INT0",
+            "FLT0",
+            "AN12"
+          ]
+        },
+        {
+          "number": 22,
+          "name": "RB1",
+          "port": "B",
+          "bit": 1,
+          "functions": [
+            "INT1",
+            "AN10"
+          ]
+        },
+        {
+          "number": 23,
+          "name": "RB2",
+          "port": "B",
+          "bit": 2,
+          "functions": [
+            "INT2",
+            "AN8"
+          ]
+        },
+        {
+          "number": 24,
+          "name": "RB3",
+          "port": "B",
+          "bit": 3,
+          "functions": [
+            "AN9",
+            "CCP2"
+          ]
+        },
+        {
+          "number": 25,
+          "name": "RB4",
+          "port": "B",
+          "bit": 4,
+          "functions": [
+            "KBI0",
+            "AN11"
+          ]
+        },
+        {
+          "number": 26,
+          "name": "RB5",
+          "port": "B",
+          "bit": 5,
+          "functions": [
+            "KBI1",
+            "PGM"
+          ]
+        },
+        {
+          "number": 27,
+          "name": "RB6",
+          "port": "B",
+          "bit": 6,
+          "functions": [
+            "KBI2",
+            "PGC"
+          ]
+        },
+        {
+          "number": 28,
+          "name": "RB7",
+          "port": "B",
+          "bit": 7,
+          "functions": [
+            "KBI3",
+            "PGD"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "QFN28",
+      "pin_count": 28,
+      "source": "DS30009613F tabla 1-2, p.10",
+      "pins": [
+        {
+          "number": 1,
+          "name": "RA2",
+          "port": "A",
+          "bit": 2,
+          "functions": [
+            "AN2",
+            "Vref-",
+            "CVref"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "RA3",
+          "port": "A",
+          "bit": 3,
+          "functions": [
+            "AN3",
+            "Vref+"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "RA4",
+          "port": "A",
+          "bit": 4,
+          "functions": [
+            "T0CKI",
+            "C1OUT"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "RA5",
+          "port": "A",
+          "bit": 5,
+          "functions": [
+            "AN4",
+            "SS",
+            "HLVDIN",
+            "C2OUT"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "VSS",
+          "power": true
+        },
+        {
+          "number": 6,
+          "name": "RA7",
+          "port": "A",
+          "bit": 7,
+          "functions": [
+            "OSC1",
+            "CLKI"
+          ]
+        },
+        {
+          "number": 7,
+          "name": "RA6",
+          "port": "A",
+          "bit": 6,
+          "functions": [
+            "OSC2",
+            "CLKO"
+          ]
+        },
+        {
+          "number": 8,
+          "name": "RC0",
+          "port": "C",
+          "bit": 0,
+          "functions": [
+            "T1OSO",
+            "T13CKI"
+          ]
+        },
+        {
+          "number": 9,
+          "name": "RC1",
+          "port": "C",
+          "bit": 1,
+          "functions": [
+            "T1OSI",
+            "CCP2"
+          ]
+        },
+        {
+          "number": 10,
+          "name": "RC2",
+          "port": "C",
+          "bit": 2,
+          "functions": [
+            "CCP1"
+          ]
+        },
+        {
+          "number": 11,
+          "name": "RC3",
+          "port": "C",
+          "bit": 3,
+          "functions": [
+            "SCK",
+            "SCL"
+          ]
+        },
+        {
+          "number": 12,
+          "name": "RC4",
+          "port": "C",
+          "bit": 4,
+          "functions": [
+            "SDI",
+            "SDA"
+          ]
+        },
+        {
+          "number": 13,
+          "name": "RC5",
+          "port": "C",
+          "bit": 5,
+          "functions": [
+            "SDO"
+          ]
+        },
+        {
+          "number": 14,
+          "name": "RC6",
+          "port": "C",
+          "bit": 6,
+          "functions": [
+            "TX",
+            "CK"
+          ]
+        },
+        {
+          "number": 15,
+          "name": "RC7",
+          "port": "C",
+          "bit": 7,
+          "functions": [
+            "RX",
+            "DT"
+          ]
+        },
+        {
+          "number": 16,
+          "name": "VSS",
+          "power": true
+        },
+        {
+          "number": 17,
+          "name": "VDD",
+          "power": true
+        },
+        {
+          "number": 18,
+          "name": "RB0",
+          "port": "B",
+          "bit": 0,
+          "functions": [
+            "INT0",
+            "FLT0",
+            "AN12"
+          ]
+        },
+        {
+          "number": 19,
+          "name": "RB1",
+          "port": "B",
+          "bit": 1,
+          "functions": [
+            "INT1",
+            "AN10"
+          ]
+        },
+        {
+          "number": 20,
+          "name": "RB2",
+          "port": "B",
+          "bit": 2,
+          "functions": [
+            "INT2",
+            "AN8"
+          ]
+        },
+        {
+          "number": 21,
+          "name": "RB3",
+          "port": "B",
+          "bit": 3,
+          "functions": [
+            "AN9",
+            "CCP2"
+          ]
+        },
+        {
+          "number": 22,
+          "name": "RB4",
+          "port": "B",
+          "bit": 4,
+          "functions": [
+            "KBI0",
+            "AN11"
+          ]
+        },
+        {
+          "number": 23,
+          "name": "RB5",
+          "port": "B",
+          "bit": 5,
+          "functions": [
+            "KBI1",
+            "PGM"
+          ]
+        },
+        {
+          "number": 24,
+          "name": "RB6",
+          "port": "B",
+          "bit": 6,
+          "functions": [
+            "KBI2",
+            "PGC"
+          ]
+        },
+        {
+          "number": 25,
+          "name": "RB7",
+          "port": "B",
+          "bit": 7,
+          "functions": [
+            "KBI3",
+            "PGD"
+          ]
+        },
+        {
+          "number": 26,
+          "name": "RE3",
+          "port": "E",
+          "bit": 3,
+          "input_only": true,
+          "functions": [
+            "MCLR",
+            "Vpp"
+          ]
+        },
+        {
+          "number": 27,
+          "name": "RA0",
+          "port": "A",
+          "bit": 0,
+          "functions": [
+            "AN0"
+          ]
+        },
+        {
+          "number": 28,
+          "name": "RA1",
+          "port": "A",
+          "bit": 1,
+          "functions": [
+            "AN1"
+          ]
+        }
+      ]
+    }
+  ]
+}
