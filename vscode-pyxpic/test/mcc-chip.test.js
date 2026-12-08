@@ -138,7 +138,8 @@ test("catálogo: la arquitectura sale del EDC y pegar un .atpack cambia la huell
     assert.equal(by.PIC10F200.supported, false);
     assert.match(by.PIC10F200.reason, /gama base/);
     assert.equal(by.PIC18F4550.arch, "pic18");
-    assert.equal(by.PIC18F4550.supported, false);
+    // PIC18: configurable con el generador C para XC8 (fase D)
+    assert.equal(by.PIC18F4550.supported, true);
     // "pegar" otro pack en la carpeta: la huella cambia y el configurador vuelve a leer
     fs.writeFileSync(path.join(root, "Microchip.OTRO_DFP.2.0.0.atpack"), "x");
     assert.notEqual(catalog.packSignature([root]), before);
@@ -314,4 +315,45 @@ test("datos aportados: referencias en VCFG, ANSELx por puerto, PCFG por bit y os
   });
   assert.equal((reg(d.r, "OSCCON") >> 4) & 7, 7);
   assert.ok(!d.r.messages.some((m) => /sin confirmar/.test(m.text)));
+});
+
+test("fase D: código C para PIC18 (T0CON 16 bits, TMR3, prioridades, INT0-2, BAUDCON, CFGS)", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  const { mainTemplate } = require("../mcc/gen/c");
+  const c = chip("pic18f4550");
+  const s = S.newState(c, { language: "python" });
+  assert.equal(s.language, "c", "PIC18: solo C por ahora");
+  assert.deepEqual(S.languagesFor(c), ["c"]);
+  s.system.clock.source = "HS";
+  s.system.clock.hz = 20e6;
+  for (const m of ["TMR0", "TMR1", "TMR3", "EUSART", "EXT_INT", "MEMORY"]) S.addModule(s, c, m);
+  s.modules.TMR0.period = "100ms";
+  s.modules.TMR0.interrupt = true;
+  s.modules.TMR1.interrupt = true;
+  s.modules.TMR3.interrupt = true;
+  s.modules.EXT_INT.int2 = true;
+  s.interruptPriority = { enabled: true, low: ["TMR1_ISR"] };
+  const r = S.resolve(c, s);
+  assert.ok(r.ok, r.messages.filter((m) => m.level === "error").map((m) => m.text).join(" | "));
+  // 100 ms a 20 MHz no cabe en 8 bits: TMR0 pasa a 16 bits (T08BIT = 0)
+  assert.equal(r.results.TMR0.data.bits, 16);
+  assert.equal((r.registers.T0CON.value >> 6) & 1, 0);
+  const files = generate(c, s, r, {});
+  const f = (n) => (files.files || files)[`mcc_generated_files/${n}`];
+  assert.match(f("tmr0.c"), /TMR0H = \(uint8_t\)\(timerVal >> 8\);\n    TMR0L = \(uint8_t\)timerVal;/);
+  assert.match(f("tmr3.c"), /T3CONbits\.TMR3ON = 1;/);
+  assert.match(f("interrupt_manager.c"), /RCONbits\.IPEN = 1;/);
+  assert.match(f("interrupt_manager.c"), /IPR1bits\.TMR1IP = 0;/);
+  assert.match(f("interrupt_manager.c"), /__interrupt\(high_priority\) INTERRUPT_InterruptManagerHigh[\s\S]*INT0_ISR[\s\S]*__interrupt\(low_priority\) INTERRUPT_InterruptManagerLow[\s\S]*TMR1_ISR/);
+  assert.match(f("ext_int.c"), /INTCON3bits\.INT2IE = 1;/);
+  assert.match(f("memory.c"), /EECON1bits\.CFGS = 0;/);
+  assert.match(f("eusart.c"), /TXSTAbits\.TRMT/);
+  assert.match(f("mcc.c"), /INTERRUPT_Initialize\(\);/);
+  assert.match(mainTemplate(c, r), /INTERRUPT_GlobalInterruptHighEnable\(\);\n    INTERRUPT_GlobalInterruptLowEnable\(\);/);
+  // sin prioridades: un solo gestor, como la gama media
+  s.interruptPriority.enabled = false;
+  const r2 = S.resolve(c, s);
+  const one = generate(c, s, r2, {});
+  assert.match((one.files || one)["mcc_generated_files/interrupt_manager.c"], /void __interrupt\(\) INTERRUPT_InterruptManager\(void\)/);
 });

@@ -7,7 +7,7 @@
 
 const SYSTEM = require("./modules/system");
 const PINS = require("./modules/pins");
-const { TMR0, TMR1, TMR2 } = require("./modules/timers");
+const { TMR0, TMR1, TMR2, TMR3 } = require("./modules/timers");
 const { ADC } = require("./modules/adc");
 const { EUSART } = require("./modules/eusart");
 const { pwmModule, ccpModule } = require("./modules/ccp");
@@ -20,7 +20,7 @@ const VERSION = 1;
 
 /** Los módulos que se pueden agregar a este chip (Device Resources), en el orden de la lista. */
 function catalogFor(chip) {
-  const list = [TMR0, TMR1, TMR2, ADC, EUSART];
+  const list = [TMR0, TMR1, TMR2, TMR3, ADC, EUSART];
   for (const ccp of chip.blocks.ccp) list.push(pwmModule(ccp), ccpModule(ccp));
   list.push(MSSP_I2C, MSSP_SPI, CMP, VREF, DAC, MEMORY, EXT_INT);
   return list.filter((m) => m.available(chip));
@@ -28,7 +28,11 @@ function catalogFor(chip) {
 
 const moduleById = (chip, id) => (id === "SYSTEM" ? SYSTEM : id === "PINS" ? PINS : catalogFor(chip).find((m) => m.id === id));
 
+/** Lenguajes con generador para la arquitectura del PIC: en PIC18 solo C (XC8) por ahora. */
+const languagesFor = (chip) => (chip.arch === "pic18" ? ["c"] : ["c", "python", "basic", "asm"]);
+
 function newState(chip, { language = "c" } = {}) {
+  if (!languagesFor(chip).includes(language)) language = "c";
   return { version: VERSION, device: chip.device, package: chip.packages[0]?.name, language, system: SYSTEM.defaults(chip), pins: {}, modules: {}, order: [] };
 }
 
@@ -207,8 +211,11 @@ function resolve(chip, state) {
   run("PINS", PINS, state.pins);
   const registers = mergeRegisters(chip, results, messages);
   ctx.registers = registers;
-  const interrupts = Object.entries(results).flatMap(([module, r]) => (r.interrupts || []).map((i) => ({ ...i, module })));
-  return { ctx, fosc: ctx.fosc, results, registers, messages, interrupts, ok: !messages.some((m) => m.level === "error") };
+  // PIC18 con prioridades (RCON.IPEN): cada interrupción va al vector alto (0x0008) o al bajo (0x0018); la que no tiene
+  // bit de prioridad (INT0) siempre es alta
+  const prio = chip.interrupts.priority && state.interruptPriority?.enabled ? state.interruptPriority : undefined;
+  const interrupts = Object.entries(results).flatMap(([module, r]) => (r.interrupts || []).map((i) => ({ ...i, module, level: prio ? (i.priority && (prio.low || []).includes(i.isr) ? "low" : "high") : undefined })));
+  return { ctx, fosc: ctx.fosc, results, registers, messages, interrupts, priority: !!prio, ok: !messages.some((m) => m.level === "error") };
 }
 
 /** Lee `pyxpic.mcc.json` (texto) con valores por omisión para lo que falte. */
@@ -216,9 +223,9 @@ function parse(text, chip) {
   const raw = JSON.parse(text);
   if (raw.version !== VERSION) throw new Error(`${FILE}: versión ${raw.version} no soportada (se esperaba ${VERSION})`);
   const state = newState(chip, { language: raw.language });
-  return { ...state, ...raw, system: { ...state.system, ...raw.system, clock: { ...state.system.clock, ...raw.system?.clock }, config: { ...state.system.config, ...raw.system?.config } }, pins: raw.pins || {}, modules: raw.modules || {} };
+  return { ...state, ...raw, language: state.language, system: { ...state.system, ...raw.system, clock: { ...state.system.clock, ...raw.system?.clock }, config: { ...state.system.config, ...raw.system?.config } }, pins: raw.pins || {}, modules: raw.modules || {} };
 }
 
 const serialize = (state) => `${JSON.stringify(state, null, 2)}\n`;
 
-module.exports = { FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, freePin, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };
+module.exports = { languagesFor, FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, freePin, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };

@@ -149,6 +149,8 @@ const MEMORY = {
   c(chip, cfg, ctx) {
     const data = chip.blocks.eeprom.data;
     const eepgd = chip.field("EECON1", "EEPGD");
+    // PIC18: CFGS = 0 apunta a la EEPROM de datos (con 1, a los registros de configuración)
+    const cfgs = chip.blocks.eeprom.cfgs;
     const wide = chip.blocks.eeprom.bytes > 256;
     const addr = wide ? "uint16_t" : "uint8_t";
     return {
@@ -162,7 +164,7 @@ void DATAEE_WriteByte(${addr} bAdd, uint8_t bData)
 
     EEADR = (uint8_t)bAdd;${wide ? "\n    EEADRH = (uint8_t)(bAdd >> 8);" : ""}
     ${data} = bData;
-${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}    EECON1bits.WREN = 1;
+${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}${cfgs ? "    EECON1bits.CFGS = 0;\n" : ""}    EECON1bits.WREN = 1;
 
     // secuencia obligatoria: sin interrupciones entre 0x55, 0xAA y WR
     INTCONbits.GIE = 0;
@@ -180,7 +182,7 @@ ${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}    EECON1bits.WREN = 1;
 uint8_t DATAEE_ReadByte(${addr} bAdd)
 {
     EEADR = (uint8_t)bAdd;${wide ? "\n    EEADRH = (uint8_t)(bAdd >> 8);" : ""}
-${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}    EECON1bits.RD = 1;
+${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}${cfgs ? "    EECON1bits.CFGS = 0;\n" : ""}    EECON1bits.RD = 1;
     return ${data};
 }
 `,
@@ -188,7 +190,7 @@ ${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}    EECON1bits.RD = 1;
   },
 };
 
-const EXT_INT = {
+const EXT_INT_MID = {
   id: "EXT_INT",
   title: "INT (interrupción externa)",
   group: "Interrupción",
@@ -329,6 +331,97 @@ uint8_t DAC_GetOutput(void)
 `,
     };
   },
+};
+
+
+/** INT0/INT1/INT2 de PIC18: cada una con su flanco (INTCON2.INTEDGn); INT0 siempre es de prioridad alta. */
+const EXT_INT_PIC18 = {
+  defaults: (chip) => Object.fromEntries(chip.blocks.extInt.list.flatMap((x) => [[`int${x.n}`, x.n === 0], [`edge${x.n}`, "rising"]])),
+  resolve(chip, cfg) {
+    const on = chip.blocks.extInt.list.filter((x) => cfg[`int${x.n}`]);
+    const messages = on.length ? [] : [{ level: "warning", text: "INT: ninguna entrada (INT0/INT1/INT2) está habilitada." }];
+    const interrupts = [];
+    for (const x of on) {
+      const irq = chip.interrupts.list.find((i) => i.id === `INT${x.n}`);
+      if (irq) interrupts.push({ ...irq, isr: `INT${x.n}_ISR` });
+      else messages.push({ level: "error", text: `INT${x.n}: no se encontró su bandera en el EDC.` });
+    }
+    const edged = on.filter((x) => x.edge);
+    return {
+      claims: on.map((x) => ({ fn: `INT${x.n}`, dir: "in", label: `INT${x.n}` })),
+      writes: edged.map((x) => ({ reg: x.edge.reg, field: x.edge.bit, value: cfg[`edge${x.n}`] === "falling" ? 0 : 1 })),
+      init: edged.length ? [...new Set(edged.map((x) => x.edge.reg))] : [],
+      interrupts,
+      info: on.map((x) => ({ label: `INT${x.n}`, value: `${x.pin || "?"}, flanco de ${cfg[`edge${x.n}`] === "falling" ? "bajada" : "subida"}` })),
+      messages,
+      data: {},
+    };
+  },
+  form(chip, cfg) {
+    return chip.blocks.extInt.list.flatMap((x) => [
+      { key: `int${x.n}`, label: `Habilitar INT${x.n} (${x.pin || "?"})${x.n === 0 ? " · siempre de prioridad alta" : ""}`, type: "bool" },
+      ...(cfg[`int${x.n}`] ? [{ key: `edge${x.n}`, label: `Flanco de INT${x.n}`, type: "select", options: [opt("rising", "Subida"), opt("falling", "Bajada")] }] : []),
+    ]);
+  },
+  c(chip, cfg, ctx, r) {
+    const list = r.interrupts;
+    const names = list.map((i) => i.isr.replace(/_ISR$/, ""));
+    const n = (name) => name.replace(/^INT/, "");
+    return {
+      "ext_int.h": header("ext_int.h", "Interrupciones externas INT0/INT1/INT2", ctx, `void EXT_INT_Initialize(void);
+${names.map((x) => `void ${x}_ISR(void);
+void ${x}_SetInterruptHandler(void (* InterruptHandler)(void));
+extern void (*${x}_InterruptHandler)(void);
+void ${x}_DefaultInterruptHandler(void);
+#define EXT_${x}_risingEdgeSet()   (INTCON2bits.INTEDG${n(x)} = 1)
+#define EXT_${x}_fallingEdgeSet()  (INTCON2bits.INTEDG${n(x)} = 0)`).join("\n\n")}`),
+      "ext_int.c": `${banner("ext_int.c", "Interrupciones externas INT0/INT1/INT2", ctx)}#include <xc.h>
+#include "ext_int.h"
+
+${names.map((x) => `void (*${x}_InterruptHandler)(void);`).join("\n")}
+
+void EXT_INT_Initialize(void)
+{
+${r.init.map((reg) => regWrite(ctx, reg)).join("\n")}
+${list.map((i, k) => `    ${i.flag.reg}bits.${i.flag.bit} = 0;
+    ${names[k]}_SetInterruptHandler(${names[k]}_DefaultInterruptHandler);
+    ${i.enable.reg}bits.${i.enable.bit} = 1;`).join("\n")}
+}
+${list.map((i, k) => `
+void ${names[k]}_ISR(void)
+{
+    ${i.flag.reg}bits.${i.flag.bit} = 0;
+    if (${names[k]}_InterruptHandler)
+    {
+        ${names[k]}_InterruptHandler();
+    }
+}
+
+void ${names[k]}_SetInterruptHandler(void (* InterruptHandler)(void))
+{
+    ${names[k]}_InterruptHandler = InterruptHandler;
+}
+
+void ${names[k]}_DefaultInterruptHandler(void)
+{
+    // agrega aquí el código de la interrupción o usa ${names[k]}_SetInterruptHandler()
+}
+`).join("")}`,
+    };
+  },
+};
+
+/** INT: una pata en gama media (INTE, OPTION_REG.INTEDG) o INT0/INT1/INT2 en PIC18. */
+const isPic18Int = (chip) => chip.blocks.extInt?.kind === "pic18";
+const EXT_INT = {
+  id: "EXT_INT",
+  title: "INT (interrupción externa)",
+  group: "Interrupción",
+  available: (chip) => (isPic18Int(chip) ? chip.blocks.extInt.list.length > 0 : EXT_INT_MID.available(chip)),
+  defaults: (chip, state) => (isPic18Int(chip) ? EXT_INT_PIC18 : EXT_INT_MID).defaults(chip, state),
+  resolve: (chip, cfg, ctx) => (isPic18Int(chip) ? EXT_INT_PIC18 : EXT_INT_MID).resolve(chip, cfg, ctx),
+  form: (chip, cfg, ctx) => (isPic18Int(chip) ? EXT_INT_PIC18 : EXT_INT_MID).form(chip, cfg, ctx),
+  c: (chip, cfg, ctx, r) => (isPic18Int(chip) ? EXT_INT_PIC18 : EXT_INT_MID).c(chip, cfg, ctx, r),
 };
 
 module.exports = { CMP, VREF, MEMORY, EXT_INT, DAC };

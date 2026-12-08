@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: fases A, B y C hechas; D y E pendientes; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A a D hechas; E pendiente; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -54,7 +54,8 @@ cargan sin errores:
 - Oscilador: el fusible se llama OSC en los PIC18 antiguos; INTIO1/INTIO2; PLL; CLKO en RA6 según la descripción del EDC; y
   qué oscilador usa el USB en el 18F4550 (INTOSC_HS).
 
-**D · Generadores C para XC8** con la API de MCC Classic: `INTERRUPT_InterruptManagerHigh/Low`
+**D · Generadores C para XC8** (hecha: 18F4550, 18F4520, 18F452, 18F1220, 18F2550 y 18F8722 compilan con XC8 4.00 con todos sus
+módulos; TMR0 de 8/16 bits, TMR3, prioridades, INT0-2, EUSART con BAUDCON, ECCP, EEPROM con CFGS, ADC con ACQT) con la API de MCC Classic: `INTERRUPT_InterruptManagerHigh/Low`
 (`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados
 para PIC18.
 

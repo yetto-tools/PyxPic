@@ -299,9 +299,24 @@ function register(vscode, context, deps = {}) {
         break;
       }
       case "language":
-        state.language = m.value;
+        if (S.languagesFor(chip).includes(m.value)) state.language = m.value;
         save(session);
         break;
+      case "interruptPriority": {
+        // PIC18: prioridades alta/baja (RCON.IPEN)
+        if (chip.interrupts.priority) state.interruptPriority = { ...(state.interruptPriority || { low: [] }), enabled: !!m.enabled };
+        save(session);
+        break;
+      }
+      case "interruptLevel": {
+        const prio = (state.interruptPriority ||= { enabled: true, low: [] });
+        const low = new Set(prio.low || []);
+        if (m.level === "low") low.add(m.isr);
+        else low.delete(m.isr);
+        prio.low = [...low];
+        save(session);
+        break;
+      }
       case "package":
         // solo un encapsulado que este PIC tiene con datos válidos
         if (chip.packages.some((p) => p.name === m.value)) state.package = m.value;

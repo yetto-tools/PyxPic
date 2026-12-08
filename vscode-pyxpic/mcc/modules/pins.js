@@ -148,12 +148,13 @@ function resolve(chip, pinsCfg, ctx) {
     for (const p of wantPullup) if (!pu.bits || pu.bits.includes(`WPU${p.bit}`)) mask |= 1 << p.bit;
     writes.push({ reg: pu.reg, value: mask });
     pullInit.push(pu.reg);
-    if (pu.global) writes.push({ reg: "OPTION_REG", field: pu.global, value: mask ? 0 : 1 });
+    if (pu.global) writes.push({ reg: pu.globalReg || "OPTION_REG", field: pu.global, value: mask ? 0 : 1 });
   } else if (pu.kind === "port") {
-    writes.push({ reg: "OPTION_REG", field: pu.global, value: wantPullup.length ? 0 : 1 });
+    // el bit global está en OPTION_REG (gama media) o en INTCON2 (PIC18)
+    writes.push({ reg: pu.globalReg || "OPTION_REG", field: pu.global, value: wantPullup.length ? 0 : 1 });
     if (wantPullup.length) messages.push({ level: "info", text: `Las pull-ups de PORT${pu.port} son de todo el puerto (${pu.global}): se activan en todas sus entradas.` });
   }
-  if (pu.global) pullInit.push("OPTION_REG");
+  if (pu.global) pullInit.push(pu.globalReg || "OPTION_REG");
 
   // interrupción por cambio
   const ioc = chip.blocks.gpio.ioc;

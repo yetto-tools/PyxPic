@@ -34,6 +34,16 @@ const ADC = {
     if (!channels.length) messages.push({ level: "warning", text: "ADC: no hay canales elegidos; márcalos en el Pin Manager (fila ADC)." });
     const writes = [...adcsWrites(b.adcs, clock.value), { reg: "ADCON0", field: "CHS", value: channels[0] ?? 0 }, { reg: "ADCON0", field: "ADON", value: 1 }];
     if (b.adfm) writes.push({ reg: b.adfm, field: "ADFM", value: cfg.format === "left" ? 0 : 1 });
+    // PIC18: adquisición automática (ADCON2.ACQT): el menor número de TAD que cubre el tiempo pedido
+    let acqt;
+    if (b.acqt) {
+      const TADS = [0, 2, 4, 6, 8, 12, 16, 20];
+      const need = (Number(cfg.acquisition) || 5) * 1e-6;
+      const index = TADS.findIndex((n) => n * clock.tad >= need);
+      acqt = { index: index < 0 ? 7 : index, tads: TADS[index < 0 ? 7 : index] };
+      writes.push({ reg: b.acqt.reg, field: "ACQT", value: acqt.index });
+      if (index < 0) messages.push({ level: "warning", text: `ADC: ni con 20 TAD (${calc.formatTime(20 * clock.tad)}) se cubre la adquisición pedida; el programa debe esperar el resto antes de GO.` });
+    }
     const vplus = cfg.vref === "ext+" || cfg.vref === "ext+-";
     const vminus = cfg.vref === "ext+-";
     if (b.vref.kind === "vcfg01") writes.push({ reg: "ADCON1", field: "VCFG0", value: vplus ? 1 : 0 }, { reg: "ADCON1", field: "VCFG1", value: vminus ? 1 : 0 });
@@ -55,6 +65,7 @@ const ADC = {
         { label: "TAD", value: calc.formatTime(clock.tad), level: clock.ok ? undefined : "warning" },
         { label: "Tiempo de conversión (~12 TAD)", value: calc.formatTime(clock.tad * 12) },
         { label: "Resolución", value: `${b.bits} bits` },
+        ...(acqt ? [{ label: "Adquisición automática (ACQT)", value: `${acqt.tads} TAD = ${calc.formatTime(acqt.tads * clock.tad)}` }] : []),
       ],
       messages,
       data: { channels, vplus, vminus, clock },

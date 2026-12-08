@@ -22,7 +22,10 @@ function composer(chip, state, resolved, id) {
       id,
       title: "Interrupt Module",
       kind: "interrupts",
-      interrupts: resolved.interrupts.map((i, n) => ({ order: n + 1, module: i.module, isr: i.isr, enable: `${i.enable.reg}.${i.enable.bit}`, flag: `${i.flag.reg}.${i.flag.bit}`, peripheral: i.peripheral })),
+      interrupts: resolved.interrupts.map((i, n) => ({ order: n + 1, module: i.module, isr: i.isr, enable: `${i.enable.reg}.${i.enable.bit}`, flag: `${i.flag.reg}.${i.flag.bit}`, peripheral: i.peripheral, level: i.level, canLow: !!i.priority })),
+      // PIC18: prioridades alta/baja (RCON.IPEN); en gama media no existen
+      priority: chip.interrupts.priority ? { enabled: !!resolved.priority } : undefined,
+      arch: chip.arch,
       info: [],
       messages: [],
     };
@@ -335,6 +338,7 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
       oscillator: chip.blocks.osc.limits ? (chip.blocks.osc.limits.confirmed ? "datasheet" : "sin confirmar") : "sin datos",
     },
     language: state.language,
+    languages: S.languagesFor(chip),
     folder: meta.folder,
     resources: resources(chip, state, resolved),
     selected,

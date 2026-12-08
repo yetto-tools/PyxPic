@@ -3,6 +3,9 @@
 // PWMx (CCP en modo PWM sobre TMR2) y CCPx en captura/comparación, con la API de MCC Classic.
 // Como en MCC, la frecuencia del PWM la fija TMR2 (su periodo); aquí se elige el ciclo de trabajo.
 
+/** La función de la pata del CCP: CCPn, o ECCPn / PnA en los PIC18 con ECCP (18F8722: RC2/ECCP1/P1A). */
+const ccpPin = (chip, n) => [`CCP${n}`, `ECCP${n}`, `P${n}A`].find((f) => chip.pinFor(f)) || `CCP${n}`;
+
 const calc = require("../calc");
 const { opt, header, banner, regWrite, hex } = require("./util");
 
@@ -23,7 +26,7 @@ function pwmModule(ccp) {
       const messages = [];
       if (!t2 || t2.failed) {
         messages.push({ level: "error", text: `${id}: necesita TMR2 configurado (su periodo es el del PWM).` });
-        return { claims: [{ fn: `CCP${ccp.n}`, dir: "out", label: id }], writes: [], init: [], messages, info: [], data: {} };
+        return { claims: [{ fn: ccpPin(chip, ccp.n), dir: "out", label: id }], writes: [], init: [], messages, info: [], data: {} };
       }
       const periodCounts = 4 * (t2.PR2 + 1);
       const dutyValue = Math.min(1023, Math.round((Math.max(0, Math.min(100, Number(cfg.duty))) / 100) * periodCounts));
@@ -35,7 +38,7 @@ function pwmModule(ccp) {
       const resolved = [{ reg: con, field: `CCP${ccp.n}M`, value: 0b1100 }, ...low, { reg: ccpr, value: dutyValue >> 2 }];
       if (ccp.eccp) resolved.push({ reg: con, field: `P${ccp.n}M`, value: 0 });
       return {
-        claims: [{ fn: `CCP${ccp.n}`, dir: "out", label: id }],
+        claims: [{ fn: ccpPin(chip, ccp.n), dir: "out", label: id }],
         writes: resolved,
         init: [con, ccpr],
         info: [
@@ -108,7 +111,7 @@ function ccpModule(ccp) {
       const irq = chip.interrupts.list.find((i) => i.id === id);
       const pinUsed = capture || mode <= 0b1001;
       return {
-        claims: pinUsed ? [{ fn: id, dir: capture ? "in" : "out", label: id }] : [],
+        claims: pinUsed ? [{ fn: ccpPin(chip, ccp.n), dir: capture ? "in" : "out", label: id }] : [],
         writes,
         init: capture ? [con] : [`CCPR${ccp.n}H`, `CCPR${ccp.n}L`, con],
         interrupts: cfg.interrupt && irq ? [{ ...irq, isr: `${id}_ISR` }] : [],

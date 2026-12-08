@@ -50,7 +50,7 @@
         ${v.device.docs?.errata?.length ? `<button class="link-button errata" data-url="${esc(v.device.docs.errata[0].url)}" title="${esc(v.device.docs.errata.map((e) => e.title).join(" · "))}">Erratas (${v.device.docs.errata.length})${icon("external")}</button>` : ""}
       </div>
       <div class="actions">
-        <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].filter(([value]) => !v.languages || v.languages.includes(value)).map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         <button class="status ${errors ? "error" : warnings ? "warning" : "ok"}" data-btab="notifications" title="Ver Notifications">${errors ? ICON.error : warnings ? ICON.warning : icon("check")}<span role="status">${status}</span></button>
         <button class="link-button reset-all" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">${icon("reset")}<span class="label">Restablecer todo…</span></button>
         <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
@@ -167,9 +167,21 @@
     let body;
     if (c.kind === "pins") body = pinModule(v);
     else if (c.kind === "interrupts") {
-      body = c.interrupts.length
-        ? `<table class="regs"><thead><tr><th>#</th><th>Módulo</th><th>ISR</th><th>Habilita</th><th>Bandera</th><th>Tipo</th></tr></thead><tbody>${c.interrupts.map((i) => `<tr><td>${i.order}</td><td>${esc(i.module)}</td><td><code>${esc(i.isr)}()</code></td><td><code>${esc(i.enable)}</code></td><td><code>${esc(i.flag)}</code></td><td>${i.peripheral ? "periférico (PEIE)" : "núcleo"}</td></tr>`).join("")}</tbody></table><p class="hint">Un PIC de gama media tiene un solo vector (0x0004): INTERRUPT_InterruptManager() revisa las banderas en este orden. En main() enciende GIE${v.composer.interrupts.some((i) => i.peripheral) ? " y PEIE" : ""}.</p>`
-        : '<p class="empty">Ningún módulo tiene la interrupción habilitada. Actívala en el módulo (TMR0, EUSART…).</p>';
+      // PIC18: prioridades (IPEN); cada interrupción con bit IP elige vector alto o bajo
+      const prio = c.priority;
+      const usePrio = prio?.enabled;
+      const level = (i) => !usePrio ? (i.peripheral ? "periférico (PEIE)" : "núcleo")
+        : i.canLow ? `<select data-action="irq-level" data-isr="${esc(i.isr)}" aria-label="Prioridad de ${esc(i.isr)}"><option value="high"${i.level !== "low" ? " selected" : ""}>Alta (0x0008)</option><option value="low"${i.level === "low" ? " selected" : ""}>Baja (0x0018)</option></select>`
+        : "Alta (fija)";
+      const toggle = prio ? `<label class="field check"><input type="checkbox" data-action="irq-priority"${usePrio ? " checked" : ""}> <span>Usar prioridades alta/baja (RCON.IPEN): dos vectores, GIEH y GIEL</span></label>` : "";
+      const hint = usePrio
+        ? "INTERRUPT_InterruptManagerHigh() atiende el vector 0x0008 e INTERRUPT_InterruptManagerLow() el 0x0018. En main() enciende GIEH (y GIEL si hay alguna de baja)."
+        : c.arch === "pic18"
+          ? `Sin prioridades el PIC18 usa un solo vector (0x0008), como la gama media. En main() enciende GIE${c.interrupts.some((i) => i.peripheral) ? " y PEIE" : ""}.`
+          : `Un PIC de gama media tiene un solo vector (0x0004): INTERRUPT_InterruptManager() revisa las banderas en este orden. En main() enciende GIE${c.interrupts.some((i) => i.peripheral) ? " y PEIE" : ""}.`;
+      body = toggle + (c.interrupts.length
+        ? `<table class="regs"><thead><tr><th>#</th><th>Módulo</th><th>ISR</th><th>Habilita</th><th>Bandera</th><th>${usePrio ? "Prioridad" : "Tipo"}</th></tr></thead><tbody>${c.interrupts.map((i) => `<tr><td>${i.order}</td><td>${esc(i.module)}</td><td><code>${esc(i.isr)}()</code></td><td><code>${esc(i.enable)}</code></td><td><code>${esc(i.flag)}</code></td><td>${level(i)}</td></tr>`).join("")}</tbody></table><p class="hint">${hint}</p>`
+        : '<p class="empty">Ningún módulo tiene la interrupción habilitada. Actívala en el módulo (TMR0, EUSART…).</p>');
     } else if (composerTab === "registers") {
       body = registerTable(v.registers.filter((r) => r.modules.includes(c.id)));
     } else {
@@ -455,6 +467,14 @@
     }
     if (el.dataset.action === "package") {
       post({ type: "package", value: el.value });
+      return;
+    }
+    if (el.dataset.action === "irq-priority") {
+      post({ type: "interruptPriority", enabled: el.checked });
+      return;
+    }
+    if (el.dataset.action === "irq-level") {
+      post({ type: "interruptLevel", isr: el.dataset.isr, level: el.value });
       return;
     }
     if (!el.dataset.target) return;

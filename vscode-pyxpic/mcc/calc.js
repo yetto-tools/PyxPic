@@ -20,17 +20,19 @@ function tmr0Bits(prescaler) {
  * Timer0 de 8 bits: `period` en segundos. Con `prescaler: "auto"` elige el menor que alcanza el periodo.
  * Devuelve `{ prescaler, PSA, PS, count, reload, actual, error }` o `{ error: "texto" }` si no se puede.
  */
-function tmr0(fosc, { period, prescaler = "auto", clockHz }) {
+function tmr0(fosc, { period, prescaler = "auto", clockHz, bits = 8 }) {
   const tick = clockHz ? 1 / clockHz : tcy(fosc);
   const options = prescaler === "auto" ? TMR0_PRESCALERS : [Number(prescaler)];
+  // 8 bits (gama media, o T08BIT = 1 en PIC18) o 16 bits (PIC18 con T08BIT = 0)
+  const top = 2 ** bits;
   for (const p of options) {
     const count = Math.round(period / (tick * p));
-    if (count >= 1 && count <= 256) {
+    if (count >= 1 && count <= top) {
       const actual = count * tick * p;
-      return { prescaler: p, ...tmr0Bits(p), count, reload: 256 - count, actual, error: rel(actual, period) };
+      return { prescaler: p, ...tmr0Bits(p), count, reload: top - count, actual, error: rel(actual, period), bits };
     }
   }
-  const max = 256 * tick * options.at(-1);
+  const max = top * tick * options.at(-1);
   return { failed: `el periodo máximo con ese reloj es ${formatTime(max)}`, max };
 }
 

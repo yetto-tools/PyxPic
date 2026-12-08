@@ -138,15 +138,20 @@ generar código dudoso.
 |---|---|---|
 | Con Device Pack de PyxPic (`devices/`: 16F887, 16F876A, 16F628A…) | PyxPic y XC8 | PyxPic |
 | Solo con DFP de Microchip (16F877A, 12F675…) | XC8 (el configurador funciona igual) | — |
+| PIC18 (18F4550, 18F4520, 18F452, 18F1220…) | XC8 | — (PyxPic no compila PIC18 todavía, #108) |
 
 Verificado: los proyectos generados con todos los módulos compilan con PyxPic (16F887, 16F876A, 16F628A, en C, Python y
-BASIC) y con XC8 4.00 (16F887, 16F876A, 16F628A, 16F877A en C). Las palabras de configuración salen iguales en los tres
+BASIC) y con XC8 4.00 (16F887, 16F876A, 16F628A, 16F877A, 16F737 y 16F88 en C; y los PIC18 18F4550, 18F4520, 18F452,
+18F1220, 18F2550 y 18F8722 con todos sus módulos, con y sin prioridades de interrupción). Las palabras de configuración salen iguales en los tres
 lenguajes.
 
 ## Límites conocidos
 
-- Familias de gama media (PIC10/12/16). Los PIC18 y la gama media mejorada (PPS, LAT, varios vectores) no tienen todavía
-  generadores propios.
+- Gama media (PIC10/12/16) y PIC18 clásicos. La gama media mejorada (PIC16F1xxx: PPS, BSR) y la base de 12 bits no
+  tienen todavía generadores. En PIC18 solo se genera C (XC8); el PLL (HSPLL, el de 96 MHz del USB) llega en la fase E:
+  hasta entonces la frecuencia del reloj es la de la CPU, no la del cristal.
+- PIC18: interrupciones con prioridad (Interrupt Module → "Usar prioridades"): dos gestores,
+  `INTERRUPT_InterruptManagerHigh()` (0x0008) e `INTERRUPT_InterruptManagerLow()` (0x0018); INT0 siempre es alta.
 - Los modos `CM` de los comparadores con `CMCON` se eligen por número (las patas de cada modo cambian de PIC a PIC).
 - El 12F675 calibra `OSCCAL` en el arranque de XC8; el configurador no lo escribe.
 - Un proyecto creado desde un `.hex` solo guarda el `.hex` y el PIC: no hay fuentes que configurar.

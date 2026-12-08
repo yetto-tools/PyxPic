@@ -104,7 +104,8 @@ const ARCHS = {
   "16xxxx": { arch: "mid-range", supported: true },
   "16c5x": { arch: "baseline", reason: "gama base de 12 bits (sin interrupciones ni OPTION_REG): aún no soportada" },
   "16Exxx": { arch: "enhanced-mid-range", reason: "gama media mejorada (PIC16F1xxx: LATx, PPS, BSR): aún no soportada" },
-  "18xxxx": { arch: "pic18", reason: "PIC18: aún no soportado" },
+  // PIC18: configurable con generador C para XC8 (PyxPic no compila PIC18 todavía, #108)
+  "18xxxx": { arch: "pic18", supported: true },
 };
 
 /** La arquitectura de un PIC leyendo solo la cabecera de su EDC (`<edc:PIC edc:arch="16xxxx" …>`). */

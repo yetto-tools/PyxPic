@@ -24,6 +24,18 @@ const SCENARIOS = {
   "18f4550-tqfp": { device: "pic18f4550", setup: (c, s) => { s.package = "TQFP44"; } },
   "18f452-plcc": { device: "pic18f452", setup: (c, s) => { s.package = "PLCC44"; } },
   "18f1220-qfn": { device: "pic18f1220", setup: (c, s) => { s.package = "QFN28"; } },
+  // PIC18: interrupciones con prioridad alta/baja (dos vectores)
+  "18f4550-prioridades": {
+    device: "pic18f4550",
+    selected: "INTERRUPT",
+    setup: (c, s) => {
+      S.setValue(s, "SYSTEM", "clock.source", "HS");
+      S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+      for (const m of ["TMR0", "TMR1", "EUSART", "EXT_INT"]) S.addModule(s, c, m);
+      for (const m of ["TMR0", "TMR1", "EUSART"]) s.modules[m].interrupt = true;
+      s.interruptPriority = { enabled: true, low: ["TMR1_ISR", "EUSART_Receive_ISR"] };
+    },
+  },
   "876a-hs": {
     device: "pic16f876a",
     setup: (c, s) => {
@@ -143,8 +155,21 @@ function onMessage(session, m) {
       else S.resetModule(state, chip, m.id);
       break;
     case "language":
-      state.language = m.value;
+      if (S.languagesFor(chip).includes(m.value)) state.language = m.value;
       break;
+    case "interruptPriority": {
+      // PIC18: prioridades alta/baja (RCON.IPEN)
+      if (chip.interrupts.priority) state.interruptPriority = { ...(state.interruptPriority || { low: [] }), enabled: !!m.enabled };
+      break;
+    }
+    case "interruptLevel": {
+      const prio = (state.interruptPriority ||= { enabled: true, low: [] });
+      const low = new Set(prio.low || []);
+      if (m.level === "low") low.add(m.isr);
+      else low.delete(m.isr);
+      prio.low = [...low];
+      break;
+    }
     case "package":
       if (chip.packages.some((p) => p.name === m.value)) state.package = m.value;
       break;

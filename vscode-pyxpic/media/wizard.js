@@ -58,11 +58,12 @@
   }
 
   function languageStep() {
-    const langs = s.languages.map((l) => ({ ...l, disabled: l.pyxpicOnly && !s.pyxpic }));
+    const arch = s.summary?.arch;
+    const langs = s.languages.map((l) => ({ ...l, disabled: (l.pyxpicOnly && !s.pyxpic) || (l.archs && arch && !l.archs.includes(arch)) }));
     const lang = langs.find((l) => l.id === s.language);
     const compilers = (lang?.compilers || []).filter((c) => c !== "pyxpic" || s.pyxpic);
     if (!compilers.includes(s.compiler)) s.compiler = compilers[0];
-    return `<fieldset><legend>Lenguaje</legend>${langs.map((l) => `<label class="radio${l.disabled ? " disabled" : ""}"><input type="radio" name="language" value="${l.id}"${s.language === l.id ? " checked" : ""}${l.disabled ? " disabled" : ""}> ${esc(l.label)}${l.disabled ? " — solo PIC con Device Pack de PyxPic" : ""}</label>`).join("")}</fieldset>
+    return `<fieldset><legend>Lenguaje</legend>${langs.map((l) => `<label class="radio${l.disabled ? " disabled" : ""}"><input type="radio" name="language" value="${l.id}"${s.language === l.id ? " checked" : ""}${l.disabled ? " disabled" : ""}> ${esc(l.label)}${l.disabled ? (l.archs && arch && !l.archs.includes(arch) ? " — aún no disponible para PIC18" : " — solo PIC con Device Pack de PyxPic") : ""}</label>`).join("")}</fieldset>
       <fieldset><legend>Compilador</legend>${compilers.map((c) => `<label class="radio"><input type="radio" name="compiler" value="${c}"${s.compiler === c ? " checked" : ""}> ${esc(COMPILERS[c])}</label>`).join("")}</fieldset>
       ${lang?.configurator ? `<label class="field check"><input type="checkbox" data-field="openConfigurator"${s.openConfigurator ? " checked" : ""}><span>Abrir el Code Configurator al terminar</span></label>` : ""}`;
   }
@@ -192,6 +193,11 @@
       const internal = m.clocks.find((c) => c.kind === "internal" && (!/CLK/.test(c.value) || /NOCLK/.test(c.value))) || m.clocks.find((c) => c.value === "XT") || m.clocks.find((c) => c.kind === "crystal") || m.clocks[0];
       s.clock = internal ? { source: internal.value, hz: internal.hz ? Math.max(...internal.hz) : 4000000 } : undefined;
       if (!m.pyxpic && (s.language === "python" || s.language === "basic")) s.language = "c";
+      // PIC18: por ahora solo C para XC8
+      if (m.summary?.arch === "pic18") {
+        s.language = "c";
+        s.compiler = "xc8";
+      }
     } else if (m.type === "folder") s.parent = m.path;
     else if (m.type === "mplab") s.mplab = m;
     else if (m.type === "hex") s.hexPath = m.path;
