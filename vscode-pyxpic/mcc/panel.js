@@ -238,6 +238,20 @@ function register(vscode, context, deps = {}) {
         save(session);
         break;
       }
+      case "reset": {
+        if (m.scope === "all") {
+          const go = await vscode.window.showWarningMessage(
+            `¿Restablecer toda la configuración de ${chip.device}?`,
+            { modal: true, detail: "El reloj y los fusibles vuelven a valores seguros del datasheet y se quitan las patas y los periféricos. Los archivos ya generados no se tocan hasta el próximo Generate." },
+            "Restablecer todo",
+          );
+          if (go !== "Restablecer todo") break;
+          S.resetAll(state, chip);
+          session.selected = "SYSTEM";
+        } else S.resetModule(state, chip, m.id);
+        save(session);
+        break;
+      }
       case "remove":
         S.removeModule(state, m.id);
         if (session.selected === m.id) session.selected = "SYSTEM";

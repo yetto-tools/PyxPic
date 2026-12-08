@@ -253,7 +253,7 @@ test("reloj: los límites salen del Device Pack (datasheet), no se inventan", ()
   const hz = S.SYSTEM.form(c876, s.system).find((f) => f.key === "clock.hz");
   assert.ok(hz.options.every((o) => o.value >= 100e3 && o.value <= 4e6), "solo frecuencias de XT");
   assert.equal(hz.type, "freq");
-  assert.match(hz.hint, /Rango seguro XT: 100 kHz a 4 MHz/);
+  assert.match(hz.hint, /Rango seguro XT: 100 kHz – 4 MHz · DS39582C tabla 17-3, p.182/);
   // 16F877A sin Device Pack de PyxPic: el .atpack no trae límites y se dice
   const c877 = chip("pic16f877a", { withPack: false });
   assert.equal(c877.blocks.osc.limits, undefined);
@@ -280,7 +280,8 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
   // BOREN = ON por omisión: D001A garantiza hasta 14 MHz
   let r = S.resolve(c, s);
   assert.ok(r.messages.some((m) => m.level === "warning" && /hasta 14 MHz con BOREN = ON \(D001A/.test(m.text)));
-  assert.match(r.results.SYSTEM.info.find((i) => /Capacitores del cristal/.test(i.label)).value, /C1 15-33 pF · C2 15-33 pF \(HS 20 MHz\)/);
+  const caps = r.results.SYSTEM.info.find((i) => i.label === "Capacitores con cristal");
+  assert.deepEqual([caps.group, caps.value, caps.detail, caps.source], ["Componentes externos", "C1 = C2 = 15–33 pF", "HS 20 MHz", "Tabla 14-2 · p.146"]);
   S.setValue(s, "SYSTEM", "config.BOREN", "OFF");
   r = S.resolve(c, s);
   assert.ok(!r.messages.some((m) => /D001A/.test(m.text)));
@@ -291,7 +292,7 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
   S.setValue(s, "SYSTEM", "clock.vdd", 5);
   S.setValue(s, "SYSTEM", "clock.external", true);
   r = S.resolve(c, s);
-  assert.ok(r.results.SYSTEM.info.some((i) => /Reloj externo \(figura 14-2/.test(i.label)));
+  assert.ok(r.results.SYSTEM.info.some((i) => i.label === "Reloj externo en OSC1" && i.source === "Figura 14-2 · p.145"));
   assert.ok(!r.results.SYSTEM.info.some((i) => /Capacitores/.test(i.label)));
 });
 
@@ -309,4 +310,25 @@ test("menú de la pata: GPIO y cada función de la pata con el módulo que la us
   assert.ok(labels("MCLR").some((l) => /MCLR/.test(l)));
   assert.ok(labels("RB3").some((l) => /PGM → programación en bajo voltaje/.test(l)));
   assert.deepEqual(pins.find((p) => p.name === "RA4").options.find((o) => /T0CKI/.test(o.label)).action, { kind: "module", id: "TMR0", set: { clock: "t0cki" } });
+});
+
+test("restablecer: un módulo vuelve a sus valores y todo queda sin errores del datasheet", () => {
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  S.addModule(s, c, "EUSART");
+  S.setValue(s, "EUSART", "baud", 115200);
+  S.setValue(s, "PINS", "RB0.gpio", "out");
+  S.setValue(s, "SYSTEM", "clock.source", "HS");
+  S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+  S.resetModule(s, c, "EUSART");
+  assert.equal(s.modules.EUSART.baud, 9600);
+  s.generated = { "mcc_generated_files/mcc.c": "abc" };
+  S.resetAll(s, c);
+  assert.deepEqual([s.modules, s.pins, s.language, s.generated], [{}, {}, "c", { "mcc_generated_files/mcc.c": "abc" }]);
+  assert.ok(!S.resolve(c, s).messages.some((m) => m.level !== "info"), "el valor por omisión no tiene errores ni avisos");
+  // a 20 MHz con HS, lo seguro apaga BOR (D001A: con BOR, hasta 14 MHz)
+  // si una condición del datasheet no admite la frecuencia por omisión (aquí, BOR hasta 1 MHz), lo seguro la apaga
+  const strict = { ...c, datasheet: { ...c.datasheet, supply: [...c.datasheet.supply, { param: "X", page: 1, vdd_min: 4, vdd_max: 5.5, fmax_hz: 1e6, when: { BOREN: "ON" } }] } };
+  assert.equal(S.safeSystem(strict).config.BOREN, "OFF");
+  assert.equal(S.safeSystem(c).config.BOREN, "ON", "a 4 MHz BOR se queda como viene");
 });

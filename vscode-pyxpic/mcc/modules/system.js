@@ -145,16 +145,26 @@ function resolve(chip, cfg) {
     writes,
     init: writes.length ? ["OSCCON"] : [],
     info: [
-      { label: "Reloj del sistema (Fosc)", value: calc.formatHz(hz) },
-      { label: "Ciclo de instrucción (Fosc/4)", value: calc.formatTime(calc.tcy(hz)) },
+      { group: "Reloj", label: "Frecuencia del sistema", value: calc.formatHz(hz), detail: "Fosc", emphasis: true },
+      { group: "Reloj", label: "Ciclo de instrucción", value: calc.formatTime(calc.tcy(hz)), detail: `Fosc/4 · ${calc.formatHz(hz / 4)} (MIPS)` },
       ...electrical.info,
       ...capacitorInfo(chip, cfg, source, hz),
-      ...words.map((w) => ({ label: `${w.name} (${`0x${w.address.toString(16).toUpperCase()}`})`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}` })),
+      ...words.map((w) => ({ group: "Configuración", label: `${w.name} @ 0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: "Ver Configuration Bits", tab: "config", mono: true })),
     ],
     messages,
     data: { hz, source, words },
   };
 }
+
+/** "DS39582C tabla 17-3 (p.182): LP 5-200 kHz..." -> "DS39582C tabla 17-3, p.182": la cita sin el texto de la tabla. */
+const shortRef = (text) => {
+  const m = /^(\S+)?\s*(tabla|table|figura|figure)\s+([\w.-]+)\s*\(p\.?\s*(\d+)\)/i.exec(String(text || ""));
+  return m ? `${m[1] ? `${m[1]} ` : ""}${m[2].toLowerCase()} ${m[3]}, p.${m[4]}` : String(text || "").split(":")[0];
+};
+
+/** 4 -> "4.0"; los voltajes siempre con un decimal. "15-33 pF" -> "15–33 pF". */
+const volts = (v) => (typeof v === "number" ? v.toFixed(v * 100 % 10 ? 2 : 1) : v);
+const dash = (t) => String(t).replace(/(\d)-(\d)/g, "$1–$2");
 
 /** ¿Reloj de otro circuito en OSC1 con un modo de cristal? Solo si el datasheet del PIC lo admite para ese modo. */
 function externalIn(chip, cfg, source) {
@@ -192,9 +202,9 @@ function checkSupply(chip, cfg, hz, setting) {
         text: `El datasheet garantiza hasta ${calc.formatHz(row.fmax_hz)}${cause} (${where}: ${row.conditions}); estás a ${calc.formatHz(hz)}.${row.when ? ` Apaga ${Object.keys(row.when).join(", ")} o baja la frecuencia.` : ""}`,
       });
     }
-    if (!row.when) info.push({ label: `VDD (${row.param})`, value: `${row.vdd_min} a ${row.vdd_max} V hasta ${calc.formatHz(row.fmax_hz)}` });
+    if (!row.when) info.push({ group: "Alimentación", label: "VDD de operación", value: `${volts(row.vdd_min)}–${volts(row.vdd_max)} V`, detail: `hasta ${calc.formatHz(row.fmax_hz)} · el circuito: ${volts(vdd)} V`, source: `${row.param} · p.${row.page}`, emphasis: true, level: vdd < min || vdd > row.vdd_max ? "error" : undefined });
   }
-  if (setting("BOREN") === "ON" && vbor) info.push({ label: `Brown-out VBOR (${vbor.param})`, value: `${vbor.min} / ${vbor.typ} / ${vbor.max} V` });
+  if (setting("BOREN") === "ON" && vbor) info.push({ group: "Alimentación", label: "Reinicio por bajo voltaje (VBOR)", value: `${volts(vbor.typ)} V típico`, detail: `entre ${volts(vbor.min)} y ${volts(vbor.max)} V`, source: `${vbor.param} · p.${vbor.page}` });
   return { messages, info };
 }
 
@@ -204,14 +214,15 @@ function capacitorInfo(chip, cfg, source, hz) {
   if (source?.kind !== "crystal" || !ds) return [];
   if (externalIn(chip, cfg, source)) {
     const e = ds.external_clock;
-    return [{ label: `Reloj externo (figura ${e.figure}, p.${e.page})`, value: e.note }];
+    return [{ group: "Componentes externos", label: "Reloj externo en OSC1", value: "Sin cristal", detail: e.note, source: `Figura ${e.figure} · p.${e.page}` }];
   }
   const out = [];
   for (const [what, table] of [["cristal", ds.crystal_caps], ["resonador", ds.resonator_caps]]) {
     const rows = table?.rows.filter((r) => r.mode === source.crystal);
     if (!rows?.length) continue;
     const row = rows.reduce((best, r) => (Math.abs(Math.log(r.hz / hz)) < Math.abs(Math.log(best.hz / hz)) ? r : best));
-    out.push({ label: `Capacitores del ${what} (tabla ${table.table}, p.${table.page})`, value: `C1 ${row.c1} · C2 ${row.c2} (${source.crystal} ${calc.formatHz(row.hz)})` });
+    const caps = row.c1 === row.c2 ? `C1 = C2 = ${dash(row.c1)}` : `C1 ${dash(row.c1)} · C2 ${dash(row.c2)}`;
+    out.push({ group: "Componentes externos", label: `Capacitores con ${what}`, value: caps, detail: `${source.crystal} ${calc.formatHz(row.hz)}${row.hz !== hz ? ` (la fila más cercana a ${calc.formatHz(hz)})` : ""}`, source: `Tabla ${table.table} · p.${table.page}` });
   }
   return out;
 }
@@ -242,17 +253,16 @@ function form(chip, cfg) {
         const range = rangeFor(chip, source);
         // una lista con todas las frecuencias del modo (HS del 16F876A: de 4 a 20 MHz), no solo el máximo; "Otra" deja escribir
         const options = (range ? fitting(range) : COMMON_HZ).map((h) => opt(h, calc.formatHz(h)));
-        const hint = range ? `Rango seguro ${range.mode}: ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} · ${range.confirmed ? range.source : `sin confirmar · ${range.source}`}` : undefined;
+        const hint = range ? `Rango seguro ${range.mode}: ${calc.formatHz(range.min)} – ${calc.formatHz(range.max)} · ${shortRef(range.source)}${range.confirmed ? "" : " (sin confirmar)"}` : undefined;
         return { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : source?.kind === "rc" ? "Frecuencia de la red RC" : source?.kind === "internal" ? "Internal Clock" : "External Clock", type: "freq", value: hz, display: calc.formatHz(hz).replace(" ", ""), options, hint, min: range?.min, max: range?.max };
       })();
   const fields = [
     { section: "Oscilador" },
-    { label: "Current System clock", type: "readonly", value: `${calc.formatHz(hz)} · ciclo de instrucción ${calc.formatTime(calc.tcy(hz))}` },
     // como en MCC, la fuente se elige por su descripción; el nombre del valor de FOSC queda entre paréntesis
     { key: "clock.source", label: "Oscillator Select", type: "select", options: osc.sources.map((s) => opt(s.value, `${s.desc || s.value} (${s.value})`)) },
     freq,
     // VDD del circuito: con datasheet.json se comprueba contra las características DC (D001, D001A...)
-    ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: chip.datasheet.supply.filter((r) => !r.when).map((r) => `${r.param}: ${r.vdd_min} a ${r.vdd_max} V hasta ${calc.formatHz(r.fmax_hz)} (${chip.datasheet.document} p.${r.page})`).join(" · ") }] : []),
+    ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: chip.datasheet.supply.filter((r) => !r.when).map((r) => `${volts(r.vdd_min)} – ${volts(r.vdd_max)} V hasta ${calc.formatHz(r.fmax_hz)} · ${r.param}, p.${r.page}`).join(" · ") }] : []),
     // reloj de otro circuito en OSC1 con un modo de cristal (figura 14-2 en el 16F87XA): solo si el datasheet lo admite
     ...(source?.kind === "crystal" && chip.datasheet?.external_clock?.modes.includes(source.crystal) ? [{ key: "clock.external", label: `Señal de reloj externa en OSC1, sin cristal (OSC2 abierta · figura ${chip.datasheet.external_clock.figure}, p.${chip.datasheet.external_clock.page})`, type: "bool", value: !!cfg.clock.external }] : []),
   ];

@@ -32,6 +32,7 @@
       <span class="badge ${v.device.pyxpic ? "ok" : "xc8"}" title="${v.device.pyxpic ? "PyxPic tiene Device Pack de este PIC" : "PyxPic todavía no compila este PIC; el código es para XC8"}">${v.device.pyxpic ? "PyxPic + XC8" : "solo XC8"}</span>
       <label class="lang">Lenguaje <select data-action="language">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
       <span class="status ${errors ? "error" : warnings ? "warning" : "ok"}" role="status">${errors ? `${errors} error(es)` : warnings ? `${warnings} aviso(s)` : "Configuración válida"}</span>
+      <button class="link-button" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">Restablecer todo…</button>
       <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
     </header>`;
   }
@@ -109,9 +110,23 @@
     return groups.filter((g) => g.fields.length || g.title);
   }
 
+  /**
+   * Los valores calculados, en tarjetas por tema (Reloj, Alimentación, Componentes externos...): el valor arriba, el
+   * detalle debajo y la cita del datasheet aparte, como etiqueta. Los módulos sin grupo van en "Valores calculados".
+   */
   function info(list) {
     if (!list?.length) return "";
-    return `<dl class="info">${list.map((i) => `<div class="${i.level ? level(i.level) : ""}"><dt>${esc(i.label)}</dt><dd>${esc(i.value)}</dd></div>`).join("")}</dl>`;
+    const groups = new Map();
+    for (const i of list) {
+      const g = i.group || "Valores calculados";
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(i);
+    }
+    const item = (i) => `<div class="metric${i.emphasis ? " emphasis" : ""}${i.level ? ` ${level(i.level)}` : ""}">
+        <dt>${esc(i.label)}</dt>
+        <dd><span class="value${i.mono ? " mono" : ""}">${esc(i.value)}</span>${i.detail ? `<span class="detail">${i.tab ? `<button class="link" data-btab="${esc(i.tab)}">${esc(i.detail)}</button>` : esc(i.detail)}</span>` : ""}${i.source ? `<span class="source" title="Dato del datasheet">${esc(i.source)}</span>` : ""}</dd>
+      </div>`;
+    return `<div class="info-cards">${[...groups].map(([g, items]) => `<section class="info-card"><h3>${esc(g)}</h3><dl>${items.map(item).join("")}</dl></section>`).join("")}</div>`;
   }
 
   function messages(list) {
@@ -140,7 +155,7 @@
       body = `<form class="form" onsubmit="return false">${sections(c.fields).map((g) => (g.title ? `<details class="group"${closed.has(`${c.id}:${g.title}`) ? "" : " open"} data-group="${esc(`${c.id}:${g.title}`)}"><summary>${esc(g.title)}</summary><div class="group-body">${g.fields.map((f) => field(f, c.id)).join("")}</div></details>` : g.fields.map((f) => field(f, c.id)).join(""))).join("")}</form>`;
     }
     const tabs = c.kind === "form" ? `<div class="tabs" role="tablist"><button role="tab" aria-selected="${composerTab === "easy"}" data-ctab="easy">Easy Setup</button><button role="tab" aria-selected="${composerTab === "registers"}" data-ctab="registers">Registers</button></div>` : "";
-    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}${c.manual ? `<button class="help" data-url="${esc(c.manual.url)}" title="Manual de referencia: ${esc(c.manual.title)}" aria-label="Ayuda: ${esc(c.manual.title)}">?</button>` : ""}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${body}${info(c.info)}</div></section>`;
+    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}<button class="reset" data-reset="${esc(c.id)}" title="Volver ${esc(c.title)} a sus valores por omisión" aria-label="Restablecer ${esc(c.title)}">↺ Restablecer</button>${c.manual ? `<button class="help" data-url="${esc(c.manual.url)}" title="Manual de referencia: ${esc(c.manual.title)}" aria-label="Ayuda: ${esc(c.manual.title)}">?</button>` : ""}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${c.id === "SYSTEM" ? `${info(c.info)}${body}` : `${body}${info(c.info)}`}</div></section>`;
   }
 
   function pinModule(v) {
@@ -329,7 +344,9 @@
       composerTab = t.dataset.ctab;
       remember();
       render();
-    } else if (t.dataset.pinOption !== undefined) {
+    } else if (t.dataset.reset) post({ type: "reset", id: t.dataset.reset });
+    else if (t.dataset.resetAll) post({ type: "reset", scope: "all" });
+    else if (t.dataset.pinOption !== undefined) {
       const p = view.package.pins.find((x) => x.name === t.dataset.pin);
       const o = p?.options?.[Number(t.dataset.pinOption)];
       closePopover();

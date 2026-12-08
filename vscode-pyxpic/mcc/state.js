@@ -45,6 +45,44 @@ function addModule(state, chip, id) {
   return undefined;
 }
 
+/**
+ * Valores por omisión seguros del System Module: los del chip (reloj por omisión, WDT y LVP apagados) con la frecuencia
+ * dentro del rango del modo, y apagando lo que el datasheet no garantiza a esa frecuencia (BOR por encima de 14 MHz
+ * en el 16F87XA, D001A). Así "Restablecer" deja una configuración sin errores ni avisos del datasheet.
+ */
+function safeSystem(chip) {
+  const system = SYSTEM.defaults(chip);
+  SYSTEM.fitClock(chip, system);
+  for (const row of chip.datasheet?.supply || []) {
+    if (!row.when || Number(system.clock.hz) <= row.fmax_hz) continue;
+    for (const key of Object.keys(row.when)) {
+      const field = chip.config.flatMap((w) => w.fields).find((f) => f.name === key);
+      if (field?.values.some((v) => v.name === "OFF")) system.config[key] = "OFF";
+    }
+  }
+  return system;
+}
+
+/** Vuelve un módulo (SYSTEM, PINS o un periférico) a sus valores por omisión. */
+function resetModule(state, chip, id) {
+  if (id === "SYSTEM") state.system = safeSystem(chip);
+  else if (id === "PINS") state.pins = {};
+  else if (id === "INTERRUPT") {
+    for (const cfg of Object.values(state.modules)) if ("interrupt" in cfg) cfg.interrupt = false;
+  } else {
+    const m = moduleById(chip, id);
+    if (m && state.modules[id]) state.modules[id] = m.defaults(chip, state);
+  }
+}
+
+/** Todo como recién creado (sin patas ni periféricos), conservando el lenguaje y el registro de lo generado. */
+function resetAll(state, chip) {
+  const fresh = newState(chip, { language: state.language });
+  fresh.system = safeSystem(chip);
+  for (const key of Object.keys(state)) if (key !== "generated") delete state[key];
+  Object.assign(state, fresh);
+}
+
 function removeModule(state, id) {
   delete state.modules[id];
   state.order = (state.order || []).filter((x) => x !== id);
@@ -168,4 +206,4 @@ function parse(text, chip) {
 
 const serialize = (state) => `${JSON.stringify(state, null, 2)}\n`;
 
-module.exports = { FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, setValue, resolve, resetValue, parse, serialize };
+module.exports = { FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };

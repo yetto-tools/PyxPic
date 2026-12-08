@@ -319,3 +319,23 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .freq .freq-other { width: 130px; font-family: var(--mono); }
 .popover button.active { color: var(--used); }
 .popover p { max-width: 360px; white-space: normal; }
+
+/* ---- valores calculados en tarjetas por tema ---- */
+.info { display: none; }
+.info-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s3); max-width: 900px; margin-top: var(--s4); }
+.info-card { padding: var(--s3) var(--s3) var(--s2); border: 1px solid var(--border); border-radius: 6px; background: var(--raised); }
+.info-card h3 { margin: 0 0 var(--s2); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.info-card dl { display: grid; gap: var(--s3); margin: 0; }
+.metric dt { margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.metric dd { display: grid; gap: 2px; margin: 0; }
+.metric .value { color: var(--text); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.metric.emphasis .value { font-size: 20px; letter-spacing: -.01em; }
+.metric .value.mono { font-family: var(--mono); font-weight: 500; }
+.metric .detail { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.metric .source { justify-self: start; margin-top: 2px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font: 10px var(--mono); }
+.metric.warning .value { color: var(--warn); }
+.metric.error .value { color: var(--err); }
+.metric .detail button.link { font-size: 11px; }
+.composer > header .reset { appearance: none; align-self: center; margin-left: auto; padding: 2px 10px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.composer > header .reset:hover { border-color: var(--focus); color: var(--text); }
+.composer > header .reset + .help { margin-left: var(--s2); }
