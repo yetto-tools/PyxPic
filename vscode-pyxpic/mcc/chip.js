@@ -119,12 +119,22 @@ function gpioBlock(pins, a) {
  */
 function oscLimits(pyxpicOsc, pyxpicDevice) {
   if (!pyxpicOsc?.modes?.length) return undefined;
-  const modes = {};
-  for (const m of pyxpicOsc.modes) modes[m.mode] = [m.min_hz, m.max_hz];
+  // grados de velocidad (16F877-04/-10/-20, 16F84A-04/-20): una fila con `grade` solo vale para ese grado; sin `grade`,
+  // para todos. Por omisión, el grado más bajo (el seguro)
+  const grades = pyxpicOsc.grades?.length ? pyxpicOsc.grades : undefined;
+  const build = (grade) => {
+    const modes = {};
+    for (const m of pyxpicOsc.modes) if (!m.grade || m.grade === grade) modes[m.mode] = [m.min_hz, m.max_hz];
+    return modes;
+  };
+  const modes = build(grades?.[0]);
   const sources = pyxpicOsc.sources || [];
+  const maxOf = (ms) => Math.max(...Object.values(ms).map((r) => r[1]));
   return {
-    max: pyxpicDevice?.cpu?.max_clock_hz || Math.max(...pyxpicOsc.modes.map((m) => m.max_hz)),
+    max: pyxpicDevice?.cpu?.max_clock_hz || maxOf(build(grades?.at(-1))),
     modes,
+    grades,
+    byGrade: grades ? Object.fromEntries(grades.map((g) => [g, { modes: build(g), max: maxOf(build(g)) }])) : undefined,
     source: sources.filter((t) => /tabla|table/i.test(t)).join("; ") || sources[0] || "Device Pack de PyxPic",
     confirmed: !sources.some((t) => /t[ií]pic|conf[ií]rmal/i.test(t)),
     vdd: pyxpicDevice?.cpu?.vdd_min_uv ? [pyxpicDevice.cpu.vdd_min_uv / 1e6, pyxpicDevice.cpu.vdd_max_uv / 1e6] : undefined,
@@ -143,7 +153,7 @@ function oscBlock(name, config, a, pyxpic = {}) {
   const sources = (fosc?.values || []).map((v) => {
     const n = v.name.toUpperCase();
     // IRC/IRCIO/IRCIO67: el bloque interno en algunos PIC18 (18F2331, 18F4580: "Internal oscillator block")
-    const kind = /INT(RC|OSC|IO)|^INT$|^IRC/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
+    const kind = /INT(RC|OSC|IO)|^INT$|^IRC/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC|^ER(CLK|IO)/.test(n) ? "rc" : "other"; // ER: resistencia externa (16F627/628)
     const source = { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
     if (pyxpic.pic18) {
       // PIC18: CLKO en RA6 según la descripción del EDC ("CLKO function on RA6", "divide-by-4 clock output"); RC y EC

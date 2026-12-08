@@ -47,13 +47,16 @@ function clockTree(chip, source, hz, setting) {
  * del dispositivo: `{ min, max, mode, source, confirmed }`. `undefined` para el oscilador interno (tiene su lista) y cuando
  * el Device Pack no trae ese modo: no se inventa un rango.
  */
-function rangeFor(chip, source) {
+function rangeFor(chip, source, grade) {
   const limits = chip.blocks.osc.limits;
   const mode = modeOf(source);
   if (!mode || !limits) return undefined;
-  if (!limits.modes[mode]) return undefined;
-  const [min, max] = limits.modes[mode];
-  return { min, max: Math.min(max, limits.max), mode, source: limits.source, confirmed: limits.confirmed };
+  // con grados de velocidad, el del chip elegido (o el más bajo, que es el seguro)
+  const g = limits.byGrade?.[grade] || limits.byGrade?.[limits.grades?.[0]];
+  const modes = g?.modes || limits.modes;
+  if (!modes[mode]) return undefined;
+  const [min, max] = modes[mode];
+  return { min, max: Math.min(max, g?.max ?? limits.max), mode, source: limits.source, confirmed: limits.confirmed, grade: g ? grade || limits.grades[0] : undefined };
 }
 
 /** Las frecuencias habituales de cristal/reloj que caben en un rango (para sugerirlas). */
@@ -74,7 +77,7 @@ function fitClock(chip, cfg) {
     }
     return undefined;
   }
-  const range = rangeFor(chip, source);
+  const range = rangeFor(chip, source, cfg.clock.grade);
   let changed;
   if (range && !(hz >= range.min && hz <= range.max)) {
     const options = fitting(range);
@@ -141,14 +144,14 @@ function resolve(chip, cfg) {
   if (!source) messages.push({ level: "error", text: `La fuente de reloj ${cfg.clock.source} no existe en ${chip.device}.` });
   else {
     // la frecuencia tiene que estar en el rango del modo según el datasheet; si no, se dice qué modo sí la admite
-    const range = rangeFor(chip, source);
+    const range = rangeFor(chip, source, cfg.clock.grade);
     if (range && !(hz >= range.min && hz <= range.max)) {
-      const other = osc.sources.filter((s) => s.kind === source.kind && s.value !== source.value).map((s) => ({ s, r: rangeFor(chip, s) })).find(({ r }) => r && hz >= r.min && hz <= r.max);
+      const other = osc.sources.filter((s) => s.kind === source.kind && s.value !== source.value).map((s) => ({ s, r: rangeFor(chip, s, cfg.clock.grade) })).find(({ r }) => r && hz >= r.min && hz <= r.max);
       const limits = chip.blocks.osc.limits;
       const over = limits && hz > limits.max ? ` ${chip.device} funciona hasta ${calc.formatHz(limits.max)}.` : "";
       messages.push({
         level: "error",
-        text: `${calc.formatHz(hz)} está fuera del rango seguro del modo ${range.mode}: de ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} (${shortRef(range.source)}).${over}${other ? ` Usa ${other.s.value} (${calc.formatHz(other.r.min)} a ${calc.formatHz(other.r.max)}).` : ""}`,
+        text: `${calc.formatHz(hz)} está fuera del rango seguro del modo ${range.mode}${range.grade ? ` en el grado ${range.grade}` : ""}: de ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} (${shortRef(range.source)}).${over}${other ? ` Usa ${other.s.value} (${calc.formatHz(other.r.min)} a ${calc.formatHz(other.r.max)}).` : ""}${range.grade && chip.blocks.osc.limits.grades.at(-1) !== range.grade ? ` Si tu chip es de otro grado (${chip.blocks.osc.limits.grades.join(", ")}), elígelo en "Grado de velocidad".` : ""}`,
       });
     }
     // lo que el .atpack no trae y el Device Pack tampoco: se dice, no se inventa
@@ -158,6 +161,11 @@ function resolve(chip, cfg) {
     if (lim && hz > lim.max && !(range && hz > range.max)) messages.push({ level: "error", text: `${calc.formatHz(hz)} supera la frecuencia máxima de ${chip.device}: ${calc.formatHz(lim.max)} (${shortRef(lim.source)}).` });
     if (!lim && source.kind !== "internal") messages.push({ level: "warning", text: `Sin límites de frecuencia para ${chip.device}: el .atpack no los trae (están en la tabla de características AC del datasheet). Créalos en su Device Pack: ${DATA}.` });
     else if (range && !range.confirmed) messages.push({ level: "warning", text: `Los límites del modo ${range.mode} de ${chip.device} están marcados en su Device Pack como típicos, sin confirmar con el datasheet: revísalos (${DATA}).` });
+    else if (chip.blocks.osc.limits && !range && source.kind !== "internal" && chip.blocks.osc.limits.grades?.some((x) => chip.blocks.osc.limits.byGrade[x].modes[modeOf(source)])) {
+      // el modo existe, pero no en este grado (16F84A: HS solo en el -20)
+      const ok = chip.blocks.osc.limits.grades.filter((x) => chip.blocks.osc.limits.byGrade[x].modes[modeOf(source)]);
+      messages.push({ level: "error", text: `El modo ${modeOf(source)} solo existe en ${chip.device}${ok.join(" / ")} (${shortRef(chip.blocks.osc.limits.source)}). Si tu chip es de ese grado, elígelo en "Grado de velocidad"; si no, usa otro modo.` });
+    }
     else if (chip.blocks.osc.limits && !range && source.kind !== "internal") messages.push({ level: "warning", text: `El Device Pack de ${chip.device} no trae el rango del modo ${modeOf(source)}: agrégalo (${DATA}).` });
     if (source.kind === "internal" && chip.blocks.osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están en el .atpack (el EDC solo dice que existe IRCF): créalas en su Device Pack (${DATA}).` });
     if (source.kind === "crystal" && externalIn(chip, cfg, source)) {
@@ -339,7 +347,7 @@ function form(chip, cfg) {
     ? { key: "clock.hz", label: "Internal Clock", type: "select", options: osc.internal.values.map((v) => opt(v.hz, calc.formatHz(v.hz))) }
     : (() => {
         // solo se sugieren frecuencias dentro del rango seguro del modo, y el rango se muestra con su fuente
-        const range = rangeFor(chip, source);
+        const range = rangeFor(chip, source, cfg.clock.grade);
         // una lista con todas las frecuencias del modo (HS del 16F876A: de 4 a 20 MHz), no solo el máximo; "Otra" deja escribir
         const options = (range ? fitting(range) : COMMON_HZ).map((h) => opt(h, calc.formatHz(h)));
         const hint = range ? `Rango seguro ${range.mode}: ${calc.formatHz(range.min)} – ${calc.formatHz(range.max)} · ${shortRef(range.source)}${range.confirmed ? "" : " (sin confirmar)"}` : undefined;
@@ -349,6 +357,8 @@ function form(chip, cfg) {
     { section: "Oscilador" },
     // como en MCC, la fuente se elige por su descripción; el nombre del valor de FOSC queda entre paréntesis
     { key: "clock.source", label: "Oscillator Select", type: "select", options: osc.sources.map((s) => opt(s.value, `${s.desc || s.value} (${s.value})`)) },
+    // grado de velocidad: está en la marca del chip (PIC16F877-20/P); por omisión el más bajo, que es el seguro
+    ...(osc.limits?.grades ? [{ key: "clock.grade", label: "Grado de velocidad (sufijo de la marca)", type: "select", value: cfg.clock.grade || osc.limits.grades[0], options: osc.limits.grades.map((g) => opt(g, `${chip.device.replace(/^PIC/, "PIC")}${g} · hasta ${calc.formatHz(osc.limits.byGrade[g].max)}`)), hint: `Mira la marca del chip: ${chip.device}${osc.limits.grades.at(-1)}/P es el grado ${osc.limits.grades.at(-1)}. Si no lo sabes, deja el más bajo.` }] : []),
     freq,
     // VDD del circuito: con datasheet.json se comprueba contra las características DC (D001, D001A...)
     ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: supplyHint(chip, source) }] : []),

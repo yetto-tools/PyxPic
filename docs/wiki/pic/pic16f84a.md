@@ -23,7 +23,7 @@
 |---|---|---|---|
 | Registros, fusibles y patas | ✅ verificado | 16 registros, 1 palabras de configuración | EDC del .atpack (PIC16Fxxx_DFP) |
 | Encapsulados | ❌ falta | solo el orden de patas del EDC (PDIP18) | — |
-| Rango de cada modo de oscilador | ❌ falta | — | — |
+| Rango de cada modo de oscilador | ✅ verificado | XT 100 kHz–4 MHz, RC 1 Hz–4 MHz, LP 1 Hz–200 kHz | DS35007C tabla 9-2 (p.56): XT 100 kHz–4 MHz, RC DC–4 MHz, LP DC–200 kHz, HS (-20) 1 MHz–20 MHz. XT/RC/LP en las filas del -04 y HS de 1 a 20 MHz en el -20. Leída a mano del datasheet |
 | Oscilador interno | — no aplica | no tiene | — |
 | ADC (entradas analógicas) | — no aplica | no tiene | — |
 | Datos eléctricos (VDD, VBOR, capacitores) | ❌ falta | — | — |
@@ -31,7 +31,6 @@
 ## Pendiente
 
 - **Encapsulados** (falta): Capítulo 1, tabla «Pinout I/O Descriptions»: número de pata en cada encapsulado (PDIP, SOIC, SSOP, QFN, TQFP).
-- **Rango de cada modo de oscilador** (falta): Características eléctricas, tabla «External Clock Timing Requirements», parámetro 1A: frecuencia mínima y máxima de cada modo (LP, XT, HS, EC, RC).
 - **Datos eléctricos (VDD, VBOR, capacitores)** (falta): Características eléctricas: D001 (VDD por frecuencia o gráfica VDD-frecuencia), D005/35 (VBOR) y tabla de capacitores del cristal.
 
 ## Pruebas

@@ -24,6 +24,14 @@ const SCENARIOS = {
   "18f4550-tqfp": { device: "pic18f4550", setup: (c, s) => { s.package = "TQFP44"; } },
   "18f452-plcc": { device: "pic18f452", setup: (c, s) => { s.package = "PLCC44"; } },
   "18f1220-qfn": { device: "pic18f1220", setup: (c, s) => { s.package = "QFN28"; } },
+  // PIC16 con grados de velocidad: el 16F877-04 no llega a 20 MHz en HS
+  "877-grados": {
+    device: "pic16f877",
+    setup: (c, s) => {
+      S.setValue(s, "SYSTEM", "clock.source", "HS");
+      S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+    },
+  },
   // PIC18 con PLL: cristal de 20 MHz → PLLDIV 5 → 96 MHz → CPUDIV 2 = 48 MHz
   "18f4550-pll": {
     device: "pic18f4550",
@@ -130,7 +138,7 @@ function onMessage(session, m) {
       break;
     case "set": {
       S.setValue(state, m.target, m.key, m.valueType === "hz" && typeof m.value === "string" ? calc.parseHz(m.value) ?? m.value : m.value);
-      if (m.target === "SYSTEM" && m.key === "clock.source") S.SYSTEM.fitClock(chip, state.system);
+      if (m.target === "SYSTEM" && (m.key === "clock.source" || m.key === "clock.grade")) S.SYSTEM.fitClock(chip, state.system);
       break;
     }
     case "grid":

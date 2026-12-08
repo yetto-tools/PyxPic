@@ -411,3 +411,30 @@ test("fase E: Fosc con PLL (18F4550: PLLDIV/96 MHz/CPUDIV; 18F452: HSPLL ×4) y 
   s2.system.clock.hz = 12e6;
   assert.ok(S.resolve(c452, s2).messages.some((m) => m.level === "error" && /HSPLL/.test(m.text)));
 });
+
+test("grados de velocidad (PIC16F877-04/-10/-20): por omisión el más bajo; HS se limita por grado", () => {
+  const S = require("../mcc/state");
+  const c = chip("pic16f877");
+  assert.deepEqual(c.blocks.osc.limits.grades, ["-04", "-10", "-20"]);
+  const s = S.newState(c);
+  s.system.clock.source = "HS";
+  s.system.clock.hz = 20e6;
+  // sin grado elegido: -04, HS hasta 4 MHz (DS30292D tabla 15-1)
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /HS/.test(m.text)));
+  S.SYSTEM.fitClock(c, s.system);
+  assert.equal(s.system.clock.hz, 4e6);
+  // con el chip -20, 20 MHz en HS vale
+  s.system.clock.grade = "-20";
+  s.system.clock.hz = 20e6;
+  assert.ok(!S.resolve(c, s).messages.some((m) => m.level === "error"), S.resolve(c, s).messages.map((m) => m.text).join(" | "));
+  // el -10 llega a 10 MHz
+  s.system.clock.grade = "-10";
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /10 MHz/.test(m.text)));
+  // el formulario pregunta el grado
+  const form = S.SYSTEM.form(c, s.system);
+  assert.ok(form.some((f) => f.key === "clock.grade" && f.options.length === 3));
+  // 16F84A: en el -04 no hay HS (solo existe en el -20)
+  const c84 = chip("pic16f84a");
+  assert.equal(c84.blocks.osc.limits.byGrade["-04"].modes.HS, undefined);
+  assert.deepEqual(c84.blocks.osc.limits.byGrade["-20"].modes.HS, [1e6, 20e6]);
+});

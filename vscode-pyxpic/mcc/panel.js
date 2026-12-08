@@ -277,7 +277,7 @@ function register(vscode, context, deps = {}) {
         const value = m.valueType === "hz" && typeof m.value === "string" ? calc.parseHz(m.value) ?? m.value : m.value;
         S.setValue(state, m.target, m.key, value);
         // al cambiar la fuente de reloj, la frecuencia se lleva a un valor seguro para ese modo (XT no pasa de 4 MHz...)
-        if (m.target === "SYSTEM" && m.key === "clock.source") {
+        if (m.target === "SYSTEM" && (m.key === "clock.source" || m.key === "clock.grade")) {
           const fixed = S.SYSTEM.fitClock(chip, state.system);
           if (fixed) void vscode.window.showInformationMessage(`Ajustado para ${state.system.clock.source}: ${fixed} (el valor seguro más cercano según el datasheet).`);
         }

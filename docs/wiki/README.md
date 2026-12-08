@@ -56,21 +56,21 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 |---|---|---|---|---|---|---|---|
 | [PIC16F610](pic/pic16f610.md) | ❌ | ❌ | ❌ | — | ❌ | — | incompleto |
 | [PIC16F616](pic/pic16f616.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F627](pic/pic16f627.md) | ❌ | ❌ | ❌ | — | ❌ | — | incompleto |
+| [PIC16F627](pic/pic16f627.md) | ❌ | ✅ | ❌ | — | ❌ | — | incompleto |
 | [PIC16F627A](pic/pic16f627a.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
-| [PIC16F628](pic/pic16f628.md) | ❌ | ❌ | ❌ | — | ❌ | — | incompleto |
+| [PIC16F628](pic/pic16f628.md) | ❌ | ✅ | ❌ | — | ❌ | — | incompleto |
 | [PIC16F628A](pic/pic16f628a.md) | ✅ | ✅ | ✅ | — | ❌ | xc8, pyxpic, unitarias | incompleto |
-| [PIC16F630](pic/pic16f630.md) | ❌ | ❌ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F630](pic/pic16f630.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F631](pic/pic16f631.md) | ❌ | ❌ | 🟡 | — | ❌ | — | incompleto |
-| [PIC16F636](pic/pic16f636.md) | ❌ | ❌ | ✅ | — | ❌ | — | incompleto |
-| [PIC16F639](pic/pic16f639.md) | ❌ | ❌ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F636](pic/pic16f636.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F639](pic/pic16f639.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F648A](pic/pic16f648a.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
-| [PIC16F676](pic/pic16f676.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F676](pic/pic16f676.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC16F677](pic/pic16f677.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
-| [PIC16F684](pic/pic16f684.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F684](pic/pic16f684.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC16F685](pic/pic16f685.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
 | [PIC16F687](pic/pic16f687.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
-| [PIC16F688](pic/pic16f688.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F688](pic/pic16f688.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC16F689](pic/pic16f689.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
 | [PIC16F690](pic/pic16f690.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
 
@@ -78,41 +78,41 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F72](pic/pic16f72.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
-| [PIC16F73](pic/pic16f73.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
-| [PIC16F74](pic/pic16f74.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
-| [PIC16F76](pic/pic16f76.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
-| [PIC16F77](pic/pic16f77.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F72](pic/pic16f72.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F73](pic/pic16f73.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F74](pic/pic16f74.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F76](pic/pic16f76.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F77](pic/pic16f77.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
 
 ## PIC16F7xx
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F707](pic/pic16f707.md) | ❌ | ❌ | ❌ | ✅ | ❌ | unitarias | incompleto |
-| [PIC16F716](pic/pic16f716.md) | ❌ | ❌ | — | 🟡 | ❌ | — | incompleto |
+| [PIC16F707](pic/pic16f707.md) | ❌ | ✅ | ❌ | ✅ | ❌ | unitarias | incompleto |
+| [PIC16F716](pic/pic16f716.md) | ❌ | ✅ | — | 🟡 | ❌ | — | incompleto |
 | [PIC16F720](pic/pic16f720.md) | ❌ | ❌ | ❌ | ✅ | ❌ | unitarias | incompleto |
 | [PIC16F721](pic/pic16f721.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F722](pic/pic16f722.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F722A](pic/pic16f722a.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F723](pic/pic16f723.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F723A](pic/pic16f723a.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F724](pic/pic16f724.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F726](pic/pic16f726.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F727](pic/pic16f727.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
-| [PIC16F737](pic/pic16f737.md) | ❌ | ❌ | ✅ | 🟡 | ❌ | xc8, unitarias | incompleto |
-| [PIC16F747](pic/pic16f747.md) | ❌ | ❌ | ✅ | 🟡 | ❌ | — | incompleto |
+| [PIC16F722](pic/pic16f722.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F722A](pic/pic16f722a.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F723](pic/pic16f723.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F723A](pic/pic16f723a.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F724](pic/pic16f724.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F726](pic/pic16f726.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F727](pic/pic16f727.md) | ❌ | ✅ | ❌ | ✅ | ❌ | — | incompleto |
+| [PIC16F737](pic/pic16f737.md) | ❌ | ✅ | ✅ | 🟡 | ❌ | xc8, unitarias | incompleto |
+| [PIC16F747](pic/pic16f747.md) | ❌ | ✅ | ✅ | 🟡 | ❌ | — | incompleto |
 | [PIC16F753](pic/pic16f753.md) | ❌ | ❌ | ❌ | ✅ | ❌ | unitarias | incompleto |
-| [PIC16F767](pic/pic16f767.md) | ❌ | ❌ | ✅ | 🟡 | ❌ | — | incompleto |
-| [PIC16F777](pic/pic16f777.md) | ❌ | ❌ | ✅ | 🟡 | ❌ | — | incompleto |
+| [PIC16F767](pic/pic16f767.md) | ❌ | ✅ | ✅ | 🟡 | ❌ | — | incompleto |
+| [PIC16F777](pic/pic16f777.md) | ❌ | ✅ | ✅ | 🟡 | ❌ | — | incompleto |
 | [PIC16F785](pic/pic16f785.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
 
 ## PIC16F8x
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F83](pic/pic16f83.md) | ❌ | ❌ | — | — | ❌ | — | incompleto |
-| [PIC16F84](pic/pic16f84.md) | ❌ | ❌ | — | — | ❌ | — | incompleto |
-| [PIC16F84A](pic/pic16f84a.md) | ❌ | ❌ | — | — | ❌ | unitarias | incompleto |
+| [PIC16F83](pic/pic16f83.md) | ❌ | ✅ | — | — | ❌ | — | incompleto |
+| [PIC16F84](pic/pic16f84.md) | ❌ | ✅ | — | — | ❌ | — | incompleto |
+| [PIC16F84A](pic/pic16f84a.md) | ❌ | ✅ | — | — | ❌ | unitarias | incompleto |
 | [PIC16F87](pic/pic16f87.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F88](pic/pic16f88.md) | ❌ | ✅ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
 
@@ -120,18 +120,18 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F818](pic/pic16f818.md) | ❌ | ❌ | ✅ | ❌ | ❌ | — | incompleto |
-| [PIC16F819](pic/pic16f819.md) | ❌ | ❌ | ✅ | ❌ | ❌ | — | incompleto |
-| [PIC16F870](pic/pic16f870.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC16F871](pic/pic16f871.md) | ❌ | ❌ | — | ❌ | ❌ | — | incompleto |
-| [PIC16F872](pic/pic16f872.md) | ❌ | ❌ | — | ❌ | ❌ | — | incompleto |
-| [PIC16F873](pic/pic16f873.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F818](pic/pic16f818.md) | ❌ | ✅ | ✅ | ❌ | ❌ | — | incompleto |
+| [PIC16F819](pic/pic16f819.md) | ❌ | ✅ | ✅ | ❌ | ❌ | — | incompleto |
+| [PIC16F870](pic/pic16f870.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F871](pic/pic16f871.md) | ❌ | ✅ | — | ❌ | ❌ | — | incompleto |
+| [PIC16F872](pic/pic16f872.md) | ❌ | ✅ | — | ❌ | ❌ | — | incompleto |
+| [PIC16F873](pic/pic16f873.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC16F873A](pic/pic16f873a.md) | ✅ | ✅ | — | ✅ | ✅ | — | verificado |
-| [PIC16F874](pic/pic16f874.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F874](pic/pic16f874.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC16F874A](pic/pic16f874a.md) | ✅ | ✅ | — | ✅ | ✅ | — | verificado |
-| [PIC16F876](pic/pic16f876.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F876](pic/pic16f876.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC16F876A](pic/pic16f876a.md) | ✅ | ✅ | — | ✅ | ✅ | xc8, pyxpic, unitarias | verificado |
-| [PIC16F877](pic/pic16f877.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
+| [PIC16F877](pic/pic16f877.md) | ❌ | ✅ | — | ✅ | ❌ | unitarias | incompleto |
 | [PIC16F877A](pic/pic16f877a.md) | ✅ | ✅ | — | ✅ | ✅ | xc8, unitarias | verificado |
 | [PIC16F882](pic/pic16f882.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
 | [PIC16F883](pic/pic16f883.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
@@ -143,11 +143,11 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC16F913](pic/pic16f913.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC16F914](pic/pic16f914.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC16F916](pic/pic16f916.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC16F917](pic/pic16f917.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC16F946](pic/pic16f946.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F913](pic/pic16f913.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F914](pic/pic16f914.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F916](pic/pic16f916.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F917](pic/pic16f917.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC16F946](pic/pic16f946.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 
 ## PIC18F1xxx
 
