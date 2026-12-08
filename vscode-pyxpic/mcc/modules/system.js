@@ -138,7 +138,7 @@ function resolve(chip, cfg) {
     claims.push({ fn: chip.pinFor("PGC") ? "PGC" : "ICSPCLK", dir: "in", label: "depurador" }, { fn: chip.pinFor("PGD") ? "PGD" : "ICSPDAT", dir: "in", label: "depurador" });
   }
   if (setting("WDTE") === "ON") messages.push({ level: "warning", text: "El watchdog está encendido: el programa tiene que llamar a CLRWDT() con regularidad o el PIC se reinicia." });
-  const electrical = checkSupply(chip, cfg, hz, setting);
+  const electrical = checkSupply(chip, cfg, hz, setting, source);
   messages.push(...electrical.messages);
   return {
     claims,
@@ -163,7 +163,7 @@ const shortRef = (text) => {
 };
 
 /** 4 -> "4.0"; los voltajes siempre con un decimal. "15-33 pF" -> "15–33 pF". */
-const volts = (v) => (typeof v === "number" ? v.toFixed(v * 100 % 10 ? 2 : 1) : v);
+const volts = (v) => (typeof v === "number" ? v.toFixed(Math.round(v * 100) % 10 ? 2 : 1) : v);
 const dash = (t) => String(t).replace(/(\d)-(\d)/g, "$1–$2");
 
 /** ¿Reloj de otro circuito en OSC1 con un modo de cristal? Solo si el datasheet del PIC lo admite para ese modo. */
@@ -178,7 +178,7 @@ const ref = (doc, row) => `${row.param || (row.table ? `tabla ${row.table}` : `f
  * VDD del circuito contra las características DC del datasheet (`datasheet.json` del Device Pack): rango de VDD y la
  * frecuencia máxima de cada condición (en el 16F87XA, D001: 4,0-5,5 V hasta 20 MHz; D001A: con BOR, hasta 14 MHz).
  */
-function checkSupply(chip, cfg, hz, setting) {
+function checkSupply(chip, cfg, hz, setting, source) {
   const ds = chip.datasheet;
   const messages = [];
   const info = [];
@@ -188,24 +188,46 @@ function checkSupply(chip, cfg, hz, setting) {
   }
   const vdd = Number(cfg.clock.vdd ?? 5);
   const applies = (row) => !row.when || Object.entries(row.when).every(([k, v]) => setting(k) === v);
-  const vbor = ds.vbor;
-  for (const row of ds.supply.filter(applies)) {
-    const min = row.vdd_min === "VBOR" ? vbor?.max : row.vdd_min;
-    const where = ref(ds.document, row);
-    if (!row.when && (vdd < min || vdd > row.vdd_max)) {
-      messages.push({ level: "error", text: `VDD = ${vdd} V está fuera de ${min} a ${row.vdd_max} V (${where}: ${row.conditions}).` });
+  const kindOk = (row) => !row.clock_kinds || row.clock_kinds.includes(source?.kind);
+  const vbor = vborFor(ds, applies);
+  // la curva VDD-frecuencia: de las filas sin condición que cubren esta frecuencia, la que pide menos VDD
+  const curve = ds.supply.filter((r) => !r.when && kindOk(r));
+  const covering = curve.filter((r) => hz <= r.fmax_hz).sort((x, y) => x.vdd_min - y.vdd_min || x.fmax_hz - y.fmax_hz);
+  const row = covering[0];
+  if (!row) {
+    const top = curve.reduce((m, r) => (r.fmax_hz > m.fmax_hz ? r : m), curve[0]);
+    if (top) messages.push({ level: "error", text: `${calc.formatHz(hz)} supera lo que admite ${chip.device}: hasta ${calc.formatHz(top.fmax_hz)} (${ref(ds.document, top)}: ${top.conditions}).` });
+  } else {
+    if (vdd < row.vdd_min || vdd > row.vdd_max) {
+      messages.push({ level: "error", text: `A ${calc.formatHz(hz)} el VDD tiene que estar entre ${volts(row.vdd_min)} y ${volts(row.vdd_max)} V (${ref(ds.document, row)}: ${row.conditions}); el circuito tiene ${volts(vdd)} V.` });
     }
-    if (hz > row.fmax_hz) {
-      const cause = row.when ? ` con ${Object.entries(row.when).map(([k, v]) => `${k} = ${v}`).join(", ")}` : "";
-      messages.push({
-        level: row.when ? "warning" : "error",
-        text: `El datasheet garantiza hasta ${calc.formatHz(row.fmax_hz)}${cause} (${where}: ${row.conditions}); estás a ${calc.formatHz(hz)}.${row.when ? ` Apaga ${Object.keys(row.when).join(", ")} o baja la frecuencia.` : ""}`,
-      });
-    }
-    if (!row.when) info.push({ group: "Alimentación", label: "VDD de operación", value: `${volts(row.vdd_min)}–${volts(row.vdd_max)} V`, detail: `hasta ${calc.formatHz(row.fmax_hz)} · el circuito: ${volts(vdd)} V`, source: `${row.param} · p.${row.page}`, emphasis: true, level: vdd < min || vdd > row.vdd_max ? "error" : undefined });
+    info.push({ group: "Alimentación", label: `VDD a ${calc.formatHz(hz)}`, value: `${volts(row.vdd_min)}–${volts(row.vdd_max)} V`, detail: `el circuito: ${volts(vdd)} V · ${row.conditions}`, source: `${row.param} · p.${row.page}`, emphasis: true, level: vdd < row.vdd_min || vdd > row.vdd_max ? "error" : undefined });
   }
-  if (setting("BOREN") === "ON" && vbor) info.push({ group: "Alimentación", label: "Reinicio por bajo voltaje (VBOR)", value: `${volts(vbor.typ)} V típico`, detail: `entre ${volts(vbor.min)} y ${volts(vbor.max)} V`, source: `${vbor.param} · p.${vbor.page}` });
+  // condiciones que limitan la frecuencia (BOR en el 16F87XA: D001A, hasta 14 MHz)
+  for (const r of ds.supply.filter((x) => x.when && applies(x) && hz > x.fmax_hz)) {
+    const cause = Object.entries(r.when).map(([k, v]) => `${k} = ${v}`).join(", ");
+    messages.push({ level: "warning", text: `El datasheet garantiza hasta ${calc.formatHz(r.fmax_hz)} con ${cause} (${ref(ds.document, r)}: ${r.conditions}); estás a ${calc.formatHz(hz)}. Apaga ${Object.keys(r.when).join(", ")} o baja la frecuencia.` });
+  }
+  if (setting("BOREN") !== "OFF" && vbor) {
+    const value = vbor.typ !== undefined ? `${volts(vbor.typ)} V típico` : `${volts(vbor.min)}–${volts(vbor.max)} V`;
+    info.push({ group: "Alimentación", label: "Reinicio por bajo voltaje (VBOR)", value, detail: vbor.typ !== undefined ? `entre ${volts(vbor.min)} y ${volts(vbor.max)} V${vbor.conditions ? ` · ${vbor.conditions}` : ""}` : vbor.conditions, source: `${vbor.param} · p.${vbor.page}` });
+    if (vdd < vbor.max) messages.push({ level: "warning", text: `Con BOR encendido el PIC se reinicia por debajo de ${volts(vbor.min)}–${volts(vbor.max)} V (${vbor.param}, p.${vbor.page}) y el circuito tiene ${volts(vdd)} V: puede quedarse reiniciando.` });
+  }
   return { messages, info };
+}
+
+/** El VBOR que aplica: uno solo (16F87XA) o el de la condición de los fusibles (BOR4V en el 16F88x). */
+function vborFor(ds, applies) {
+  if (!ds.vbor) return undefined;
+  return Array.isArray(ds.vbor) ? ds.vbor.find((v) => !v.when || applies(v)) : ds.vbor;
+}
+
+/** La curva VDD-frecuencia para el texto de ayuda del campo VDD: "2.0 V hasta 8 MHz · 3.0 V hasta 10 MHz…". */
+function supplyHint(chip, source) {
+  const ds = chip.datasheet;
+  const rows = ds.supply.filter((r) => !r.when && (!r.clock_kinds || r.clock_kinds.includes(source?.kind))).sort((x, y) => x.fmax_hz - y.fmax_hz);
+  const params = [...new Set(rows.map((r) => r.param))];
+  return `${rows.map((r) => `${volts(r.vdd_min)}–${volts(r.vdd_max)} V hasta ${calc.formatHz(r.fmax_hz)}`).join(" · ")} · ${params.join(", ")}, p.${rows[0]?.page}`;
 }
 
 /** Capacitores recomendados del cristal o resonador (tablas del datasheet): la fila del modo con la frecuencia más cercana. */
@@ -262,7 +284,7 @@ function form(chip, cfg) {
     { key: "clock.source", label: "Oscillator Select", type: "select", options: osc.sources.map((s) => opt(s.value, `${s.desc || s.value} (${s.value})`)) },
     freq,
     // VDD del circuito: con datasheet.json se comprueba contra las características DC (D001, D001A...)
-    ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: chip.datasheet.supply.filter((r) => !r.when).map((r) => `${volts(r.vdd_min)} – ${volts(r.vdd_max)} V hasta ${calc.formatHz(r.fmax_hz)} · ${r.param}, p.${r.page}`).join(" · ") }] : []),
+    ...(chip.datasheet?.supply?.length ? [{ key: "clock.vdd", label: "VDD del circuito (V)", type: "number", min: 1.8, max: 6, value: Number(cfg.clock.vdd ?? 5), hint: supplyHint(chip, source) }] : []),
     // reloj de otro circuito en OSC1 con un modo de cristal (figura 14-2 en el 16F87XA): solo si el datasheet lo admite
     ...(source?.kind === "crystal" && chip.datasheet?.external_clock?.modes.includes(source.crystal) ? [{ key: "clock.external", label: `Señal de reloj externa en OSC1, sin cristal (OSC2 abierta · figura ${chip.datasheet.external_clock.figure}, p.${chip.datasheet.external_clock.page})`, type: "bool", value: !!cfg.clock.external }] : []),
   ];

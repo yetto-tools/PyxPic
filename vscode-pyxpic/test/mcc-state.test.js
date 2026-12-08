@@ -287,7 +287,7 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
   assert.ok(!r.messages.some((m) => /D001A/.test(m.text)));
   // D001: 4,0 a 5,5 V
   S.setValue(s, "SYSTEM", "clock.vdd", 3.3);
-  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /VDD = 3.3 V está fuera de 4 a 5.5 V \(D001/.test(m.text)));
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /entre 4.0 y 5.5 V \(D001,/.test(m.text)));
   // reloj externo en OSC1 con HS (figura 14-2): OSC2 abierta y sin capacitores
   S.setValue(s, "SYSTEM", "clock.vdd", 5);
   S.setValue(s, "SYSTEM", "clock.external", true);
@@ -355,4 +355,22 @@ test("dejar de usar una pata: GPIO, canal del ADC, periférico y funciones del s
   assert.ok(options("RC2").some((o) => o.label === "Quitar PWM1 (libera RC2)"));
   assert.ok(options("RB3").some((o) => /LVP = OFF/.test(o.label)));
   assert.ok(options("OSC1").some((o) => /no tiene oscilador interno/.test(o.label)), "el 16F876A no tiene interno");
+});
+
+test("16F887: el VDD mínimo depende de la frecuencia (figura 17-1, D001-D001D) y VBOR del BOR4V", () => {
+  const c = chip("pic16f887");
+  const check = (source, hz, vdd, config = {}) => {
+    const s = S.newState(c);
+    s.system.clock = { source, hz, vdd };
+    Object.assign(s.system.config, config);
+    return S.resolve(c, s);
+  };
+  assert.ok(check("HS", 20e6, 3.3).messages.some((m) => m.level === "error" && /entre 4.5 y 5.5 V \(D001D/.test(m.text)));
+  assert.ok(!check("HS", 20e6, 5).messages.some((m) => m.level === "error"));
+  assert.ok(check("HS", 8e6, 2.5).messages.some((m) => m.level === "error" && /entre 3.0 y 5.5 V \(D001C/.test(m.text)), "con cristal a 8 MHz pide 3.0 V");
+  assert.ok(!check("INTRC_NOCLKOUT", 8e6, 2.5, { BOR4V: "BOR21V" }).messages.some((m) => m.level !== "info"), "con HFINTOSC a 8 MHz bastan 2.0 V");
+  const vbor = (cfg) => check("INTRC_NOCLKOUT", 8e6, 5, cfg).results.SYSTEM.info.find((i) => /VBOR/.test(i.label));
+  assert.equal(vbor({ BOR4V: "BOR40V" }).value, "4.0 V típico");
+  assert.equal(vbor({ BOR4V: "BOR21V" }).value, "2.0–2.2 V");
+  assert.ok(check("INTRC_NOCLKOUT", 8e6, 3.3, { BOR4V: "BOR40V" }).messages.some((m) => /puede quedarse reiniciando/.test(m.text)));
 });
