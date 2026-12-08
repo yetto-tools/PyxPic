@@ -24,20 +24,22 @@ function tomlWithSources(text, folderName, main) {
 }
 
 const LANGUAGES = {
-  c: (chip, state, resolved) => ({
+  c: (chip, state, resolved, { main = "main.c" } = {}) => ({
     dir: c.DIR,
     files: c.generate(chip, state, resolved),
-    once: { "main.c": c.mainTemplate(chip, resolved) },
-    main: "main.c",
-    patch: { "pyxpic.toml": (text, folder) => tomlWithSources(text, folder, "main.c") },
+    once: { [main]: c.mainTemplate(chip, resolved) },
+    main,
+    patch: { "pyxpic.toml": (text, folder) => tomlWithSources(text, folder, main) },
   }),
-  python: (chip, state, resolved) => require("./python").generate(chip, state, resolved),
-  basic: (chip, state, resolved) => require("./basic").generate(chip, state, resolved),
+  python: (chip, state, resolved, options) => require("./python").generate(chip, state, resolved, options),
+  basic: (chip, state, resolved, options) => require("./basic").generate(chip, state, resolved, options),
+  asm: (chip, state, resolved, options) => require("./asm").generate(chip, state, resolved, options),
 };
 
-function generate(chip, state, resolved) {
+/** `options.main` es el programa principal del proyecto (el `main` de pyxpic.toml); sin él, main.c/main.py/main.bas/main.s. */
+function generate(chip, state, resolved, options = {}) {
   const language = LANGUAGES[state.language] ? state.language : "c";
-  return LANGUAGES[language](chip, state, resolved);
+  return LANGUAGES[language](chip, state, resolved, options.main ? options : {});
 }
 
 module.exports = { generate, c, tomlWithSources, LANGUAGES: Object.keys(LANGUAGES) };

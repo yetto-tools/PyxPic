@@ -152,11 +152,13 @@ function replaceBlock(text, block, comment, strip) {
   const b = text.indexOf(end);
   if (a >= 0 && b > a) {
     const lineEnd = text.indexOf("\n", b);
-    return text.slice(0, a) + block + (lineEnd >= 0 ? text.slice(lineEnd + 1) : "");
+    return `${text.slice(0, a)}${block}\n${lineEnd >= 0 ? text.slice(lineEnd + 1) : ""}`;
   }
-  // sin marcas: se quitan las líneas que el bloque ya declara (dispositivo, reloj) y el bloque va arriba
+  // sin marcas: se quitan las líneas que el bloque ya declara (dispositivo, reloj) y el bloque va arriba, después del
+  // docstring de Python (que tiene que ser lo primero) y de los comentarios iniciales
   const body = text.split(/\r?\n/).filter((line) => !strip.some((re) => re.test(line))).join("\n").replace(/^\s*\n/, "");
-  return `${block}\n${body}`;
+  const head = /^(?:\s*(?:"""[\s\S]*?"""|'''[\s\S]*?''')[^\n]*\n)?(?:[ \t]*(?:#|')[^\n]*\n)*/.exec(body)[0];
+  return `${head}${head ? "\n" : ""}${block}\n${body.slice(head.length).replace(/^\s*\n/, "")}`;
 }
 
 /**

@@ -8,6 +8,7 @@ configurador genera el código:
 - **C (estilo XC8)** con la misma API que *MCC Classic* (`mcc_generated_files/`, `SYSTEM_Initialize()`, `LED_SetHigh()`,
   `TMR0_Initialize()`, `EUSART_Write()`, `ADC_GetConversion()`…). Compila con PyxPic y con XC8.
 - **Python** y **BASIC** de PyxPic: un bloque entre marcas al principio de `main.py` o `main.bas`.
+- **Ensamblador PIC-AS**: los fusibles y una subrutina `mcc_initialize` con las escrituras de registro.
 
 ## Cómo se usa
 
@@ -42,6 +43,32 @@ archivo de `mcc_generated_files/` se editó a mano desde la última generación,
 
 La configuración se guarda en **`pyxpic.mcc.json`** (el equivalente del `.mc3` de MCC) junto al proyecto: al volver a abrir
 el configurador queda todo como se dejó.
+
+## En un proyecto que ya existe
+
+`PyxPic: Abrir Code Configurator` con un archivo del proyecto abierto toma la carpeta del `pyxpic.toml` más cercano y:
+
+- **Detecta** el programa principal (`main` de `pyxpic.toml`, o el archivo activo), su lenguaje (`.c`, `.py`, `.bas`,
+  `.s`) y su PIC (`// PIC: 16F887`, `from pyxpic.device import PIC16F887`, `DEVICE PIC16F887`, `PROCESSOR 16F887` o el
+  `device` de un perfil). Si el PIC está en los DFP no pregunta nada.
+- **Parte de lo que el código ya declara** (solo la primera vez, cuando todavía no hay `pyxpic.mcc.json`): los fusibles
+  (`#pragma config`, `CONFIG`, `config = {...}` de `pyxpic.toml`), el reloj (`_XTAL_FREQ`, `CLOCK`/`FREQUENCY`/`OSC_MODE`,
+  `CLOCK CRYSTAL 20MHZ MODE HS`) y, en Python y BASIC, las patas que el programa usa como entrada o salida (así el Pin
+  Manager las muestra ocupadas). Un aviso dice qué se importó. Los periféricos que el código configura a mano no se
+  importan (tampoco lo hace MCC): se agregan en *Device Resources*.
+- **Generate respeta tu código**:
+  - **C**: `mcc_generated_files/` se agrega a `sources`; el main que ya tenías no se reemplaza. Pide permiso para
+    comentar los `#pragma config` y `#define _XTAL_FREQ` de tus `.c` (ahora están en `device_config`) y para agregar
+    `#include "mcc_generated_files/mcc.h"` y `SYSTEM_Initialize();` al principio de `main()`.
+  - **Python/BASIC**: el bloque entre marcas va arriba (después del docstring y los comentarios iniciales) y reemplaza
+    las líneas de dispositivo y reloj que ya había. Si el programa ya tiene su `@init_device` (solo puede haber uno), el
+    bloque define `mcc_initialize()` sin decorador y tu función la llama en su primera línea.
+  - **Ensamblador**: el bloque (fusibles `CONFIG` y la subrutina `mcc_initialize` con `BANKSEL`/`movlw`/`movwf`) va después
+    de `#include <xc.inc>` y los `CONFIG` anteriores se comentan; el programa la llama con `call mcc_initialize`.
+  - Regenerar reemplaza solo lo que está entre las marcas.
+
+Verificado con los ejemplos del repositorio: `examples/c/dino.c` (16F887, I2C a mano) y
+`examples/python/temporizadores/timer_blink.py` compilan después de agregarles la EUSART con el configurador.
 
 ## Periféricos
 

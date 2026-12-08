@@ -10,7 +10,7 @@ const { parseXml } = require("./edc");
 /** Los lenguajes del asistente y quién los compila. */
 const LANGUAGES = [
   { id: "c", label: "C (estilo XC8, API de MCC)", configurator: true, compilers: ["pyxpic", "xc8"] },
-  { id: "asm", label: "Ensamblador PIC-AS", configurator: false, compilers: ["pyxpic", "xc8"] },
+  { id: "asm", label: "Ensamblador PIC-AS", configurator: true, compilers: ["pyxpic", "xc8"] },
   { id: "python", label: "Python de PyxPic", configurator: true, compilers: ["pyxpic"], pyxpicOnly: true },
   { id: "basic", label: "BASIC de PyxPic (estilo PICAXE)", configurator: true, compilers: ["pyxpic"], pyxpicOnly: true },
 ];

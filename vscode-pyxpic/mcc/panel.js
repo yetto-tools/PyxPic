@@ -11,6 +11,7 @@ const S = require("./state");
 const { buildView } = require("./view");
 const gen = require("./gen");
 const calc = require("./calc");
+const existing = require("./existing");
 
 const sha1 = (text) => crypto.createHash("sha1").update(text).digest("hex");
 
@@ -93,6 +94,9 @@ function register(vscode, context, deps = {}) {
     }
     const stateFile = path.join(folder, S.FILE);
     const { devices } = await loadCatalog();
+    // un proyecto que ya existe: su programa principal, su lenguaje y su PIC
+    const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
+    const project = existing.detectProject(folder, activeFile);
     let entry;
     let saved;
     if (fs.existsSync(stateFile)) {
@@ -108,7 +112,8 @@ function register(vscode, context, deps = {}) {
         return;
       }
     } else {
-      entry = options.device ? devices.find((d) => d.name === options.device) : await pickDevice(suggestedDevice(folder));
+      const known = options.device || (project.device && devices.some((d) => d.name === project.device) ? project.device : undefined);
+      entry = known ? devices.find((d) => d.name === known) : await pickDevice(project.device || suggestedDevice(folder));
       if (!entry) return;
     }
     const devicesDir = deps.devicesDir?.();
@@ -121,10 +126,20 @@ function register(vscode, context, deps = {}) {
     }
     let state;
     try {
-      state = saved ? S.parse(JSON.stringify(saved), chip) : S.newState(chip, { language: options.language || "c" });
+      state = saved ? S.parse(JSON.stringify(saved), chip) : S.newState(chip, { language: options.language || project.language || "c" });
     } catch (error) {
       void vscode.window.showErrorMessage(error.message);
       return;
+    }
+    // la primera vez en un proyecto con código: se parte de los fusibles, el reloj y las patas que ya declara
+    let imported = [];
+    if (!saved && project.exists) {
+      const texts = {};
+      for (const rel of project.sources) {
+        const file = path.join(folder, rel);
+        if (fs.existsSync(file)) texts[rel] = fs.readFileSync(file, "utf8");
+      }
+      imported = existing.seed(chip, state, { texts, toml: project.toml, language: state.language });
     }
     const panel = vscode.window.createWebviewPanel("pyxpic.mcc", `MCC · ${chip.device}`, vscode.ViewColumn.Active, {
       enableScripts: true,
@@ -137,6 +152,9 @@ function register(vscode, context, deps = {}) {
     panel.onDidDispose(() => panels.delete(folder));
     panel.webview.html = html(panel.webview, context.extensionUri);
     if (!saved) save(session);
+    if (imported.length) {
+      void vscode.window.showInformationMessage(`Code Configurator: se tomó de ${project.main} lo que ya declara: ${imported.slice(0, 6).join(", ")}${imported.length > 6 ? ` y ${imported.length - 6} más` : ""}. Los periféricos que tu código configura a mano no se importan (como en MCC): agrégalos en Device Resources.`);
+    }
     panel.webview.onDidReceiveMessage((message) => onMessage(session, message));
   }
 
@@ -230,7 +248,8 @@ function register(vscode, context, deps = {}) {
       const go = await vscode.window.showWarningMessage(`Hay ${errors.length} error(es) en la configuración (${errors[0].text}). ¿Generar de todos modos?`, { modal: true }, "Generar");
       if (go !== "Generar") return;
     }
-    const out = gen.generate(chip, state, resolved);
+    const project = existing.detectProject(folder);
+    const out = gen.generate(chip, state, resolved, { main: project.language === state.language ? project.main : undefined });
     state.generated ||= {};
     const written = [];
     const skipped = [];
@@ -284,6 +303,31 @@ function register(vscode, context, deps = {}) {
       if (next !== undefined && next !== current) {
         fs.writeFileSync(file, next);
         written.push(rel);
+      }
+    }
+    // C en un proyecto que ya tenía su main: conectarlo con mcc_generated_files y quitar lo que ahora se genera
+    if (state.language === "c") {
+      const edits = [];
+      for (const rel of existing.detectProject(folder).sources.filter((f) => /\.c$/i.test(f))) {
+        const file = path.join(folder, rel);
+        if (!fs.existsSync(file) || written.includes(rel)) continue;
+        const before = fs.readFileSync(file, "utf8");
+        let text = existing.commentDuplicates(before) ?? before;
+        const changes = text !== before ? ["comentar #pragma config / _XTAL_FREQ (ahora en device_config)"] : [];
+        if (rel === out.main) {
+          const merged = existing.integrateC(text);
+          text = merged.text;
+          changes.push(...merged.changes);
+        }
+        if (text !== before) edits.push({ rel, file, text, changes });
+      }
+      if (edits.length) {
+        const detail = edits.map((e) => `${e.rel}: ${e.changes.join("; ")}`).join("\n");
+        const go = await vscode.window.showInformationMessage("Para usar lo generado hay que tocar tu código.", { modal: true, detail }, "Aplicar");
+        if (go === "Aplicar") {
+          for (const e of edits) fs.writeFileSync(e.file, e.text);
+          written.push(...edits.map((e) => e.rel));
+        }
       }
     }
     save(session);

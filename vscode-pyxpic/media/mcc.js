@@ -23,7 +23,7 @@
       <div class="brand"><strong>PyxPic Code Configurator</strong><span>${esc(v.folder || "")}</span></div>
       <button class="chip-button" data-action="changeDevice" title="Cambiar de PIC">${esc(v.device.name)}<small>${esc(v.device.arch)} · ${v.device.memory?.program_words || "?"} palabras · ${esc(v.device.pack || "")}</small></button>
       <span class="badge ${v.device.pyxpic ? "ok" : "xc8"}" title="${v.device.pyxpic ? "PyxPic tiene Device Pack de este PIC" : "PyxPic todavía no compila este PIC; el código es para XC8"}">${v.device.pyxpic ? "PyxPic + XC8" : "solo XC8"}</span>
-      <label class="lang">Lenguaje <select data-action="language">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label class="lang">Lenguaje <select data-action="language">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
       <span class="status ${errors ? "error" : warnings ? "warning" : "ok"}" role="status">${errors ? `${errors} error(es)` : warnings ? `${warnings} aviso(s)` : "Configuración válida"}</span>
       <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
     </header>`;
