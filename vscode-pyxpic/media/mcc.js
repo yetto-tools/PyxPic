@@ -189,7 +189,7 @@
     const cell = (r, i, c) => {
       const s = r.cells[c.name];
       if (!s) return '<td class="none"></td>';
-      const what = r.labels?.[c.name] || r.fn;
+      const what = rowName(r, c.name);
       const label = `${r.module} ${what} en ${c.name}: ${{ selected: "asignado", locked: "asignado", available: "disponible", conflict: "conflicto" }[s]}`;
       return r.action
         ? `<td class="${s}"><button data-grid="${i}" data-pin="${esc(c.name)}" aria-pressed="${s === "selected"}" aria-label="${esc(label)}" title="${esc(label)}">${LOCKS[s]}</button></td>`
@@ -263,6 +263,13 @@
     }
   }
 
+  /** Lo que hace una fila de la Grid View en una pata: "GPIO de salida", "AN3 (ADC)", "TX". */
+  function rowName(r, pin) {
+    if (r.action?.kind === "gpio") return `GPIO de ${r.dir === "output" ? "salida" : "entrada"}`;
+    if (r.labels?.[pin]) return `${r.labels[pin]} (${r.module})`;
+    return r.fn;
+  }
+
   function closePopover() {
     popover?.remove();
     popover = undefined;
@@ -277,7 +284,7 @@
     popover = document.createElement("div");
     popover.className = "popover";
     popover.setAttribute("role", "menu");
-    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}</p>${grid.map(({ r, i }) => `<button role="menuitem" data-grid="${i}" data-pin="${esc(name)}">${r.cells[name] === "selected" ? "Quitar" : "Usar como"} ${esc(r.labels?.[name] || r.fn)}</button>`).join("")}`;
+    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}</p>${grid.map(({ r, i }) => `<button role="menuitem" data-grid="${i}" data-pin="${esc(name)}">${r.cells[name] === "selected" ? "Quitar" : "Usar como"} ${esc(rowName(r, name))}</button>`).join("")}`;
     document.body.appendChild(popover);
     const rect = button.getBoundingClientRect();
     popover.style.top = `${Math.min(window.innerHeight - popover.offsetHeight - 8, rect.bottom + 4)}px`;
