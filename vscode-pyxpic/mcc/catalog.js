@@ -179,7 +179,7 @@ function loadChip(entry, { store, devicesDir } = {}) {
       return undefined;
     }
   };
-  const chip = buildChip(loadEdc(entry, store), { pyxpicPins: pack("pins.json"), pyxpicOsc: pack("oscillator.json"), pyxpicDevice: pack("device.json"), pyxpicDatasheet: pack("datasheet.json") });
+  const chip = buildChip(loadEdc(entry, store), { pyxpicPins: pack("pins.json"), pyxpicPackages: pack("packages.json"), pyxpicOsc: pack("oscillator.json"), pyxpicDevice: pack("device.json"), pyxpicDatasheet: pack("datasheet.json") });
   // del .pdsc del mismo pack: datasheet, erratas y manuales de referencia de este PIC
   chip.docs = entry.dfp ? pdscInfo(entry.dfp, entry.name) : undefined;
   chip.xc8 = entry.dfp ? xc8Ini(entry.dfp, entry.name) : undefined;

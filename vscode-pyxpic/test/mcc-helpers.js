@@ -16,7 +16,7 @@ function pack(name, file) {
 
 /** `withPack: false` carga solo lo del .atpack (como un PIC sin Device Pack de PyxPic). */
 function chip(name, { withPack = true } = {}) {
-  const opts = withPack ? { pyxpicPins: pack(name, "pins.json"), pyxpicOsc: pack(name, "oscillator.json"), pyxpicDevice: pack(name, "device.json"), pyxpicDatasheet: pack(name, "datasheet.json") } : {};
+  const opts = withPack ? { pyxpicPins: pack(name, "pins.json"), pyxpicPackages: pack(name, "packages.json"), pyxpicOsc: pack(name, "oscillator.json"), pyxpicDevice: pack(name, "device.json"), pyxpicDatasheet: pack(name, "datasheet.json") } : {};
   return buildChip(fixture(name), opts);
 }
 

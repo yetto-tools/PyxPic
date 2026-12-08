@@ -209,8 +209,8 @@ test("encapsulados: solo los válidos; el selector ofrece únicamente esos y el 
   assert.deepEqual(view.package.layout, { kind: "quad", side: 11, offset: 0 });
   assert.equal(view.grid.ports.flatMap((p) => p.pins).find((x) => x.name === "RB0").pin, 8);
   // un PIC con un solo encapsulado: una sola opción (el webview no muestra selector)
-  const c887 = chip("pic16f887");
-  assert.deepEqual(V.buildView(c887, S.newState(c887), S.resolve(c887, S.newState(c887))).package.choices, ["PDIP40"]);
+  const c628 = chip("pic16f628a");
+  assert.deepEqual(V.buildView(c628, S.newState(c628), S.resolve(c628, S.newState(c628))).package.choices, ["PDIP18"]);
   // PLCC: la pata 1 está en el centro del lado de arriba
   assert.deepEqual(V.packageLayout("PLCC44", 44), { kind: "quad", side: 11, offset: 6 });
   assert.equal(V.packageLayout("SSOP20", 20).kind, "dip");
@@ -356,4 +356,23 @@ test("fase D: código C para PIC18 (T0CON 16 bits, TMR3, prioridades, INT0-2, BA
   const r2 = S.resolve(c, s);
   const one = generate(c, s, r2, {});
   assert.match((one.files || one)["mcc_generated_files/interrupt_manager.c"], /void __interrupt\(\) INTERRUPT_InterruptManager\(void\)/);
+});
+
+test("PIC16: TQFP/QFN del datasheet en packages.json; el compilador sigue con su pins.json DIP", () => {
+  const S = require("../mcc/state");
+  const V = require("../mcc/view");
+  const c = chip("pic16f887");
+  assert.deepEqual(c.packages.map((p) => p.name), ["PDIP40", "QFN44", "TQFP44"]);
+  const s = S.newState(c);
+  const rb0 = (pkg) => {
+    s.package = pkg;
+    return V.buildView(c, s, S.resolve(c, s)).grid.ports.flatMap((p) => p.pins).find((x) => x.name === "RB0").pin;
+  };
+  // DS40001291H tablas 3-5: el QFN44 no es igual al TQFP44
+  assert.deepEqual([rb0("PDIP40"), rb0("QFN44"), rb0("TQFP44")], [33, 9, 8]);
+  const c877 = chip("pic16f877a");
+  assert.deepEqual(c877.packages.map((p) => p.name), ["PDIP40", "PLCC44", "TQFP44", "QFN44"]);
+  // 16F876A QFN28: VSS en 5 y 16 (diagrama de la p.2; la tabla 1-2 tiene la errata "5, 6")
+  const qfn = chip("pic16f876a").packages.find((p) => p.name === "QFN28");
+  assert.deepEqual(qfn.pins.filter((p) => p.name === "VSS").map((p) => p.pin), [5, 16]);
 });

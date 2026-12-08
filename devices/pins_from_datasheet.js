@@ -86,6 +86,47 @@ const FAMILIES = {
         } },
     ],
   },
+  // PIC16 (sus PDF están en docs/, no en docs/datasheets/)
+  "16f877a": {
+    pdf: "../16F87XA.pdf",
+    ds: "DS39582C",
+    tables: [
+      // la columna "PDIP, SOIC" vale para los dos: el SOIC28 sale con la misma numeración
+      { title: "TABLE 1-2: PIC16F873A/876A PINOUT", chips: ["PIC16F873A", "PIC16F876A"], columns: ["PDIP28", "QFN28"], same: { SOIC28: "PDIP28", SSOP28: "PDIP28" }, add: [["RB7/PGD", 28, 25]],
+        // la tabla dice VSS "5, 6" en QFN, pero la 6 es OSC1: el diagrama de la p.2 da VSS en 5 y 16 (errata de la tabla)
+        power: { PDIP28: { VDD: [20], VSS: [8, 19] }, QFN28: { VDD: [17], VSS: [5, 16] } } },
+      // pdftotext desordena esta tabla: filas a mano desde la tabla 1-3 y los diagramas (mismas patas que el 18F452 en
+      // PDIP/PLCC/TQFP); la herramienta avisa de cada diferencia con lo que lee
+      { title: "TABLE 1-3: PIC16F874A/877A PINOUT", chips: ["PIC16F874A", "PIC16F877A"], columns: ["PDIP40", "PLCC44", "TQFP44", "QFN44"],
+        rows: [
+          ["MCLR/VPP", 1, 2, 18, 18], ["RA0/AN0", 2, 3, 19, 19], ["RA1/AN1", 3, 4, 20, 20], ["RA2/AN2/VREF-/CVREF", 4, 5, 21, 21], ["RA3/AN3/VREF+", 5, 6, 22, 22],
+          ["RA4/T0CKI/C1OUT", 6, 7, 23, 23], ["RA5/AN4/SS/C2OUT", 7, 8, 24, 24], ["RE0/RD/AN5", 8, 9, 25, 25], ["RE1/WR/AN6", 9, 10, 26, 26], ["RE2/CS/AN7", 10, 11, 27, 27],
+          ["OSC1/CLKI", 13, 14, 30, 32], ["OSC2/CLKO", 14, 15, 31, 33], ["RC0/T1OSO/T1CKI", 15, 16, 32, 34], ["RC1/T1OSI/CCP2", 16, 18, 35, 35],
+          ["RC2/CCP1", 17, 19, 36, 36], ["RC3/SCK/SCL", 18, 20, 37, 37], ["RD0/PSP0", 19, 21, 38, 38], ["RD1/PSP1", 20, 22, 39, 39], ["RD2/PSP2", 21, 23, 40, 40],
+          ["RD3/PSP3", 22, 24, 41, 41], ["RC4/SDI/SDA", 23, 25, 42, 42], ["RC5/SDO", 24, 26, 43, 43], ["RC6/TX/CK", 25, 27, 44, 44], ["RC7/RX/DT", 26, 29, 1, 1],
+          ["RD4/PSP4", 27, 30, 2, 2], ["RD5/PSP5", 28, 31, 3, 3], ["RD6/PSP6", 29, 32, 4, 4], ["RD7/PSP7", 30, 33, 5, 5], ["RB0/INT", 33, 36, 8, 9],
+          ["RB1", 34, 37, 9, 10], ["RB2", 35, 38, 10, 11], ["RB3/PGM", 36, 39, 11, 12], ["RB4", 37, 41, 14, 14], ["RB5", 38, 42, 15, 15],
+          ["RB6/PGC", 39, 43, 16, 16], ["RB7/PGD", 40, 44, 17, 17],
+        ],
+        power: {
+          PDIP40: { VDD: [11, 32], VSS: [12, 31] },
+          PLCC44: { VDD: [12, 35], VSS: [13, 34], NC: [1, 17, 28, 40] },
+          TQFP44: { VDD: [7, 28], VSS: [6, 29], NC: [12, 13, 33, 34] },
+          QFN44: { VDD: [7, 8, 28, 29], VSS: [6, 30, 31], NC: [13] },
+        } },
+    ],
+  },
+  "16f887": {
+    pdf: "../PIC16F887_datasheet.pdf",
+    ds: "DS40001291H",
+    tables: [
+      { title: "TABLE 1: 28-PIN PDIP, SOIC, SSOP ALLOCATION TABLE", allocation: true, chips: ["PIC16F882", "PIC16F883", "PIC16F886"], columns: ["PDIP28"], same: { SOIC28: "PDIP28", SSOP28: "PDIP28" } },
+      { title: "TABLE 2: 28-PIN QFN ALLOCATION TABLE", allocation: true, chips: ["PIC16F882", "PIC16F883", "PIC16F886"], columns: ["QFN28"] },
+      { title: "TABLE 3: 40-PIN PDIP ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["PDIP40"] },
+      { title: "TABLE 4: 44-PIN QFN ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["QFN44"] },
+      { title: "TABLE 5: 44-PIN TQFP ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["TQFP44"] },
+    ],
+  },
   "18f1320": {
     pdf: "PIC18F1220-1320.pdf",
     ds: "DS30009605G",
@@ -156,6 +197,30 @@ function tableRows(text, title, ncols) {
   return { rows, page };
 }
 
+/**
+ * Tablas de asignación (16F88x: "TABLE 4: 44-PIN QFN ALLOCATION TABLE"), leídas con pdftotext -raw: una fila por pata,
+ * "RA0 19 AN0/ULPWU …" o "-- 7 … VDD" para alimentación y NC.
+ */
+function allocationRows(raw, title) {
+  const lines = raw.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.replace(/\s+/g, " ").startsWith(title));
+  if (start < 0) return { rows: [] };
+  const rows = [];
+  const power = {};
+  for (const l of lines.slice(start + 1)) {
+    if (/^(TABLE|Note)/.test(l)) break;
+    const io = /^(R[A-E]\d)\s+(\d+)\s/.exec(l);
+    if (io) {
+      rows.push({ name: io[1], nums: [Number(io[2])] });
+      continue;
+    }
+    const pw = /^--\s+(\d+)\s.*\b(VDD|VSS|NC)\b/.exec(l);
+    if (pw) (power[pw[2]] ||= []).push(Number(pw[1]));
+  }
+  const page = /-page\s+(\d+)/.exec(lines.slice(start, start + 120).join("\n"))?.[1];
+  return { rows, power, page };
+}
+
 /** El nombre de la pata en una fila: su puerto (RA6 en OSC2/CLKO/RA6) o la primera función (MCLR, OSC1, VUSB). */
 function pinName(rowName) {
   const parts = rowName.split("/");
@@ -164,12 +229,16 @@ function pinName(rowName) {
 
 function build(family, spec, dfpDir) {
   const text = pdfText(path.join(dsDir, spec.pdf));
+  const raw = spec.tables.some((t) => t.allocation) ? execFileSync("pdftotext", ["-raw", path.join(dsDir, spec.pdf), "-"], { maxBuffer: 64 * 1024 * 1024 }).toString("utf8") : "";
   const result = {};
   for (const table of spec.tables) {
-    const parsed = tableRows(text, table.title, table.columns.length);
+    // tabla de asignación (una columna, con la alimentación) o tabla de descripción de patas (varias columnas)
+    const parsed = table.allocation ? allocationRows(raw, table.title) : tableRows(text, table.title, table.columns.length);
+    if (table.allocation) table.power = { [table.columns[0]]: parsed.power || {} };
     const { page } = parsed;
     if (!page) throw new Error(`${family}: no encontré la tabla "${table.title}"`);
-    const rows = table.rows ? table.rows.map(([name, ...nums]) => ({ name, nums })) : parsed.rows;
+    // `add`: filas que el PDF parte en dos líneas (RB7/PGD del 16F876A), escritas a mano
+    const rows = table.rows ? table.rows.map(([name, ...nums]) => ({ name, nums })) : [...parsed.rows, ...(table.add || []).map(([name, ...nums]) => ({ name, nums }))];
     if (!rows.length) throw new Error(`${family}: la tabla "${table.title}" no tiene filas legibles`);
     if (table.rows) {
       for (const r of parsed.rows) {
@@ -214,15 +283,32 @@ function build(family, spec, dfpDir) {
         return { name: pkg, pin_count: count, source: `${spec.ds} ${table.title.replace(/^TABLE /, "tabla ").replace(/:.*/, "")}, p.${page}`, pins: [...pins.values()].sort((a, b) => a.number - b.number).map(clean) };
       });
       // la columna DIP tiene que coincidir con el EDC cuando el EDC trae un DIP completo
+      // la referencia: el DIP verificado del Device Pack del compilador si existe; si no, el EDC cuando su lista es un
+      // PDIP (el del 16F887 se llama "EDC40" y va en el orden del TQFP)
       const dip = packages[0];
-      if (edcPins.length === dip.pin_count) {
-        edcPins.forEach((p, i) => {
+      const verified = (() => {
+        try {
+          return JSON.parse(fs.readFileSync(path.join(__dirname, chip.toLowerCase(), "pins.json"), "utf8")).packages.find((x) => x.name === dip.name && x.pins.length === dip.pin_count);
+        } catch {
+          return undefined;
+        }
+      })();
+      const reference = verified ? verified.pins.map((p) => ({ name: p.name, functions: p.functions || [], power: p.power })) : /^PDIP/.test(e.packages[0]?.name || "") ? edcPins : [];
+      if (/DIP|SOIC/.test(dip.name) && reference.length === dip.pin_count) {
+        reference.forEach((p, i) => {
           const d = dip.pins[i];
           const names = [p.name, ...p.functions];
-          if (!d.power && !names.includes(d.name)) throw new Error(`${chip}: la pata ${i + 1} es ${d.name} en el datasheet y ${names.join("/")} en el EDC`);
+          if (!d.power && !p.power && !names.includes(d.name)) throw new Error(`${chip}: la pata ${i + 1} es ${d.name} en el datasheet y ${names.join("/")} en ${verified ? "el pins.json verificado" : "el EDC"}`);
         });
       }
-      result[chip] = { schema_version: 1, packages };
+      // encapsulados con la misma numeración que otro de la tabla (la columna "PDIP, SOIC" vale para los dos)
+      for (const [copy, of] of Object.entries(table.same || {})) {
+        const base = packages.find((x) => x.name === of);
+        packages.push({ ...base, name: copy, source: `${base.source} (misma numeración que ${of})` });
+      }
+      // varias tablas por PIC (16F887: PDIP, QFN y TQFP en tablas separadas): se juntan
+      if (result[chip]) result[chip].packages.push(...packages);
+      else result[chip] = { schema_version: 1, packages };
     }
   }
   return result;
@@ -246,7 +332,10 @@ for (const family of wanted.length ? wanted : Object.keys(FAMILIES)) {
     for (const [chip, pins] of Object.entries(build(family, spec, dfp))) {
       const dir = path.join(out, chip.toLowerCase());
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "pins.json"), `${JSON.stringify(pins, null, 2)}\n`);
+      // con Device Pack del compilador (device.json) los encapsulados van en packages.json: el validador de su pins.json no
+      // admite patas NC ni funciones sin periférico, y el configurador lee los dos archivos
+      const file = fs.existsSync(path.join(dir, "device.json")) ? "packages.json" : "pins.json";
+      fs.writeFileSync(path.join(dir, file), `${JSON.stringify(pins, null, 2)}\n`);
       console.log(`${chip}: ${pins.packages.map((p) => p.name).join(", ")}`);
     }
   } catch (error) {

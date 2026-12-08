@@ -45,8 +45,11 @@ function validPackage(p) {
  * Los encapsulados que se pueden mostrar: solo los válidos del pins.json (datasheet). El orden de patas del EDC se usa
  * únicamente si no hay ninguno, porque en varios PIC18 no es un encapsulado real (18F1220: 21 patas).
  */
-function packages(edc, pyxpicPins) {
-  const list = (pyxpicPins?.packages || []).filter(validPackage).map((p) => ({ name: p.name, source: "pyxpic", origin: p.source, pins: p.pins.map(parsePin) }));
+function packages(edc, pyxpicPins, pyxpicPackages) {
+  // pins.json (el del compilador, con su DIP) primero; packages.json agrega TQFP/QFN/SOIC del datasheet sin repetir nombres
+  const all = [...(pyxpicPins?.packages || [])];
+  for (const p of pyxpicPackages?.packages || []) if (!all.some((x) => x.name === p.name)) all.push(p);
+  const list = all.filter(validPackage).map((p) => ({ name: p.name, source: "pyxpic", origin: p.source, pins: p.pins.map(parsePin) }));
   if (list.length) return list;
   return (edc.packages || []).map((p) => ({ name: p.name, source: p.source, pins: p.pins.map(parsePin) }));
 }
@@ -330,9 +333,9 @@ function uartUnits(a) {
 }
 
 /** El chip listo para el configurador: registros, pines, bloques y fusibles. */
-function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet } = {}) {
+function buildChip(edc, { pyxpicPins, pyxpicPackages, pyxpicOsc, pyxpicDevice, pyxpicDatasheet } = {}) {
   const a = makeAccess(edc.registers);
-  const pkgs = packages(edc, pyxpicPins);
+  const pkgs = packages(edc, pyxpicPins, pyxpicPackages);
   const pins = pkgs[0]?.pins || [];
   const gpio = gpioBlock(pins, a);
   const pic18 = edc.arch === "pic18";

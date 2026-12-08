@@ -18,9 +18,9 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | | PIC |
 |---|---|
 | En los .atpack (gama media y PIC18, versión F) | 187 |
-| Todo verificado | 2 |
+| Todo verificado | 9 |
 | Todo documentado, algo sin verificar | 0 |
-| Con datos que faltan | 185 |
+| Con datos que faltan | 178 |
 | Probados en hardware | 1 |
 | Código del configurador compilado con XC8 | 12 |
 | Compilados con pyxpic build | 3 |
@@ -126,17 +126,17 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC16F871](pic/pic16f871.md) | ❌ | ❌ | — | ❌ | ❌ | — | incompleto |
 | [PIC16F872](pic/pic16f872.md) | ❌ | ❌ | — | ❌ | ❌ | — | incompleto |
 | [PIC16F873](pic/pic16f873.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC16F873A](pic/pic16f873a.md) | ❌ | ✅ | — | ✅ | ✅ | — | incompleto |
+| [PIC16F873A](pic/pic16f873a.md) | ✅ | ✅ | — | ✅ | ✅ | — | verificado |
 | [PIC16F874](pic/pic16f874.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC16F874A](pic/pic16f874a.md) | ❌ | ✅ | — | ✅ | ✅ | — | incompleto |
+| [PIC16F874A](pic/pic16f874a.md) | ✅ | ✅ | — | ✅ | ✅ | — | verificado |
 | [PIC16F876](pic/pic16f876.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
 | [PIC16F876A](pic/pic16f876a.md) | ✅ | ✅ | — | ✅ | ✅ | xc8, pyxpic, unitarias | verificado |
 | [PIC16F877](pic/pic16f877.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC16F877A](pic/pic16f877a.md) | ❌ | ✅ | — | ✅ | ✅ | xc8, unitarias | incompleto |
-| [PIC16F882](pic/pic16f882.md) | ❌ | ✅ | ✅ | ✅ | ✅ | — | incompleto |
-| [PIC16F883](pic/pic16f883.md) | ❌ | ✅ | ✅ | ✅ | ✅ | — | incompleto |
-| [PIC16F884](pic/pic16f884.md) | ❌ | ✅ | ✅ | ✅ | ✅ | — | incompleto |
-| [PIC16F886](pic/pic16f886.md) | ❌ | ✅ | ✅ | ✅ | ✅ | — | incompleto |
+| [PIC16F877A](pic/pic16f877a.md) | ✅ | ✅ | — | ✅ | ✅ | xc8, unitarias | verificado |
+| [PIC16F882](pic/pic16f882.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
+| [PIC16F883](pic/pic16f883.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
+| [PIC16F884](pic/pic16f884.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
+| [PIC16F886](pic/pic16f886.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — | verificado |
 | [PIC16F887](pic/pic16f887.md) | ✅ | ✅ | ✅ | ✅ | ✅ | hardware, xc8, pyxpic, unitarias | verificado |
 
 ## PIC16F9xx
