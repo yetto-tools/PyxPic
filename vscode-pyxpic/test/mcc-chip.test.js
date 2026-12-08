@@ -177,7 +177,8 @@ test("pins.json de PIC18 (datasheet): cada encapsulado tiene cada pata una sola 
     for (const p of packages) {
       const numbers = p.pins.map((x) => x.number).sort((a, b) => a - b);
       assert.deepEqual(numbers, Array.from({ length: p.pin_count }, (_, i) => i + 1), `${d} ${p.name}`);
-      assert.match(p.source, /^DS\d+\w* tabla 1-\d, p\.\d+$/, `${d} ${p.name}`);
+      // la tabla del capítulo 1, o la tabla más los diagramas de patas donde la tabla no se lee entera
+      assert.match(p.source, /^DS\d+\w* tabla 1-\d(, p\.\d+| y diagramas? de la)/, `${d} ${p.name}`);
     }
   }
   // 18F4550 TQFP44: RC7 en la pata 1 y las NC 12, 13, 33, 34 (DS39632E tabla 1-3)

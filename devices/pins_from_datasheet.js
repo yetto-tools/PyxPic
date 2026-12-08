@@ -24,6 +24,17 @@ const PINS18 = [
   ["RA7/OSC1", 16, 18, 21], ["RA0", 17, 19, 23], ["RA1", 18, 20, 24],
 ];
 
+// Alimentación de las huellas de 28 y 40/44 patas de los PIC18 ya verificados (18F2420/4520, 18F4550): las familias con
+// la misma huella la toman de aquí; la herramienta exige que cada pata quede una sola vez y avisa si un número no aparece
+// en la fila VSS/VDD/NC del PDF
+const P28 = { VDD: [20], VSS: [8, 19] };
+const Q28 = { VDD: [17], VSS: [5, 16] };
+const P40 = { VDD: [11, 32], VSS: [12, 31] };
+const Q44 = { VDD: [7, 8, 28, 29], VSS: [6, 30, 31], NC: [13] };
+const T44 = { VDD: [7, 28], VSS: [6, 29], NC: [12, 13, 33, 34] };
+const T28 = (title, chips, columns, same) => ({ title, chips, columns, same, checkPower: true, power: Object.fromEntries(columns.map((c) => [c, /QFN/.test(c) ? Q28 : P28])) });
+const T40 = (title, chips, columns) => ({ title, chips, columns, checkPower: true, power: Object.fromEntries(columns.map((c) => [c, /QFN/.test(c) ? Q44 : /TQFP/.test(c) ? T44 : P40])) });
+
 // Por familia: el PDF, su número DS, cada tabla (título, columnas → encapsulado, PIC) y las patas de alimentación/NC.
 const FAMILIES = {
   "18f4550": {
@@ -154,6 +165,100 @@ const FAMILIES = {
         power: { PDIP18: { VDD: [14], VSS: [5] }, SSOP20: { VDD: [15, 16], VSS: [5, 6] }, QFN28: { VDD: [17, 19], VSS: [3, 5], NC: [2, 4, 6, 11, 14, 18, 22, 25] } } },
     ],
   },
+  // fase F: el resto de familias PIC18 de 28 y 40/44 patas
+  "18f4320": { pdf: "PIC18F2220-4320.pdf", ds: "DS39599G", tables: [
+    // pdftotext junta las dos columnas iguales ("1 1" sale "11"): esas filas van escritas (coinciden con el PDIP del EDC)
+    { ...T28("TABLE 1-2: PIC18F2220/2320 PINOUT", ["PIC18F2220", "PIC18F2320"], ["PDIP28", "SOIC28"]),
+      add: [["MCLR/VPP", 1, 1], ["OSC1/CLKI/RA7", 9, 9], ["RA0", 2, 2], ["RA1", 3, 3], ["RA2", 4, 4], ["RA3", 5, 5], ["RA4", 6, 6]] },
+    // QFN44 con NC en 13 y 28 y VDD en 29 (huella propia); la fila NC de la tabla omite las del TQFP: diagramas de la p.5
+    { ...T40("TABLE 1-3: PIC18F4220/4320 PINOUT", ["PIC18F4220", "PIC18F4320"], ["PDIP40", "TQFP44", "QFN44"]), cite: "DS39599G tabla 1-3 y diagramas de la p.5",
+      power: { PDIP40: P40, TQFP44: T44, QFN44: { VDD: [7, 8, 29], VSS: [6, 30, 31], NC: [13, 28] } }, checkPower: false },
+  ] },
+  "18f4321": { pdf: "PIC18F2221-4321.pdf", ds: "DS39689F", tables: [
+    T28("TABLE 1-2: PIC18F2221/2321 PINOUT", ["PIC18F2221", "PIC18F2321"], ["SPDIP28", "QFN28"], { SOIC28: "SPDIP28" }),
+    T40("TABLE 1-3: PIC18F4221/4321 PINOUT", ["PIC18F4221", "PIC18F4321"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4610": { pdf: "PIC18F2X1X-4X1X.pdf", ds: "DS39636D", tables: [
+    T28("TABLE 1-3: PIC18F2410/2415/2510/2515/2610 PINOUT", ["PIC18F2410", "PIC18F2510", "PIC18F2515", "PIC18F2610"], ["SPDIP28", "QFN28"], { SOIC28: "SPDIP28" }),
+    T40("TABLE 1-4: PIC18F4410/4415/4510/4515/4610 PINOUT", ["PIC18F4410", "PIC18F4510", "PIC18F4515", "PIC18F4610"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4523": { pdf: "PIC18F2423-4523.pdf", ds: "DS39755C", tables: [
+    T28("TABLE 1-2: PIC18F2423/2523 PINOUT", ["PIC18F2423", "PIC18F2523"], ["PDIP28", "QFN28"]),
+    T40("TABLE 1-3: PIC18F4423/4523 PINOUT", ["PIC18F4423", "PIC18F4523"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4450": { pdf: "PIC18F2450-4450.pdf", ds: "DS39760D", tables: [
+    T28("TABLE 1-2: PIC18F2450 PINOUT", ["PIC18F2450"], ["SPDIP28", "QFN28"], { SOIC28: "SPDIP28" }),
+    T40("TABLE 1-3: PIC18F4450 PINOUT", ["PIC18F4450"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4553": { pdf: "PIC18F2458-4553.pdf", ds: "DS39887C", tables: [
+    T28("TABLE 1-2: PIC18F2458/2553 PINOUT", ["PIC18F2458", "PIC18F2553"], ["SPDIP28"], { SOIC28: "SPDIP28" }),
+    T40("TABLE 1-3: PIC18F4458/4553 PINOUT", ["PIC18F4458", "PIC18F4553"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4580": { pdf: "PIC18F2480-4580.pdf", ds: "DS39637D", tables: [
+    // filas ilegibles en la tabla: escritas desde el diagrama de la p.4 (28-Pin SPDIP y 28-Pin QFN)
+    { ...T28("TABLE 1-2: PIC18F2480/2580 PINOUT", ["PIC18F2480", "PIC18F2580"], ["SPDIP28", "QFN28"], { SOIC28: "SPDIP28" }), cite: "DS39637D tabla 1-2 y diagrama de la p.4",
+      add: [["RA1", 3, 28], ["RA2", 4, 1], ["RA3", 5, 2], ["RA4", 6, 3], ["RA5", 7, 4], ["RB0", 21, 18]] },
+    T40("TABLE 1-3: PIC18F4480/4580 PINOUT", ["PIC18F4480", "PIC18F4580"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4680": { pdf: "PIC18F2585-4680.pdf", ds: "DS30009625D", tables: [
+    T28("TABLE 1-2: PIC18F2585/2680 PINOUT", ["PIC18F2585", "PIC18F2680"], ["PDIP28"], { SOIC28: "PDIP28" }),
+    T40("TABLE 1-3: PIC18F4585/4680 PINOUT", ["PIC18F4585", "PIC18F4680"], ["PDIP40", "QFN44", "TQFP44"]),
+  ] },
+  "18f4685": { pdf: "PIC18F2682-4685.pdf", ds: "DS39761C", tables: [
+    T28("TABLE 1-2: PIC18F2682/2685 PINOUT", ["PIC18F2682", "PIC18F2685"], ["PDIP28"], { SOIC28: "PDIP28" }),
+    // OSC1/OSC2 sin números legibles y AVDD/AVSS del QFN44: del diagrama de la p.5
+    { ...T40("TABLE 1-3: PIC18F4682/4685 PINOUT", ["PIC18F4682", "PIC18F4685"], ["PDIP40", "QFN44", "TQFP44"]), cite: "DS39761C tabla 1-3 y diagramas de la p.5",
+      power: { PDIP40: P40, QFN44: { VDD: [8, 29], AVDD: [7, 28], VSS: [6, 31], AVSS: [30], NC: [13] }, TQFP44: T44 }, checkPower: false,
+      add: [["OSC1/CLKI/RA7", 13, 32, 30], ["OSC2/CLKO/RA6", 14, 33, 31]] },
+  ] },
+  "18f4431": { pdf: "PIC18F2331-4431.pdf", ds: "DS39616D", tables: [
+    // VDD en 7 y 20, VSS en 8 y 19 (QFN: 4/17 y 5/16), según su tabla; OSC1/RA7 9/6 (números en la línea siguiente)
+    { ...T28("TABLE 1-2: PIC18F2331/2431 PINOUT", ["PIC18F2331", "PIC18F2431"], ["SPDIP28", "QFN28"], { SOIC28: "SPDIP28" }),
+      power: { SPDIP28: { VDD: [7, 20], VSS: [8, 19] }, QFN28: { VDD: [4, 17], VSS: [5, 16] } }, add: [["OSC1/CLKI/RA7", 9, 6]] },
+    T40("TABLE 1-3: PIC18F4331/4431 PINOUT", ["PIC18F4331", "PIC18F4431"], ["PDIP40", "TQFP44", "QFN44"]),
+  ] },
+  "18f4539": { pdf: "PIC18FXX39.pdf", ds: "DS30485B", tables: [
+    T28("TABLE 1-2: PIC18F2X39 PINOUT", ["PIC18F2439", "PIC18F2539"], ["PDIP28", "SOIC28"]),
+    // filas ilegibles y alimentación: del diagrama de la p.2 (huella propia: PWM1/PWM2 en 35/36, AVDD 8 y AVSS 30 en QFN)
+    { ...T40("TABLE 1-3: PIC18F4X39 PINOUT", ["PIC18F4439", "PIC18F4539"], ["PDIP40", "QFN44", "TQFP44"]), cite: "DS30485B tabla 1-3 y diagramas de la p.2",
+      power: { PDIP40: P40, QFN44: { VDD: [7, 28, 29], AVDD: [8], VSS: [6, 31], AVSS: [30], NC: [13] }, TQFP44: T44 }, checkPower: false,
+      add: [["RC3", 18, 37, 37], ["RB1", 34, 10, 9], ["RB2", 35, 11, 10], ["RB3", 36, 12, 11], ["RB4", 37, 14, 14], ["RB5", 38, 15, 15], ["RB6", 39, 16, 16]] },
+  ] },
+  // 64 y 80 patas: una tabla por encapsulado (una columna), la alimentación se lee de su fila en el PDF
+  "18f8410": { pdf: "PIC18F6310-8410.pdf", ds: "DS39635C", tables: [
+    { title: "TABLE 1-2: PIC18F6310/6410 PINOUT", chips: ["PIC18F6310", "PIC18F6410"], columns: ["TQFP64"], autoPower: true },
+    { title: "TABLE 1-3: PIC18F8310/8410 PINOUT", chips: ["PIC18F8310", "PIC18F8410"], columns: ["TQFP80"], autoPower: true },
+  ] },
+  "18f8490": { pdf: "PIC18F6390-8490.pdf", ds: "DS39629C", tables: [
+    { title: "TABLE 1-2: PIC18F6X90 PINOUT", chips: ["PIC18F6390", "PIC18F6490"], columns: ["TQFP64"], autoPower: true },
+    { title: "TABLE 1-3: PIC18F8X90 PINOUT", chips: ["PIC18F8390", "PIC18F8490"], columns: ["TQFP80"], autoPower: true },
+  ] },
+  "18f8493": { pdf: "PIC18F6393-8493.pdf", ds: "DS39896C", tables: [
+    { title: "TABLE 1-2: PIC18F6X93 PINOUT", chips: ["PIC18F6393", "PIC18F6493"], columns: ["TQFP64"], autoPower: true },
+    { title: "TABLE 1-3: PIC18F8X93 PINOUT", chips: ["PIC18F8393", "PIC18F8493"], columns: ["TQFP80"], autoPower: true },
+  ] },
+  "18f8722": { pdf: "PIC18F8722-familia.pdf", ds: "DS39646C", tables: [
+    { title: "TABLE 1-3: PIC18F6527/6622/6627/6722 PINOUT", chips: ["PIC18F6527", "PIC18F6622", "PIC18F6627", "PIC18F6722"], columns: ["TQFP64"], autoPower: true },
+    { title: "TABLE 1-4: PIC18F8527/8622/8627/8722 PINOUT", chips: ["PIC18F8527", "PIC18F8622", "PIC18F8627", "PIC18F8722"], columns: ["TQFP80"], autoPower: true },
+  ] },
+  // 64 y 80 patas en una misma tabla: grupos de PIC por columna, alimentación por las patas libres
+  "18f8720": { pdf: "PIC18F6520-8720.pdf", ds: "DS39609C", tables: [
+    { title: "TABLE 1-2: PIC18FXX20 PINOUT", columns: ["TQFP64", "TQFP80"], powerFromLeftover: true, power: {},
+      groups: [{ chips: ["PIC18F6520", "PIC18F6620", "PIC18F6720"], columns: [0] }, { chips: ["PIC18F8520", "PIC18F8620", "PIC18F8720"], columns: [1] }] },
+  ] },
+  "18f8621": { pdf: "PIC18F6525-8621.pdf", ds: "DS39612C", tables: [
+    { title: "TABLE 1-2: PIC18F6525/6621/8525/8621 PINOUT", columns: ["TQFP64", "TQFP80"], powerFromLeftover: true, power: {},
+      groups: [{ chips: ["PIC18F6525", "PIC18F6621"], columns: [0] }, { chips: ["PIC18F8525", "PIC18F8621"], columns: [1] }] },
+  ] },
+  "18f8680": { pdf: "PIC18F6585-8680.pdf", ds: "DS30491D", tables: [
+    { title: "TABLE 1-2: PIC18F6585/8585/6680/8680 PINOUT", columns: ["TQFP64", "PLCC68", "TQFP80"], powerFromLeftover: true, power: {},
+      groups: [{ chips: ["PIC18F6585", "PIC18F6680"], columns: [0, 1] }, { chips: ["PIC18F8585", "PIC18F8680"], columns: [2] }] },
+  ] },
+  "18f1330": { pdf: "PIC18F1230-1330.pdf", ds: "DS39758D", tables: [
+    // alimentación comprobada en los diagramas de las p.4 y 5
+    { title: "TABLE 1-2: PIC18F1230/1330 PINOUT", cite: "DS39758D tabla 1-2 y diagramas de las p.4-5", chips: ["PIC18F1230", "PIC18F1330"], columns: ["PDIP18", "SSOP20", "QFN28"], same: { SOIC18: "PDIP18" },
+      power: { PDIP18: { VDD: [14], VSS: [5] }, SSOP20: { AVDD: [15], VDD: [16], VSS: [5], AVSS: [6] }, QFN28: { AVDD: [17], VDD: [19], VSS: [3], AVSS: [5], NC: [2, 4, 6, 11, 14, 18, 22, 25] } } },
+  ] },
   "18f1320": {
     pdf: "PIC18F1220-1320.pdf",
     ds: "DS30009605G",
@@ -186,7 +291,7 @@ if (!dfp) {
   process.exit(2);
 }
 
-const PORT = /^R[A-E]\d$/;
+const PORT = /^R[A-K]\d$/;
 const NUM = /^(\d+|-+)$/;
 
 /** Texto del PDF con pdftotext -layout; las páginas quedan separadas por \f. */
@@ -198,6 +303,7 @@ function pdfText(pdf) {
 function tableRows(text, title, ncols) {
   const lines = text.split(/\r?\n/);
   const rows = [];
+  const power = {};
   let page;
   let inside = false;
   for (let i = 0; i < lines.length; i++) {
@@ -212,6 +318,27 @@ function tableRows(text, title, ncols) {
     // línea de una función (ICPGC -- -- 12), pero esas filas son NC y van escritas a mano
     const m = /^([A-Z][A-Z0-9/+-]*?)(?:\(\d\))?\s+(.*)$/.exec(l);
     if (!m) continue;
+    // alimentación: "VSS 9, 25, 41, 56" y su continuación en las líneas siguientes (solo números y comas)
+    const pw = /^(VSS|VDD|AVDD|AVSS|NC)$/.exec(m[1].replace(/\/$/, ""));
+    if (pw) {
+      const list = (power[pw[1]] ||= []);
+      const take = (s) => {
+        for (const t of s.split(/\s+/)) {
+          const x = t.replace(/,$/, "");
+          if (/^\d+$/.test(x)) list.push(Number(x));
+          else if (x && !/^-+$/.test(x)) return false;
+        }
+        return true;
+      };
+      take(m[2].trim().replace(/\s+P\s.*$|\s+--.*$/, ""));
+      // la continuación puede venir tras una línea en blanco ("VDD 11, 32 7, 8, 7, 28" … "28, 29")
+      for (let j = i + 1; j < lines.length && j < i + 6; j++) {
+        if (!lines[j].trim()) continue;
+        if (!/^\s*[\d,\s]+$/.test(lines[j])) break;
+        take(lines[j].trim());
+      }
+      continue;
+    }
     const tokens = m[2].trim().split(/\s+/);
     const nums = [];
     for (const t of tokens) {
@@ -221,7 +348,7 @@ function tableRows(text, title, ncols) {
     if (nums.length < ncols) continue;
     rows.push({ name: m[1].replace(/\/$/, ""), nums: nums.slice(0, ncols).map((n) => (/^\d+$/.test(n) ? Number(n) : null)) });
   }
-  return { rows, page };
+  return { rows, page, power };
 }
 
 /**
@@ -248,6 +375,38 @@ function allocationRows(raw, title) {
   return { rows, power, page };
 }
 
+/**
+ * Los números de las filas VSS/VDD/NC/AVDD/AVSS de una tabla (pdftotext -raw): la fila y sus líneas de continuación que
+ * solo traen números y comas ("31", "28, 29", "12,13,").
+ */
+function powerTokens(raw, title) {
+  const lines = raw.split(/\r?\n/);
+  const out = {};
+  let inside = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^TABLE/.test(l)) inside = l.replace(/\s+/g, " ").startsWith(title);
+    if (!inside) continue;
+    // filas NC/ICCK, NC/ICDT, NC/ICRST, NC/ICPORTS de los PIC18 USB: -raw deja su número solo en una línea "-- -- 12"
+    const icd = /^--\s+--\s+(\d+)(\s|$)/.exec(l);
+    if (icd) (out.NC ||= []).push(Number(icd[1]));
+    const m = /^(VSS|VDD|NC|AVDD|AVSS)(?:\/[A-Z0-9/]+)?(?:\(\d\))?\s+(.*)$/.exec(l);
+    if (!m) continue;
+    const list = (out[m[1]] ||= []);
+    const take = (s) => {
+      for (const t of s.split(/[\s,]+/)) {
+        if (/^\d+$/.test(t)) list.push(Number(t));
+        else if (t && !/^-+$/.test(t)) return false;
+      }
+      return true;
+    };
+    take(m[2].replace(/\s(P|I|O)\s.*$/, ""));
+    // continuación: líneas que empiezan con números ("31", "28, 29", "6, 29 P -- Ground…": se toma hasta el texto)
+    for (let j = i + 1; j < lines.length && /^\d+,?(\s|$)/.test(lines[j]); j++) take(lines[j].replace(/\s(P|I|O|--)(\s.*)?$/, ""));
+  }
+  return out;
+}
+
 /** El nombre de la pata en una fila: su puerto (RA6 en OSC2/CLKO/RA6) o la primera función (MCLR, OSC1, VUSB). */
 function pinName(rowName) {
   const parts = rowName.split("/");
@@ -256,7 +415,9 @@ function pinName(rowName) {
 
 function build(family, spec, dfpDir) {
   const text = pdfText(path.join(dsDir, spec.pdf));
-  const raw = spec.tables.some((t) => t.allocation) ? execFileSync("pdftotext", ["-raw", path.join(dsDir, spec.pdf), "-"], { maxBuffer: 64 * 1024 * 1024 }).toString("utf8") : "";
+  let rawCache;
+  const rawText = () => (rawCache ??= execFileSync("pdftotext", ["-raw", path.join(dsDir, spec.pdf), "-"], { maxBuffer: 64 * 1024 * 1024 }).toString("utf8"));
+  const raw = spec.tables.some((t) => t.allocation) ? rawText() : "";
   const result = {};
   for (const table of spec.tables) {
     // tabla de asignación (una columna, con la alimentación) o tabla de descripción de patas (varias columnas)
@@ -265,7 +426,9 @@ function build(family, spec, dfpDir) {
     const { page } = parsed;
     if (!page) throw new Error(`${family}: no encontré la tabla "${table.title}"`);
     // `add`: filas que el PDF parte en dos líneas (RB7/PGD del 16F876A), escritas a mano
-    const rows = table.rows ? table.rows.map(([name, ...nums]) => ({ name, nums })) : [...parsed.rows, ...(table.add || []).map(([name, ...nums]) => ({ name, nums }))];
+    // y reemplazan a la fila leída con el mismo nombre (18F2220: "1 1" sale "11")
+    const added = (table.add || []).map(([name, ...nums]) => ({ name, nums }));
+    const rows = table.rows ? table.rows.map(([name, ...nums]) => ({ name, nums })) : [...parsed.rows.filter((r) => !added.some((a) => pinName(a.name) === pinName(r.name))), ...added];
     if (!rows.length) throw new Error(`${family}: la tabla "${table.title}" no tiene filas legibles`);
     if (table.rows) {
       for (const r of parsed.rows) {
@@ -273,7 +436,26 @@ function build(family, spec, dfpDir) {
         if (mine && mine.nums.some((n, i) => r.nums[i] != null && r.nums[i] !== n)) console.error(`  aviso ${table.title}: pdftotext da ${r.name} = ${r.nums.join("/")}; escrito ${mine.nums.join("/")}`);
       }
     }
-    for (const chip of table.chips) {
+    // tablas de una columna (TQFP64/TQFP80): la alimentación se lee del PDF ("VSS 9, 25, 41, 56")
+    // (con -raw: en -layout los números de VSS caen en la línea de VDD)
+    if (table.autoPower) table.power = { [table.columns[0]]: powerTokens(rawText(), table.title) };
+    // alimentación tomada de una familia de referencia con la misma huella: cada número tiene que aparecer en la fila
+    // VSS/VDD/NC del propio PDF (si no, se avisa); la cobertura 1..N de abajo la valida además
+    else if (table.power && table.checkPower) {
+      // con -raw cada fila de alimentación sale entera ("VSS 12, 31 6, 30, 6, 29" y su continuación "31"): cada número de
+      // la referencia tiene que estar en la fila de su nombre; si no, la huella no es la misma y no se escribe nada
+      const tokens = powerTokens(rawText(), table.title);
+      for (const [pkg, byName] of Object.entries(table.power)) {
+        for (const [name, list] of Object.entries(byName)) {
+          const seen = new Set(tokens[name] || []);
+          const absent = list.filter((n) => !seen.has(n));
+          if (absent.length) throw new Error(`${table.title}: ${pkg} ${name} ${absent.join(", ")} no aparece en la fila ${name} del PDF (${[...seen].join(", ") || "sin fila"})`);
+        }
+      }
+    }
+    // grupos: PIC de una misma tabla con columnas distintas (18FXX8: el 248 en SPDIP28, el 448 en PDIP40/TQFP44/PLCC44)
+    const groups = table.groups || [{ chips: table.chips, columns: table.columns.map((_, i) => i) }];
+    for (const group of groups) for (const chip of group.chips) {
       const e = edc.loadFromDfp(dfpDir, chip);
       const edcPins = e.packages[0]?.pins || [];
       // funciones por nombre de pata (del EDC), con el puerto como nombre aunque el EDC ponga MCLR primero
@@ -281,9 +463,12 @@ function build(family, spec, dfpDir) {
         const p = edcPins.find((x) => x.name === name || x.functions.includes(name));
         return p ? [p.name, ...p.functions].filter((f) => f !== name) : [];
       };
-      const packages = table.columns.map((pkg, col) => {
+      const packages = group.columns.map((col) => table.columns[col]).map((pkg, k) => {
+        const col = group.columns[k];
         const pins = new Map();
         const put = (number, pin) => {
+          // la misma pata repetida (fila "RE3 1 18 18 · See MCLR/VPP/RE3 pin") no es un conflicto
+          if (pins.has(number) && pins.get(number).name === pin.name) return;
           if (pins.has(number)) throw new Error(`${chip} ${pkg}: la pata ${number} sale dos veces (${pins.get(number).name} y ${pin.name})`);
           pins.set(number, pin);
         };
@@ -296,13 +481,25 @@ function build(family, spec, dfpDir) {
             put(n, { number: n, name, power: true });
             continue;
           }
-          const port = /^R([A-E])(\d)$/.exec(name);
+          const port = /^R([A-K])(\d)$/.exec(name);
           const extra = r.name.split("/").filter((f) => f !== name);
           const seen = new Set([name.toUpperCase()]);
           const fns = [...fnsOf(name), ...extra].filter((f) => !seen.has(f.toUpperCase()) && seen.add(f.toUpperCase()));
           put(n, { number: n, name, ...(port ? { port: port[1], bit: Number(port[2]) } : {}), ...(name === "RE3" ? { input_only: true } : {}), functions: fns });
         }
-        for (const [name, list] of Object.entries(table.power[pkg] || {})) for (const n of list) put(n, { number: n, name, power: name !== "NC" || undefined });
+        if (table.powerFromLeftover) {
+          // tablas con varias columnas (TQFP64 y TQFP80 juntos): las patas que quedan libres tras las E/S toman el nombre de
+          // la única fila de alimentación (-raw) que las contiene; un número en dos filas o en ninguna detiene todo
+          const tokens = powerTokens(rawText(), table.title);
+          const count = Number(/\d+$/.exec(pkg)[0]);
+          if (process.env.PINS_LEFTOVER) console.error(`${chip} ${pkg} libres: ${Array.from({ length: count }, (_, i) => i + 1).filter((n) => !pins.has(n)).join(", ")}`);
+          for (let n = 1; n <= count; n++) {
+            if (pins.has(n)) continue;
+            const names = Object.keys(tokens).filter((k) => tokens[k].includes(n));
+            if (names.length !== 1) throw new Error(`${chip} ${pkg}: la pata ${n} queda libre y está en ${names.length ? names.join(" y ") : "ninguna fila de alimentación"}`);
+            put(n, { number: n, name: names[0], power: names[0] !== "NC" || undefined });
+          }
+        } else for (const [name, list] of Object.entries(table.power[pkg] || {})) for (const n of list) put(n, { number: n, name, power: name !== "NC" || undefined });
         const count = Number(/\d+$/.exec(pkg)[0]);
         const missing = [];
         for (let i = 1; i <= count; i++) if (!pins.has(i)) missing.push(i);
