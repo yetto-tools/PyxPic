@@ -209,8 +209,8 @@ test("encapsulados: solo los válidos; el selector ofrece únicamente esos y el 
   assert.deepEqual(view.package.layout, { kind: "quad", side: 11, offset: 0 });
   assert.equal(view.grid.ports.flatMap((p) => p.pins).find((x) => x.name === "RB0").pin, 8);
   // un PIC con un solo encapsulado: una sola opción (el webview no muestra selector)
-  const c628 = chip("pic16f628a");
-  assert.deepEqual(V.buildView(c628, S.newState(c628), S.resolve(c628, S.newState(c628))).package.choices, ["PDIP18"]);
+  const c84 = chip("pic16f84a");
+  assert.equal(V.buildView(c84, S.newState(c84), S.resolve(c84, S.newState(c84))).package.choices.length, 1);
   // PLCC: la pata 1 está en el centro del lado de arriba
   assert.deepEqual(V.packageLayout("PLCC44", 44), { kind: "quad", side: 11, offset: 6 });
   assert.equal(V.packageLayout("SSOP20", 20).kind, "dip");
@@ -454,4 +454,14 @@ test("ADC del 16F872 y del 16F818: la tabla PCFG del 87x, comparada fila por fil
     assert.ok(r.ok, r.messages.map((m) => m.text).join(" | "));
     assert.equal(r.registers.ADCON1.value & 0xf, 0b0011, name);
   }
+});
+
+test("16F628A y 16F88: SSOP20 y QFN28 de los diagramas de sus datasheets", () => {
+  const c = chip("pic16f628a");
+  assert.deepEqual(c.packages.map((p) => p.name), ["PDIP18", "SSOP20", "QFN28", "SOIC18"]);
+  const at = (pkg, n) => c.packages.find((p) => p.name === pkg).pins.find((p) => p.pin === n).name;
+  // SSOP20: VSS en 5 y 6, VDD en 15 y 16; QFN28: RA5/MCLR en la 1 y RB0 en la 7 (DS40044G p.4)
+  assert.deepEqual([at("SSOP20", 6), at("SSOP20", 16), at("QFN28", 1), at("QFN28", 7), at("QFN28", 22)], ["VSS", "VDD", "RA5", "RB0", "NC"]);
+  const c88 = chip("pic16f88");
+  assert.equal(c88.packages.find((p) => p.name === "QFN28").pins.find((p) => p.pin === 23).name, "RA0");
 });

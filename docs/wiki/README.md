@@ -57,14 +57,14 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC16F610](pic/pic16f610.md) | ❌ | ❌ | ❌ | — | ❌ | — | incompleto |
 | [PIC16F616](pic/pic16f616.md) | ❌ | ❌ | ❌ | ✅ | ❌ | — | incompleto |
 | [PIC16F627](pic/pic16f627.md) | ❌ | ✅ | ❌ | — | ❌ | — | incompleto |
-| [PIC16F627A](pic/pic16f627a.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F627A](pic/pic16f627a.md) | ✅ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F628](pic/pic16f628.md) | ❌ | ✅ | ❌ | — | ❌ | — | incompleto |
 | [PIC16F628A](pic/pic16f628a.md) | ✅ | ✅ | ✅ | — | ❌ | xc8, pyxpic, unitarias | incompleto |
 | [PIC16F630](pic/pic16f630.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F631](pic/pic16f631.md) | ❌ | ❌ | 🟡 | — | ❌ | — | incompleto |
 | [PIC16F636](pic/pic16f636.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F639](pic/pic16f639.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
-| [PIC16F648A](pic/pic16f648a.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F648A](pic/pic16f648a.md) | ✅ | ✅ | ✅ | — | ❌ | — | incompleto |
 | [PIC16F676](pic/pic16f676.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC16F677](pic/pic16f677.md) | ❌ | ❌ | 🟡 | ✅ | ❌ | — | incompleto |
 | [PIC16F684](pic/pic16f684.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
@@ -113,8 +113,8 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC16F83](pic/pic16f83.md) | ❌ | ✅ | — | — | ❌ | — | incompleto |
 | [PIC16F84](pic/pic16f84.md) | ❌ | ✅ | — | — | ❌ | — | incompleto |
 | [PIC16F84A](pic/pic16f84a.md) | ❌ | ✅ | — | — | ❌ | unitarias | incompleto |
-| [PIC16F87](pic/pic16f87.md) | ❌ | ✅ | ✅ | — | ❌ | — | incompleto |
-| [PIC16F88](pic/pic16f88.md) | ❌ | ✅ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
+| [PIC16F87](pic/pic16f87.md) | ✅ | ✅ | ✅ | — | ❌ | — | incompleto |
+| [PIC16F88](pic/pic16f88.md) | ✅ | ✅ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
 
 ## PIC16F8xx
 

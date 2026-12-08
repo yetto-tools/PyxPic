@@ -17,6 +17,13 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const edc = require("../vscode-pyxpic/mcc/edc");
 
+// 16F627A/628A/648A y 16F87/88: PDIP18, SSOP20 y QFN28 tienen el mismo orden de señales (diagramas de sus datasheets)
+const PINS18 = [
+  ["RA2", 1, 1, 26], ["RA3", 2, 2, 27], ["RA4", 3, 3, 28], ["RA5/MCLR/VPP", 4, 4, 1], ["RB0", 6, 7, 7], ["RB1", 7, 8, 8], ["RB2", 8, 9, 9],
+  ["RB3", 9, 10, 10], ["RB4", 10, 11, 12], ["RB5", 11, 12, 13], ["RB6", 12, 13, 15], ["RB7", 13, 14, 16], ["RA6/OSC2", 15, 17, 20],
+  ["RA7/OSC1", 16, 18, 21], ["RA0", 17, 19, 23], ["RA1", 18, 20, 24],
+];
+
 // Por familia: el PDF, su número DS, cada tabla (título, columnas → encapsulado, PIC) y las patas de alimentación/NC.
 const FAMILIES = {
   "18f4550": {
@@ -125,6 +132,26 @@ const FAMILIES = {
       { title: "TABLE 3: 40-PIN PDIP ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["PDIP40"] },
       { title: "TABLE 4: 44-PIN QFN ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["QFN44"] },
       { title: "TABLE 5: 44-PIN TQFP ALLOCATION TABLE", allocation: true, chips: ["PIC16F884", "PIC16F887"], columns: ["TQFP44"] },
+    ],
+  },
+  // 18 patas: la tabla 3-2 del 16F628A no trae números; las filas salen de los diagramas de la p.4 (DS40044G) y de las
+  // p.2-3 (DS30487D), leídos a 220 ppp; la herramienta las compara con la tabla 1-2 del 16F88 donde se puede leer
+  "16f628a": {
+    pdf: "pic16/16F627A-16F648A.pdf",
+    ds: "DS40044G",
+    tables: [
+      { title: "TABLE 3-2: PIC16F627A/628A/648A PINOUT", cite: "DS40044G Pin Diagrams, p.4", chips: ["PIC16F627A", "PIC16F628A", "PIC16F648A"], columns: ["PDIP18", "SSOP20", "QFN28"], same: { SOIC18: "PDIP18" },
+        rows: PINS18,
+        power: { PDIP18: { VDD: [14], VSS: [5] }, SSOP20: { VDD: [15, 16], VSS: [5, 6] }, QFN28: { VDD: [17, 19], VSS: [3, 5], NC: [2, 4, 6, 11, 14, 18, 22, 25] } } },
+    ],
+  },
+  "16f88": {
+    pdf: "pic16/16F87-16F88.pdf",
+    ds: "DS30487D",
+    tables: [
+      { title: "TABLE 1-2: PIC16F87/88 PINOUT", cite: "DS30487D Pin Diagrams, p.2-3", chips: ["PIC16F87", "PIC16F88"], columns: ["PDIP18", "SSOP20", "QFN28"], same: { SOIC18: "PDIP18" },
+        rows: PINS18,
+        power: { PDIP18: { VDD: [14], VSS: [5] }, SSOP20: { VDD: [15, 16], VSS: [5, 6] }, QFN28: { VDD: [17, 19], VSS: [3, 5], NC: [2, 4, 6, 11, 14, 18, 22, 25] } } },
     ],
   },
   "18f1320": {
@@ -280,7 +307,7 @@ function build(family, spec, dfpDir) {
         const missing = [];
         for (let i = 1; i <= count; i++) if (!pins.has(i)) missing.push(i);
         if (missing.length || pins.size !== count) throw new Error(`${chip} ${pkg}: faltan las patas ${missing.join(", ")} (hay ${pins.size} de ${count})`);
-        return { name: pkg, pin_count: count, source: `${spec.ds} ${table.title.replace(/^TABLE /, "tabla ").replace(/:.*/, "")}, p.${page}`, pins: [...pins.values()].sort((a, b) => a.number - b.number).map(clean) };
+        return { name: pkg, pin_count: count, source: table.cite || `${spec.ds} ${table.title.replace(/^TABLE /, "tabla ").replace(/:.*/, "")}, p.${page}`, pins: [...pins.values()].sort((a, b) => a.number - b.number).map(clean) };
       });
       // la columna DIP tiene que coincidir con el EDC cuando el EDC trae un DIP completo
       // la referencia: el DIP verificado del Device Pack del compilador si existe; si no, el EDC cuando su lista es un
