@@ -328,7 +328,20 @@ function register(vscode, context, deps = {}) {
           }
         } else if (a.kind === "system") {
           S.setValue(state, "SYSTEM", a.key, a.value);
+          if (a.key === "clock.source") S.SYSTEM.fitClock(chip, state.system);
           session.selected = "SYSTEM";
+        } else if (a.kind === "remove") {
+          S.removeModule(state, a.id);
+          if (session.selected === a.id) session.selected = "SYSTEM";
+          void vscode.window.showInformationMessage(`Se quitó ${a.id}: ${m.pin} queda libre.`);
+        } else if (a.kind === "free") {
+          // GPIO, nombre y canal del ADC se sueltan solos; un periférico que la ocupa se quita solo si se confirma
+          const left = S.freePin(state, chip, m.pin, session.resolved);
+          if (left.modules.length) {
+            const go = await vscode.window.showWarningMessage(`${m.pin} la usa ${left.modules.join(" y ")}. ¿Quitar ${left.modules.length > 1 ? "esos módulos" : "ese módulo"} para liberarla?`, { modal: true, detail: "Se pierde su configuración; se puede volver a agregar desde Device Resources." }, "Quitar");
+            if (go === "Quitar") for (const id of left.modules) S.removeModule(state, id);
+          }
+          if (left.system.length) void vscode.window.showInformationMessage(`${m.pin} sigue usada por el sistema (${left.system.join(", ")}): se libera desde su menú o en el System Module (fusibles y reloj).`);
         } else if (a.kind === "select") session.selected = a.id;
         save(session);
         break;

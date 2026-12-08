@@ -332,3 +332,27 @@ test("restablecer: un módulo vuelve a sus valores y todo queda sin errores del 
   assert.equal(S.safeSystem(strict).config.BOREN, "OFF");
   assert.equal(S.safeSystem(c).config.BOREN, "ON", "a 4 MHz BOR se queda como viene");
 });
+
+test("dejar de usar una pata: GPIO, canal del ADC, periférico y funciones del sistema", () => {
+  const { buildView } = require("../mcc/view");
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  S.setValue(s, "PINS", "RB0.gpio", "out");
+  S.setValue(s, "PINS", "RB0.name", "LED");
+  S.addModule(s, c, "ADC");
+  S.setValue(s, "ADC", "channels", [0, 1]);
+  S.addModule(s, c, "PWM1");
+  S.setValue(s, "SYSTEM", "config.LVP", "ON");
+  let left = S.freePin(s, c, "RB0");
+  assert.equal(s.pins.RB0, undefined, "se borran el GPIO y el nombre");
+  assert.deepEqual(left, { modules: [], system: [] });
+  S.freePin(s, c, "RA0");
+  assert.deepEqual(s.modules.ADC.channels, [1]);
+  left = S.freePin(s, c, "RC2");
+  assert.deepEqual(left.modules, ["PWM1"], "un periférico solo se quita si se confirma");
+  assert.ok(s.modules.PWM1);
+  const options = (pin) => buildView(c, s, S.resolve(c, s)).package.pins.find((p) => p.name === pin).options;
+  assert.ok(options("RC2").some((o) => o.label === "Quitar PWM1 (libera RC2)"));
+  assert.ok(options("RB3").some((o) => /LVP = OFF/.test(o.label)));
+  assert.ok(options("OSC1").some((o) => /no tiene oscilador interno/.test(o.label)), "el 16F876A no tiene interno");
+});

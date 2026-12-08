@@ -161,15 +161,16 @@
   function pinModule(v) {
     if (!v.pinTable.length) return '<p class="empty">No hay patas en uso. Haz clic en la Grid View (fila GPIO) o en el encapsulado para agregar entradas y salidas.</p>';
     const can = (r, k) => r.can[k];
-    return `<table class="pins"><thead><tr><th>Pata</th><th>Módulo</th><th>Función</th><th>Nombre</th><th>Salida</th><th>Inicio alto</th><th>Analógica</th><th>Pull-up</th><th>IOC</th></tr></thead><tbody>${v.pinTable
+    return `<table class="pins"><thead><tr><th>Pata</th><th>Módulo</th><th>Función</th><th>Nombre</th><th>Salida</th><th>Inicio alto</th><th>Analógica</th><th>Pull-up</th><th>IOC</th><th><span class="sr-only">Quitar</span></th></tr></thead><tbody>${v.pinTable
       .map((r) => `<tr><th scope="row">${esc(r.pin)}</th><td>${esc(r.module)}</td><td>${esc(r.function)}</td>
         <td><input class="name" data-target="PINS" data-key="${esc(r.pin)}.name" data-type="text" value="${esc(r.name)}" placeholder="IO_${esc(r.pin)}" spellcheck="false" aria-label="Nombre de ${esc(r.pin)}"></td>
         <td>${r.gpio ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.gpio" data-type="dir"${r.gpio === "out" ? " checked" : ""}${can(r, "output") ? "" : " disabled"} aria-label="${esc(r.pin)} como salida">` : ""}</td>
         <td>${r.gpio === "out" ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.start" data-type="bit"${r.start ? " checked" : ""} aria-label="${esc(r.pin)} empieza en alto">` : ""}</td>
         <td>${r.gpio === "in" && can(r, "analog") ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.analog" data-type="bool"${r.analog ? " checked" : ""} aria-label="${esc(r.pin)} analógica">` : ""}</td>
         <td>${r.gpio === "in" && can(r, "wpu") ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.wpu" data-type="bool"${r.wpu ? " checked" : ""} aria-label="Pull-up en ${esc(r.pin)}">` : ""}</td>
-        <td>${r.gpio === "in" && can(r, "ioc") ? `<select data-target="PINS" data-key="${esc(r.pin)}.ioc" data-type="select" aria-label="Interrupción por cambio en ${esc(r.pin)}"><option value="none"${r.ioc === "none" ? " selected" : ""}>no</option><option value="any"${r.ioc === "any" ? " selected" : ""}>cualquier cambio</option></select>` : ""}</td></tr>`)
-      .join("")}</tbody></table><p class="hint">Las macros salen en pin_manager.h con el nombre elegido: LED_SetHigh(), LED_Toggle(), LED_GetValue()…</p>`;
+        <td>${r.gpio === "in" && can(r, "ioc") ? `<select data-target="PINS" data-key="${esc(r.pin)}.ioc" data-type="select" aria-label="Interrupción por cambio en ${esc(r.pin)}"><option value="none"${r.ioc === "none" ? " selected" : ""}>no</option><option value="any"${r.ioc === "any" ? " selected" : ""}>cualquier cambio</option></select>` : ""}</td>
+        <td><button class="icon free" data-free-pin="${esc(r.pin)}" title="Dejar de usar ${esc(r.pin)}" aria-label="Dejar de usar ${esc(r.pin)}">✕</button></td></tr>`)
+      .join("")}</tbody></table><p class="hint">Las macros salen en pin_manager.h con el nombre elegido: LED_SetHigh(), LED_Toggle(), LED_GetValue()… Para dejar de usar una pata: ✕ en su fila, o clic en la pata del encapsulado → «Liberar esta pata».</p>`;
   }
 
   // candados de la Grid View, dibujados (no emojis) como los de MCC: abierto azul = disponible, cerrado verde = asignado
@@ -314,7 +315,7 @@
     popover = document.createElement("div");
     popover.className = "popover";
     popover.setAttribute("role", "menu");
-    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}${p.use ? ` · en uso: ${esc(p.use)}` : ""}</p>${options.map((o, i) => `<button role="menuitem" class="${o.active ? "active" : ""}" data-pin-option="${i}" data-pin="${esc(name)}">${o.active ? "✓ " : ""}${esc(o.label)}</button>`).join("")}`;
+    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}${p.use ? ` · en uso: ${esc(p.use)}` : ""}</p>${options.map((o, i) => `${i > 0 && !o.danger && options[i - 1].danger ? '<hr role="separator">' : ""}<button role="menuitem" class="${o.active ? "active" : ""}${o.danger ? " danger" : ""}" data-pin-option="${i}" data-pin="${esc(name)}">${o.active ? "✓ " : ""}${esc(o.label)}</button>`).join("")}`;
     document.body.appendChild(popover);
     const rect = button.getBoundingClientRect();
     popover.style.top = `${Math.min(window.innerHeight - popover.offsetHeight - 8, rect.bottom + 4)}px`;
@@ -344,7 +345,8 @@
       composerTab = t.dataset.ctab;
       remember();
       render();
-    } else if (t.dataset.reset) post({ type: "reset", id: t.dataset.reset });
+    } else if (t.dataset.freePin) post({ type: "pin", pin: t.dataset.freePin, action: { kind: "free" } });
+    else if (t.dataset.reset) post({ type: "reset", id: t.dataset.reset });
     else if (t.dataset.resetAll) post({ type: "reset", scope: "all" });
     else if (t.dataset.pinOption !== undefined) {
       const p = view.package.pins.find((x) => x.name === t.dataset.pin);

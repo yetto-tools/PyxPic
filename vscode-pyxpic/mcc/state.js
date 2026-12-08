@@ -83,6 +83,21 @@ function resetAll(state, chip) {
   Object.assign(state, fresh);
 }
 
+/**
+ * Deja de usar una pata: quita su GPIO y su nombre y, si es un canal del ADC, lo saca de la lista. Devuelve lo que no se
+ * suelta solo: `{ modules }` (periféricos que la ocupan; quitarlos se confirma) y `{ system }` (funciones de los
+ * fusibles o del reloj, como MCLR u OSC1, que se cambian en el System Module).
+ */
+function freePin(state, chip, pin, resolved = resolve(chip, state)) {
+  delete state.pins?.[pin];
+  const channel = chip.blocks.adc?.channels.find((c) => c.pin === pin)?.n;
+  if (channel !== undefined && state.modules.ADC) state.modules.ADC.channels = (state.modules.ADC.channels || []).map(Number).filter((n) => n !== channel);
+  const claims = resolved.results.PINS?.data.assignments.find((a) => a.pin === pin)?.claims || [];
+  const modules = [...new Set(claims.filter((c) => !["Pin Module", "SYSTEM"].includes(c.module) && !(c.module === "ADC" && c.analog && /^AN\d+$/.test(c.fn))).map((c) => c.module))];
+  const system = claims.filter((c) => c.module === "SYSTEM").map((c) => c.fn);
+  return { modules, system };
+}
+
 function removeModule(state, id) {
   delete state.modules[id];
   state.order = (state.order || []).filter((x) => x !== id);
@@ -206,4 +221,4 @@ function parse(text, chip) {
 
 const serialize = (state) => `${JSON.stringify(state, null, 2)}\n`;
 
-module.exports = { FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };
+module.exports = { FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, freePin, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };

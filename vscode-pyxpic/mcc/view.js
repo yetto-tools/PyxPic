@@ -126,8 +126,25 @@ function pinOptions(chip, state, resolved, pin, claims) {
     else if (key === "PGM") option({ label: "Usar como PGM → programación en bajo voltaje (LVP = ON)", action: { kind: "system", key: "config.LVP", value: "ON" }, active: mine("SYSTEM", "PGM") });
     else if (/^(OSC1|OSC2|CLKIN|CLKOUT|CLKI|CLKO)$/.test(key)) option({ label: `${key}: se elige con la fuente de reloj (System Module)`, action: { kind: "select", id: "SYSTEM" }, active: mine("SYSTEM") });
   }
+  // cómo dejar de usar la pata: lo que la ocupa, con la forma de soltarlo (al principio del menú)
+  const free = [];
+  const modules = [...new Set(claims.map((c) => c.module))].filter((m) => !["Pin Module", "SYSTEM", "PINS"].includes(m) && !(m === "ADC" && claims.every((c) => c.module !== "ADC" || c.analog)));
+  if (claims.length) free.push({ label: "Liberar esta pata", action: { kind: "free" }, danger: true });
+  for (const id of modules) free.push({ label: `Quitar ${id} (libera ${pin.name})`, action: { kind: "remove", id }, danger: true });
+  for (const c of claims.filter((x) => x.module === "SYSTEM")) {
+    const fields = chip.config.flatMap((w) => w.fields).map((f) => f.name);
+    if (c.fn === "MCLR" && pin.port && fields.includes("MCLRE")) free.push({ label: `Liberar ${pin.name} para E/S → MCLRE = OFF (reset interno)`, action: { kind: "system", key: "config.MCLRE", value: "OFF" }, danger: true });
+    else if (c.fn === "PGM") free.push({ label: `Liberar ${pin.name} → LVP = OFF (programación solo con alto voltaje)`, action: { kind: "system", key: "config.LVP", value: "OFF" }, danger: true });
+    else if (/^(PGC|PGD|ICSPCLK|ICSPDAT)$/.test(c.fn)) free.push({ label: `Liberar ${pin.name} → DEBUG = OFF`, action: { kind: "system", key: "config.DEBUG", value: "OFF" }, danger: true });
+    else if (/^(OSC1|OSC2|CLKIN|CLKOUT)$/.test(c.fn)) {
+      const internal = chip.blocks.osc.sources.find((s) => s.kind === "internal" && !s.clkout);
+      if (internal && pin.port) free.push({ label: `Usar el oscilador interno (libera ${pin.name})`, action: { kind: "system", key: "clock.source", value: internal.value }, danger: true });
+      else free.push({ label: `${pin.name} la usa el oscilador: ${internal ? "es una pata dedicada" : `${chip.device} no tiene oscilador interno`}`, action: { kind: "select", id: "SYSTEM" } });
+    }
+  }
   // sin repetir la misma acción (T1OSO y T1OSI llevan a lo mismo)
-  return out.filter((o, i) => out.findIndex((x) => JSON.stringify(x.action) === JSON.stringify(o.action) && x.label === o.label) === i);
+  const all = [...free, ...out];
+  return all.filter((o, i) => all.findIndex((x) => JSON.stringify(x.action) === JSON.stringify(o.action) && x.label === o.label) === i);
 }
 
 /** Las patas del encapsulado con su uso, para la Package View. */

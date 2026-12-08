@@ -339,3 +339,8 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .composer > header .reset { appearance: none; align-self: center; margin-left: auto; padding: 2px 10px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
 .composer > header .reset:hover { border-color: var(--focus); color: var(--text); }
 .composer > header .reset + .help { margin-left: var(--s2); }
+.pins .free { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--muted); cursor: pointer; }
+.pins .free:hover { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+.popover button.danger { color: var(--err); }
+.popover hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
