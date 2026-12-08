@@ -302,6 +302,11 @@ function register(vscode, context, deps = {}) {
         state.language = m.value;
         save(session);
         break;
+      case "package":
+        // solo un encapsulado que este PIC tiene con datos válidos
+        if (chip.packages.some((p) => p.name === m.value)) state.package = m.value;
+        save(session);
+        break;
       case "generate":
         await generate(session);
         break;

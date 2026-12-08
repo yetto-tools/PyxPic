@@ -184,3 +184,33 @@ test("pins.json de PIC18 (datasheet): cada encapsulado tiene cada pata una sola 
   assert.equal(tqfp.pins[0].name, "RC7");
   assert.deepEqual(tqfp.pins.filter((p) => p.name === "NC").map((p) => p.number), [12, 13, 33, 34]);
 });
+
+test("encapsulados: solo los válidos; el selector ofrece únicamente esos y el grid usa su numeración", () => {
+  const S = require("../mcc/state");
+  const V = require("../mcc/view");
+  const { buildChip } = require("../mcc/chip");
+  const { fixture, pack } = require("./mcc-helpers");
+  // 18F1220: el EDC trae 21 patas (no es un encapsulado real); con el pins.json del datasheet no se ofrece
+  const c1220 = chip("pic18f1220");
+  assert.deepEqual(c1220.packages.map((p) => p.name), ["PDIP18", "SSOP20", "QFN28"]);
+  // un encapsulado incompleto en pins.json se descarta; los demás siguen
+  const pins = JSON.parse(JSON.stringify(pack("pic18f4550", "pins.json")));
+  pins.packages.find((p) => p.name === "QFN44").pins.pop();
+  const c4550 = buildChip(fixture("pic18f4550"), { pyxpicPins: pins });
+  assert.deepEqual(c4550.packages.map((p) => p.name), ["PDIP40", "TQFP44"]);
+  // un proyecto guardado con un encapsulado que ya no está disponible vuelve al primero
+  const s = S.newState(c4550);
+  s.package = "QFN44";
+  assert.equal(V.selectedPackage(c4550, s).name, "PDIP40");
+  s.package = "TQFP44";
+  const view = V.buildView(c4550, s, S.resolve(c4550, s));
+  assert.deepEqual(view.package.choices, ["PDIP40", "TQFP44"]);
+  assert.deepEqual(view.package.layout, { kind: "quad", side: 11, offset: 0 });
+  assert.equal(view.grid.ports.flatMap((p) => p.pins).find((x) => x.name === "RB0").pin, 8);
+  // un PIC con un solo encapsulado: una sola opción (el webview no muestra selector)
+  const c887 = chip("pic16f887");
+  assert.deepEqual(V.buildView(c887, S.newState(c887), S.resolve(c887, S.newState(c887))).package.choices, ["PDIP40"]);
+  // PLCC: la pata 1 está en el centro del lado de arriba
+  assert.deepEqual(V.packageLayout("PLCC44", 44), { kind: "quad", side: 11, offset: 6 });
+  assert.equal(V.packageLayout("SSOP20", 20).kind, "dip");
+});

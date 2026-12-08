@@ -385,3 +385,38 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .grid .module-head .fold { width: auto; padding: 3px 4px; color: var(--muted); }
 .device-list small.no { color: var(--muted); font-style: italic; }
 .device-list button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Package View: selector de encapsulado (solo los que el PIC tiene con datos válidos) */
+.pkg-title { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.pkg-select { max-width: 50%; padding: 1px 4px; border: 1px solid var(--vscode-dropdown-border, var(--border)); border-radius: 3px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); font: 600 11px var(--mono); text-transform: none; letter-spacing: 0; }
+
+/* QFN / TQFP / PLCC: patas en los 4 lados */
+.quad { --q: 17px; --pad: 16px; display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--n) * var(--q) + 2 * var(--pad)) minmax(0, 1fr); grid-template-rows: auto calc(var(--n) * var(--q) + 2 * var(--pad)) auto; justify-content: center; margin: var(--s2) 0; }
+.qside.top { grid-area: 1 / 2; padding-inline: var(--pad); display: grid; grid-template-columns: repeat(var(--n), var(--q)); align-items: end; }
+.qside.left { grid-area: 2 / 1; padding-block: var(--pad); display: grid; grid-template-rows: repeat(var(--n), var(--q)); }
+.qside.right { grid-area: 2 / 3; padding-block: var(--pad); display: grid; grid-template-rows: repeat(var(--n), var(--q)); }
+.qside.bottom { grid-area: 3 / 2; padding-inline: var(--pad); display: grid; grid-template-columns: repeat(var(--n), var(--q)); align-items: start; }
+.quad .pkg-pin { height: var(--q); }
+.quad .pkg-pin.top, .quad .pkg-pin.bottom { flex-direction: column; width: var(--q); height: auto; max-height: 76px; gap: 3px; }
+.quad .pkg-pin.top { justify-content: flex-end; }
+.quad .pkg-pin.bottom { justify-content: flex-start; }
+.quad .pkg-pin.top .pname, .quad .pkg-pin.bottom .pname { writing-mode: vertical-rl; transform: rotate(180deg); }
+.quad .pkg-pin .pbox { width: 14px; height: 10px; }
+.quad .pkg-pin.top .pbox, .quad .pkg-pin.bottom .pbox { width: 10px; height: 14px; }
+.quad .pkg-pin.top .pbox { border: 1px solid var(--free); border-bottom: 0; border-radius: 2px 2px 0 0; }
+.quad .pkg-pin.bottom .pbox { border: 1px solid var(--free); border-top: 0; border-radius: 0 0 2px 2px; }
+.quad .pkg-pin.used .pbox { border-color: var(--used); background: var(--used); }
+.quad .pkg-pin.analog .pbox { border-color: var(--analog); background: var(--analog); }
+.quad .pkg-pin.conflict .pbox { border-color: var(--err); background: var(--err); }
+.quad .pkg-pin.power .pbox { border-color: var(--muted); background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.qbody { position: relative; grid-area: 2 / 2; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); }
+.qbody .dot { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--text); opacity: .8; }
+.qnums { position: absolute; display: grid; color: var(--muted); font: 8px var(--mono); }
+.qnums.top, .qnums.bottom { left: var(--pad); right: var(--pad); grid-template-columns: repeat(var(--n), var(--q)); justify-items: center; }
+.qnums.top { top: 3px; } .qnums.bottom { bottom: 3px; }
+.qnums.left, .qnums.right { top: var(--pad); bottom: var(--pad); grid-template-rows: repeat(var(--n), var(--q)); align-items: center; }
+.qnums.left { left: 3px; } .qnums.right { right: 3px; }
+.quad-name { position: absolute; inset: 0; writing-mode: horizontal-tb; transform: none; }
+.quad.dense { --q: 14px; --pad: 12px; }
+.quad .pkg-pin.left .pname, .quad .pkg-pin.right .pname { font-size: 10px; }
+.quad.dense .pkg-pin.top .pname, .quad.dense .pkg-pin.bottom .pname { font-size: 10px; }

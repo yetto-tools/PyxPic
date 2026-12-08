@@ -20,6 +20,10 @@ const ROOT = path.join(__dirname, "..", "..");
 /** Escenarios: un PIC y una función que prepara el modelo. */
 const SCENARIOS = {
   "887-vacio": { device: "pic16f887", setup: () => {} },
+  // encapsulados de 4 lados (solo los que el PIC tiene con datos del datasheet aparecen en el selector)
+  "18f4550-tqfp": { device: "pic18f4550", setup: (c, s) => { s.package = "TQFP44"; } },
+  "18f452-plcc": { device: "pic18f452", setup: (c, s) => { s.package = "PLCC44"; } },
+  "18f1220-qfn": { device: "pic18f1220", setup: (c, s) => { s.package = "QFN28"; } },
   "876a-hs": {
     device: "pic16f876a",
     setup: (c, s) => {
@@ -140,6 +144,9 @@ function onMessage(session, m) {
       break;
     case "language":
       state.language = m.value;
+      break;
+    case "package":
+      if (chip.packages.some((p) => p.name === m.value)) state.package = m.value;
       break;
     default:
       break;

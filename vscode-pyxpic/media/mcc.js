@@ -210,17 +210,58 @@
       const title = `${[p.name, ...p.functions].join(" / ")}${p.use ? `\nUso: ${p.use}` : ""}`;
       const label = `<span class="pname">${esc(p.name)}</span>`;
       const box = `<span class="pbox" aria-hidden="true"></span>`;
-      return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" ? label + box : box + label}</button>`;
+      return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" || side === "top" ? label + box : box + label}</button>`;
     };
     const nums = (list, side) => list.map((p) => `<span class="pnum ${side}">${p.pin}</span>`).join("");
-    return `<aside class="package"><h2>Package View <small>${esc(v.package.name || "")}${v.package.source === "edc" && !/^PDIP/.test(v.package.name) ? " · orden del EDC" : ""}</small></h2>
+    // solo los encapsulados con datos válidos de este PIC; con uno solo se muestra su nombre, sin selector
+    const choices = v.package.choices || [];
+    const option = (c) => `<option${c === v.package.name ? " selected" : ""}>${esc(c)}</option>`;
+    const name = choices.length > 1
+      ? `<select class="pkg-select" data-action="package" aria-label="Encapsulado" title="Encapsulados con datos del datasheet para ${esc(v.device.name)}">${choices.map(option).join("")}</select>`
+      : `<small>${esc(v.package.name || "")}${v.package.source === "edc" && !/^PDIP/.test(v.package.name) ? " · orden del EDC" : ""}</small>`;
+    const head = `<h2 class="pkg-title"><span>Package View</span>${name}</h2>`;
+    const legend = '<ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li><li class="free">libre</li></ul>';
+    const origin = v.package.origin ? ` title="${esc(v.package.origin)}"` : "";
+    if (v.package.layout?.kind === "quad") return `<aside class="package"${origin}>${head}${quad(v, pin)}${legend}</aside>`;
+    return `<aside class="package"${origin}>${head}
       <div class="chip" style="--rows:${half}">
         <div class="pins left">${left.map((p) => pin(p, "left")).join("")}</div>
         <div class="chip-body"><span class="notch"></span><span class="dot"></span>
           <div class="nums left">${nums(left, "left")}</div><div class="chip-name"><strong>PyxPic</strong><span>${esc(v.device.name)}</span></div><div class="nums right">${nums(right, "right")}</div></div>
         <div class="pins right">${right.map((p) => pin(p, "right")).join("")}</div>
       </div>
-      <ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li><li class="free">libre</li></ul></aside>`;
+      ${legend}</aside>`;
+  }
+
+  /**
+   * QFN/TQFP/PLCC: patas en los 4 lados, en sentido antihorario desde arriba del lado izquierdo (en PLCC la 1 queda en el
+   * centro del lado de arriba). Arriba y abajo los nombres van en vertical.
+   */
+  function quad(v, pin) {
+    const { side: n, offset } = v.package.layout;
+    const total = n * 4;
+    const byNumber = new Map(v.package.pins.map((p) => [p.pin, p]));
+    const at = (i) => byNumber.get(((offset + i) % total) + 1);
+    const range = (a, b) => Array.from({ length: b - a }, (_, i) => at(a + i));
+    const left = range(0, n);
+    const bottom = range(n, 2 * n);
+    const right = range(2 * n, 3 * n).reverse();
+    const top = range(3 * n, 4 * n).reverse();
+    const nums = (list, side) => list.map((p) => `<span class="qnum ${side}">${p.pin}</span>`).join("");
+    // el punto de la pata 1: arriba a la izquierda en QFN/TQFP, en el centro de arriba en PLCC
+    const first = top.findIndex((p) => p.pin === 1);
+    const dot = first >= 0 ? `left:calc(var(--pad) + (${first} + .5) * var(--q) - 3px);top:14px` : "left:16px;top:calc(var(--pad) + 5px)";
+    // con 10 o más patas por lado el paso baja para que los nombres de los lados quepan en el panel
+    return `<div class="quad${n >= 10 ? " dense" : ""}" style="--n:${n}">
+        <div class="qside top">${top.map((p) => pin(p, "top")).join("")}</div>
+        <div class="qside left">${left.map((p) => pin(p, "left")).join("")}</div>
+        <div class="qbody"><span class="dot" style="${dot}"></span>
+          <div class="qnums top">${nums(top, "top")}</div><div class="qnums left">${nums(left, "left")}</div>
+          <div class="chip-name quad-name"><strong>PyxPic</strong><span>${esc(v.device.name)}</span></div>
+          <div class="qnums right">${nums(right, "right")}</div><div class="qnums bottom">${nums(bottom, "bottom")}</div></div>
+        <div class="qside right">${right.map((p) => pin(p, "right")).join("")}</div>
+        <div class="qside bottom">${bottom.map((p) => pin(p, "bottom")).join("")}</div>
+      </div>`;
   }
 
   /** Pin Manager: Grid View como la de MCC: Package / Pin No, Port ▼, bits; Module ▼ | Function | Direction. */
@@ -410,6 +451,10 @@
     const el = event.target;
     if (el.dataset.action === "language") {
       post({ type: "language", value: el.value });
+      return;
+    }
+    if (el.dataset.action === "package") {
+      post({ type: "package", value: el.value });
       return;
     }
     if (!el.dataset.target) return;

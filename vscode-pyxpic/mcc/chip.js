@@ -32,14 +32,23 @@ function parsePin(raw) {
   };
 }
 
-/** Los encapsulados: los del pins.json de PyxPic (DIP, verificados) primero; el orden del EDC después. */
+/** ¿Un encapsulado del pins.json está completo? Cada pata de 1 a N una sola vez. */
+function validPackage(p) {
+  const count = p.pin_count ?? p.pins?.length;
+  if (!count || p.pins?.length !== count) return false;
+  const seen = new Set(p.pins.map((x) => x.number ?? x.pin));
+  for (let i = 1; i <= count; i++) if (!seen.has(i)) return false;
+  return true;
+}
+
+/**
+ * Los encapsulados que se pueden mostrar: solo los válidos del pins.json (datasheet). El orden de patas del EDC se usa
+ * únicamente si no hay ninguno, porque en varios PIC18 no es un encapsulado real (18F1220: 21 patas).
+ */
 function packages(edc, pyxpicPins) {
-  const list = [];
-  for (const p of pyxpicPins?.packages || []) list.push({ name: p.name, source: "pyxpic", pins: p.pins.map(parsePin) });
-  for (const p of edc.packages || []) {
-    if (!list.some((x) => x.pins.length === p.pins.length && x.name === p.name)) list.push({ name: p.name, source: p.source, pins: p.pins.map(parsePin) });
-  }
-  return list;
+  const list = (pyxpicPins?.packages || []).filter(validPackage).map((p) => ({ name: p.name, source: "pyxpic", origin: p.source, pins: p.pins.map(parsePin) }));
+  if (list.length) return list;
+  return (edc.packages || []).map((p) => ({ name: p.name, source: p.source, pins: p.pins.map(parsePin) }));
 }
 
 function makeAccess(registers) {

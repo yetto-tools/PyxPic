@@ -51,7 +51,7 @@ para PIC18.
 **E · Reloj con PLL y límites eléctricos** (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
 PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
 
-**F · Package View con varios encapsulados**: selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo
+**F · Package View con varios encapsulados** (selector y dibujo hechos; falta TQFP/QFN de PIC16): solo se ofrecen los encapsulados con datos válidos (cada pata de 1 a N una vez); si el PIC tiene uno, no hay selector; un proyecto con un encapsulado que ya no existe vuelve al primero. selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo
 cuadrado de 4 lados para QFP/QFN con patas NC, número de pata por encapsulado. También TQFP44/QFN44 del 16F887 y 16F877A.
 Sin datos del encapsulado no se inventa: se muestra solo el orden del EDC.
 

@@ -40,9 +40,25 @@ function composer(chip, state, resolved, id) {
   return { id, title: mod.title, kind: "form", fields, info: r.info || [], messages: resolved.messages.filter((m) => m.module === id) };
 }
 
+/** El encapsulado elegido en el proyecto; si no existe para este PIC (o no se eligió), el primero válido. */
+function selectedPackage(chip, state) {
+  return chip.packages.find((p) => p.name === state.package) || chip.packages[0];
+}
+
+/**
+ * Cómo se dibuja: DIP/SOIC/SSOP con patas en dos lados; QFN/TQFP/PLCC con patas en los 4 lados, en sentido antihorario.
+ * `offset`: cuántas patas hay antes de la primera del lado izquierdo (en PLCC la 1 está en el centro del lado de arriba).
+ */
+function packageLayout(name, count) {
+  if (!/^(L?QFP|TQFP|QFN|PLCC|UQFN|VQFN)/i.test(name || "") || count % 4) return { kind: "dip" };
+  const side = count / 4;
+  return { kind: "quad", side, offset: /^PLCC/i.test(name) ? Math.ceil(side / 2) : 0 };
+}
+
 /** Filas y celdas de la Grid View del Pin Manager. */
 function grid(chip, state, resolved) {
-  const number = new Map(chip.pins.map((x) => [x.name, x.pin]));
+  // el número de pata es el del encapsulado elegido (RC7 es la 26 en PDIP40 y la 1 en TQFP44)
+  const number = new Map(selectedPackage(chip, state).pins.map((x) => [x.name, x.pin]));
   const ports = chip.blocks.gpio.ports.map((p) => ({ id: p.id, title: p.id === "IO" ? "GPIO" : `Port ${p.id}`, pins: p.pins.map((x) => ({ name: x.name, bit: x.bit, pin: number.get(x.name) })) }));
   const portPins = ports.flatMap((p) => p.pins.map((x) => x.name));
   const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
@@ -208,12 +224,16 @@ function analogRows(chip, state, resolved, conflicts) {
 
 /** Las patas del encapsulado con su uso, para la Package View. */
 function packageView(chip, state, resolved) {
-  const pkg = chip.packages[0];
+  const pkg = selectedPackage(chip, state);
   const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
   const conflicts = new Set(resolved.results.PINS?.data.conflicts || []);
   return {
     name: pkg?.name,
     source: pkg?.source,
+    origin: pkg?.origin,
+    layout: packageLayout(pkg?.name, pkg?.pins.length || 0),
+    // solo los encapsulados con datos válidos de este PIC; con uno solo no hay nada que elegir
+    choices: chip.packages.map((p) => p.name),
     pins: (pkg?.pins || []).map((p) => {
       const claims = assignments.get(p.name) || [];
       return {
@@ -330,4 +350,4 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
   };
 }
 
-module.exports = { buildView };
+module.exports = { buildView, selectedPackage, packageLayout };
