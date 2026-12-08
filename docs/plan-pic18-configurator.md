@@ -1,0 +1,54 @@
+# Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
+
+**Estado: Fase A hecha; fases B a F pendientes.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+(18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
+para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
+
+## Regla: todo lo útil sale del `.atpack`; lo que no está, del datasheet (verificado y citado)
+
+Revisión completa del pack (`PIC18Fxxxx_DFP 1.8.178`, y los de PIC16 y PIC10/12):
+
+| Archivo del `.atpack` | Qué se usa | Fiable para validar |
+|---|---|---|
+| `edc/<PIC>.PIC` registros, campos, fusibles, patas | Todo el configurador | Sí |
+| `edc` `<edc:DeviceIDSector>` | Device ID y revisiones de silicio (tarjeta Configuración; verificación con el K150) | Sí |
+| `edc` `edc:arch` | Arquitectura: solo la gama media de 14 bits es configurable hoy | Sí |
+| `.pdsc` | Datasheet, erratas, manuales por periférico (botones Datasheet/Erratas y "?"), características (ADC n/m, DAC…) | Sí |
+| `xc8/pic/dat/ini/<pic>.ini` | Erratas de silicio que XC8 corrige solo (FASTINTS, DAW…), memorias | Sí |
+| `edc` `<edc:Oscillator>` | Se guarda como dato | **No**: son rangos del simulador (16F88: 40 MHz; su datasheet dice 20 MHz) |
+| `edc` `<edc:Power>` | Se muestra como "VDD de las herramientas" | **No**: es el rango de programación (16F628A: 6.0 V; opera hasta 5.5 V) |
+| `edc` `<edc:Programming>` | Umbral de LVP | `haslvp2` no significa "admite LVP" (el 16F887 no lo trae) |
+| `hwtools/` | Nada útil (cabeceras de depuración ICD) | — |
+
+No está en ningún archivo del pack, y por eso va en `devices/<pic>/` con cita al datasheet: pinouts TQFP/QFN (el EDC
+trae una sola lista de patas, la del encapsulado DIP en los PIC18), límites de frecuencia por modo de oscilador, árbol de
+reloj con PLL, tablas PCFG, curva VDD-frecuencia, VBOR y capacitores del cristal.
+
+## Fases
+
+**A · Todo lo útil del `.atpack`** (hecha). Device ID y revisiones, erratas de XC8, arquitectura, y la detección de packs
+nuevos sin reiniciar.
+
+**B · Datos de referencia PIC18 (datasheets).** Descargar con los enlaces del `.pdsc` los datasheets de las subfamilias
+(18F1220/1320, 18F2420/4420/2520/4520, 18F2455/2550/4455/4550, 18F452/242, 18F4620) y crear por subfamilia `pins.json`
+(PDIP + TQFP44 + QFN44), `oscillator.json` y `datasheet.json`, cada valor con su página.
+
+**C · Capa de datos PIC18** (`chip.js`, deducida de registros): GPIO con LATx, ADC con ADCON2 (ACQT), TMR0 con T0CON
+(8/16 bits), TMR1/TMR3, interrupciones con prioridad (IPEN, IPRx, GIEH/GIEL, INT0/1/2), EUSART con BAUDCON y varias
+EUSART (TXSTA1/2), MSSP con SSPCON1, ECCP, EEPROM con CFGS.
+
+**D · Generadores C para XC8** con la API de MCC Classic: `INTERRUPT_InterruptManagerHigh/Low`
+(`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados
+para PIC18.
+
+**E · Reloj con PLL** (`datasheet.json`): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
+PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
+
+**F · Package View con varios encapsulados**: selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo
+cuadrado de 4 lados para QFP/QFN con patas NC, número de pata por encapsulado. También TQFP44/QFN44 del 16F887 y 16F877A.
+Sin datos del encapsulado no se inventa: se muestra solo el orden del EDC.
+
+## Verificación
+
+Pruebas por bloque; proyectos generados compilados con XC8 4.00 y el DFP de PIC18; capturas con
+`npm run test:visual` a todas las resoluciones (escenarios PIC18 y TQFP); revisión impeccable al final.

@@ -138,7 +138,9 @@ function oscBlock(name, config, a, pyxpic = {}) {
     else if (ircf) internal = { kind: "ircf", reg: "OSCCON", values: freqs.map((f) => ({ hz: f.hz, ircf: f.ircf })), scs: !!a.field("OSCCON", "SCS") };
     else internal = { kind: "fixed", values: freqs.map((f) => ({ hz: f.hz })), calibration: a.has("OSCCAL") ? "OSCCAL" : undefined };
   }
-  return { word: word?.name, field: fosc, sources, internal, limits: oscLimits(pyxpic.osc, pyxpic.device) };
+  // límites: solo los del Device Pack (datasheet). El <edc:Oscillator> del .atpack es del simulador de MPLAB y no siempre
+  // coincide con el datasheet (40 MHz en el 16F88, que llega a 20 MHz): se guarda como dato pero no se usa para validar.
+  return { word: word?.name, field: fosc, sources, internal, limits: oscLimits(pyxpic.osc, pyxpic.device), simulator: pyxpic.edcOscillator };
 }
 
 /** El ADC: cómo se eligen las entradas analógicas, el reloj (ADCS repartido entre registros), canales y referencias. */
@@ -229,7 +231,7 @@ function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet }
   const pkgs = packages(edc, pyxpicPins);
   const pins = pkgs[0]?.pins || [];
   const gpio = gpioBlock(pins, a);
-  const osc = oscBlock(edc.device, edc.config, a, { osc: pyxpicOsc, device: pyxpicDevice });
+  const osc = oscBlock(edc.device, edc.config, a, { osc: pyxpicOsc, device: pyxpicDevice, edcOscillator: edc.oscillator });
   const ccp = Object.keys(edc.registers)
     .map((r) => /^CCP(\d)CON$/.exec(r))
     .filter(Boolean)
@@ -260,6 +262,9 @@ function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet }
     source: edc.source,
     // valores del datasheet que el .atpack no trae (VDD, capacitores del cristal...): devices/<pic>/datasheet.json
     datasheet: pyxpicDatasheet,
+    // del EDC del .atpack: VDD absoluto y por omisión, LVP, ID del dispositivo y revisiones de silicio
+    programming: edc.programming,
+    deviceId: edc.deviceId,
     packages: pkgs,
     pins,
     registers: edc.registers,

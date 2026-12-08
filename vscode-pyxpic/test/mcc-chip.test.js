@@ -146,3 +146,21 @@ test("catálogo: la arquitectura sale del EDC y pegar un .atpack cambia la huell
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("del .atpack: Device ID y revisiones fiables; oscilador y alimentación del EDC solo informativos", () => {
+  const S = require("../mcc/state");
+  const c876 = chip("pic16f876a");
+  assert.equal(c876.deviceId.value, 0x0e00);
+  assert.deepEqual(c876.deviceId.revisions.map((r) => r.rev), ["a0,a1", "b0", "b1", "b2", "b3", "b4"]);
+  const card = S.resolve(c876, S.newState(c876)).results.SYSTEM.info.find((i) => i.label === "Device ID");
+  assert.equal(card.value, "0x0E00");
+  // el <edc:Oscillator> del 16F88 dice 40 MHz y su datasheet 20 MHz: no se usa para validar
+  const c88 = chip("pic16f88", { withPack: false });
+  assert.equal(c88.blocks.osc.simulator.max, 40e6);
+  assert.equal(c88.blocks.osc.limits, undefined);
+  // el <edc:Power> del 16F628A llega a 6.0 V (programación): no da errores de VDD
+  const c628 = chip("pic16f628a");
+  const s = S.newState(c628);
+  s.system.clock.vdd = 5.8;
+  assert.ok(!S.resolve(c628, s).messages.some((m) => m.level === "error" && /VDD/.test(m.text)));
+});

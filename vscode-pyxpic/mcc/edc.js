@@ -9,7 +9,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const SCHEMA = "pyxpic-mcc-chip/1";
+// /2: también oscilador (frecuencia máxima), VDD por omisión, programación e ID del dispositivo
+const SCHEMA = "pyxpic-mcc-chip/2";
 
 /** Árbol mínimo de un XML: `{ tag, attrs, children }`, sin espacios de nombres (`edc:SFRDef` -> `SFRDef`). */
 function parseXml(text) {
@@ -179,6 +180,35 @@ function memory(tree) {
 
 const ARCH = { "16c5x": "baseline", "16xxxx": "mid-range", "16Exxx": "enhanced-mid-range", "18xxxx": "pic18" };
 
+/**
+ * `<edc:Oscillator>`: rangos por "modo" del simulador de MPLAB. Su `id` no es el valor de FOSC (en el 18F4550 hay ids
+ * 0, 1, 6…11 y FOSC va de 0x0 a 0xE), así que de aquí solo se toma la frecuencia máxima del dispositivo.
+ */
+function oscillator(tree) {
+  const modes = findAll(tree, "OscillatorMode").map((m) => ({ id: num(m.attrs.id), min: num(m.attrs.min), max: num(m.attrs.max) })).filter((m) => m.max);
+  return modes.length ? { max: Math.max(...modes.map((m) => m.max)), modes } : undefined;
+}
+
+/** `<edc:Programming>`: si admite programación en bajo voltaje (LVP) y desde qué VDD. */
+function programming(tree) {
+  const p = find(tree, "Programming");
+  if (!p) return undefined;
+  // haslvp2 no es "admite LVP" (el 16F887 no lo trae y sí tiene LVP): solo se guarda el umbral y la tecnología
+  return { lvpThreshold: num(p.attrs.lvpthresh), memory: p.attrs.memtech };
+}
+
+/** `<edc:DeviceIDSector>`: el ID que lee un programador y qué valor tiene cada revisión de silicio. */
+function deviceId(tree) {
+  const d = find(tree, "DeviceIDSector");
+  if (!d) return undefined;
+  return {
+    address: num(d.attrs.beginaddr),
+    mask: num(d.attrs.mask),
+    value: num(d.attrs.value),
+    revisions: d.children.filter((c) => c.tag === "DEVIDToRev").map((c) => ({ rev: c.attrs.revlist, value: num(c.attrs.value) })),
+  };
+}
+
 /** El JSON normalizado de un EDC. `source` describe de dónde salió (pack y versión). */
 function parseEdc(text, source = {}) {
   const tree = parseXml(text);
@@ -192,7 +222,11 @@ function parseEdc(text, source = {}) {
     arch: ARCH[pic.attrs.arch] || pic.attrs.arch,
     datasheet: pic.attrs.dsid || undefined,
     source,
-    vdd: vdd ? { min: num(vdd.attrs.minvoltage), max: num(vdd.attrs.maxvoltage), nominal: num(vdd.attrs.nominalvoltage) } : undefined,
+    // VDD: el rango absoluto (incluye las versiones LF) y el rango por omisión de las herramientas de Microchip
+    vdd: vdd ? { min: num(vdd.attrs.minvoltage), max: num(vdd.attrs.maxvoltage), nominal: num(vdd.attrs.nominalvoltage), defaultMin: num(vdd.attrs.mindefaultvoltage), defaultMax: num(vdd.attrs.maxdefaultvoltage) } : undefined,
+    oscillator: oscillator(tree),
+    programming: programming(tree),
+    deviceId: deviceId(tree),
     memory: memory(tree),
     packages: pinList.length ? [{ name: packageName(pinList), source: "edc", pins: pinList }] : [],
     registers: registers(tree),

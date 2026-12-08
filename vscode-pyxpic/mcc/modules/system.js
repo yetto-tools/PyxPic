@@ -108,7 +108,10 @@ function resolve(chip, cfg) {
     }
     // lo que el .atpack no trae y el Device Pack tampoco: se dice, no se inventa
     const DATA = "Entorno → Generar Device Pack desde un DFP / Editar Device Pack (oscillator.json)";
-    if (!chip.blocks.osc.limits && source.kind !== "internal") messages.push({ level: "warning", text: `Sin límites de frecuencia para ${chip.device}: el .atpack no los trae (están en la tabla de características AC del datasheet). Créalos en su Device Pack: ${DATA}.` });
+    const lim = chip.blocks.osc.limits;
+    // el máximo del PIC siempre se comprueba (sale del EDC del .atpack aunque no haya Device Pack)
+    if (lim && hz > lim.max && !(range && hz > range.max)) messages.push({ level: "error", text: `${calc.formatHz(hz)} supera la frecuencia máxima de ${chip.device}: ${calc.formatHz(lim.max)} (${shortRef(lim.source)}).` });
+    if (!lim && source.kind !== "internal") messages.push({ level: "warning", text: `Sin límites de frecuencia para ${chip.device}: el .atpack no los trae (están en la tabla de características AC del datasheet). Créalos en su Device Pack: ${DATA}.` });
     else if (range && !range.confirmed) messages.push({ level: "warning", text: `Los límites del modo ${range.mode} de ${chip.device} están marcados en su Device Pack como típicos, sin confirmar con el datasheet: revísalos (${DATA}).` });
     else if (chip.blocks.osc.limits && !range && source.kind !== "internal") messages.push({ level: "warning", text: `El Device Pack de ${chip.device} no trae el rango del modo ${modeOf(source)}: agrégalo (${DATA}).` });
     if (source.kind === "internal" && chip.blocks.osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están en el .atpack (el EDC solo dice que existe IRCF): créalas en su Device Pack (${DATA}).` });
@@ -142,7 +145,8 @@ function resolve(chip, cfg) {
   }
   if (setting("WDTE") === "ON") messages.push({ level: "warning", text: "El watchdog está encendido: el programa tiene que llamar a CLRWDT() con regularidad o el PIC se reinicia." });
   const electrical = checkSupply(chip, cfg, hz, setting, source);
-  messages.push(...electrical.messages);
+  // del .ini de XC8 del .atpack: erratas de silicio que el compilador ya corrige
+  if (chip.xc8?.errata?.length) messages.push({ level: "info", text: `XC8 corrige solo estas erratas de silicio de ${chip.device}: ${chip.xc8.errata.join(", ")} (el detalle está en Erratas).` });  messages.push(...electrical.messages);
   return {
     claims,
     writes,
@@ -153,6 +157,8 @@ function resolve(chip, cfg) {
       ...electrical.info,
       ...capacitorInfo(chip, cfg, source, hz),
       ...words.map((w) => ({ group: "Configuración", label: `${w.name} @ 0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: "Ver Configuration Bits", tab: "config", mono: true })),
+      // del EDC del .atpack: el ID que lee un programador (K150) y qué valor da cada revisión de silicio
+      ...(chip.deviceId?.value !== undefined ? [{ group: "Configuración", label: "Device ID", value: `0x${chip.deviceId.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: chip.deviceId.revisions.length ? `revisiones de silicio: ${chip.deviceId.revisions.map((r) => r.rev).join(", ")}` : "lo lee el programador para identificar el PIC", source: "EDC del .atpack", mono: true }] : []),
     ],
     messages,
     data: { hz, source, words },
@@ -187,7 +193,11 @@ function checkSupply(chip, cfg, hz, setting, source) {
   const messages = [];
   const info = [];
   if (!ds?.supply?.length) {
-    messages.push({ level: "info", text: `El Device Pack de ${chip.device} no tiene datasheet.json: no se comprueban VDD, la frecuencia máxima por condición ni los capacitores del cristal (el .atpack no trae esos datos).` });
+    // el <edc:Power> del .atpack es el rango de las herramientas de programación (6.0 V en el 16F628A, que opera hasta
+    // 5.5 V): se muestra como dato, pero no valida el VDD del circuito
+    const v = chip.vdd;
+    if (v?.min && v?.max) info.push({ group: "Alimentación", label: "VDD de las herramientas (EDC)", value: `${volts(v.min)}–${volts(v.max)} V`, detail: "rango de programación; el de operación está en el datasheet", source: "EDC del .atpack" });
+    messages.push({ level: "info", text: `El VDD mínimo para cada frecuencia, el VBOR y los capacitores del cristal están en el datasheet de ${chip.device}, no en el .atpack: van en su datasheet.json.` });
     return { messages, info };
   }
   const vdd = Number(cfg.clock.vdd ?? 5);
