@@ -230,3 +230,77 @@ legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
 .summary dt { color: var(--muted); }
 .summary dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .device-step { grid-template-columns: 1fr; } }
+
+/* ---- System Module en secciones plegables (▼ OSCILADOR, ▼ WDT...) como MCC ---- */
+.group { border: 1px solid var(--border); border-radius: 4px; background: var(--raised); }
+.group + .group { margin-top: var(--s2); }
+.group > summary { padding: 6px var(--s3); color: var(--text); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary::before { content: "▸"; display: inline-block; width: 14px; color: var(--muted); transition: transform 120ms ease-out; }
+.group[open] > summary::before { transform: rotate(90deg); }
+.group[open] > summary { border-bottom: 1px solid var(--border); }
+.group-body { display: grid; gap: var(--s2); padding: var(--s3); background: var(--bg); border-radius: 0 0 4px 4px; }
+.form .field.check { padding: 2px 0; }
+.form output { color: var(--text); }
+
+/* ---- Package View: el chip dibujado ---- */
+.dip { display: none; }
+.legend .free::before { display: inline-block; background: color-mix(in srgb, var(--free) 35%, transparent); border: 1px solid var(--free); }
+.chip { --row: 22px; display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); margin: var(--s2) 0; }
+.chip .pins { display: grid; grid-template-rows: repeat(var(--rows), var(--row)); padding: 8px 0; }
+.pkg-pin { display: flex; align-items: center; gap: 4px; min-width: 0; height: var(--row); padding: 0; border: 0; background: none; cursor: pointer; }
+.pkg-pin.left { justify-content: flex-end; }
+.pkg-pin .pname { overflow: hidden; font: 600 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.pkg-pin .pbox { flex: none; width: 22px; height: 14px; border: 1px solid var(--free); background: color-mix(in srgb, var(--free) 22%, transparent); }
+.pkg-pin.left .pbox { border-right: 0; border-radius: 2px 0 0 2px; }
+.pkg-pin.right .pbox { border-left: 0; border-radius: 0 2px 2px 0; }
+.pkg-pin.used .pbox { border-color: var(--used); background: var(--used); }
+.pkg-pin.analog .pbox { border-color: var(--analog); background: var(--analog); }
+.pkg-pin.conflict .pbox { border-color: var(--err); background: var(--err); }
+.pkg-pin.power .pbox { border-color: var(--muted); background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.pkg-pin.used .pname { color: var(--used); }
+.pkg-pin.analog .pname { color: var(--analog); }
+.pkg-pin.conflict .pname { color: var(--err); }
+.pkg-pin.power .pname { color: var(--muted); font-weight: 400; }
+.pkg-pin:hover:not(:disabled) .pbox { filter: brightness(1.25); }
+.pkg-pin:hover:not(:disabled) { background: none; }
+.pkg-pin.conflict { background: none; }
+.chip-body { position: relative; display: grid; grid-template-columns: 20px 1fr 20px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); }
+.chip-body .notch { position: absolute; top: -1px; left: 50%; width: 22px; height: 11px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-top: 0; border-radius: 0 0 11px 11px; background: var(--panel); transform: translateX(-50%); }
+.chip-body .dot { position: absolute; top: 12px; left: 24px; width: 6px; height: 6px; border-radius: 50%; background: var(--text); opacity: .8; }
+.chip-body .nums { display: grid; grid-template-rows: repeat(var(--rows), var(--row)); padding: 8px 0; }
+.pnum { display: flex; align-items: center; color: var(--muted); font: 9px var(--mono); }
+.pnum.left { justify-content: flex-start; padding-left: 4px; }
+.pnum.right { justify-content: flex-end; padding-right: 4px; }
+.chip-name { display: grid; place-content: center; justify-items: center; gap: 2px; writing-mode: vertical-rl; transform: rotate(180deg); }
+.chip-name strong { font: 700 13px var(--vscode-font-family); letter-spacing: .04em; }
+.chip-name span { color: var(--muted); font: 600 11px var(--mono); }
+
+/* ---- Grid View como la de MCC ---- */
+.grid { font-size: 11px; }
+.grid thead th { position: static; padding: 3px 4px; background: var(--raised); color: var(--text); font-weight: 600; }
+.grid .pkg-head, .grid .pin-no-label { text-align: left; white-space: nowrap; }
+.grid .pkg-head b { font-family: var(--mono); }
+.grid th.pin-no { min-width: 24px; color: var(--muted); font: 10px var(--mono); }
+.grid th.port { text-align: center; }
+.grid .col-head { text-align: left; }
+.grid th.module { position: sticky; left: 0; z-index: 1; padding: 0; background: var(--panel); text-align: left; vertical-align: middle; }
+.grid .fold { width: 100%; padding: 3px 8px; border: 0; background: none; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.grid td.fn, .grid td.dir { padding: 2px 8px; text-align: left; white-space: nowrap; }
+.grid td.fn { font-family: var(--mono); }
+.grid td.dir { color: var(--muted); }
+.grid tr.folded td.fn { color: var(--muted); font-family: var(--vscode-font-family); }
+.grid td { width: 24px; height: 22px; }
+.grid td button { display: grid; place-items: center; height: 22px; }
+.lock { width: 13px; height: 13px; vertical-align: middle; }
+.grid td.available, .legend-row .available { color: var(--free); }
+.grid td.selected, .grid td.locked, .legend-row .selected { color: var(--used); }
+.grid td.conflict, .legend-row .conflict { color: var(--err); }
+.grid td.available { background: none; }
+.grid td.selected, .grid td.locked { background: color-mix(in srgb, var(--used) 16%, transparent); }
+.grid td.conflict { background: color-mix(in srgb, var(--err) 20%, transparent); }
+.grid td.locked { text-align: center; }
+.legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.legend-row span { display: inline-flex; }
+h3.word { margin: var(--s3) 0 var(--s1); font-size: 12px; }
+h3.word:first-child { margin-top: 0; }

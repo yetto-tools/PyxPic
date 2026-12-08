@@ -33,7 +33,7 @@ function composer(chip, state, resolved, id) {
     .filter((f) => !f.show || f.show(cfg))
     .map((f) => {
       const { show, ...rest } = f;
-      return f.section ? rest : { ...rest, value: f.type === "readonly" ? f.value : get(cfg, f.key) };
+      return f.section ? rest : { ...rest, value: "value" in f ? f.value : get(cfg, f.key) };
     });
   const r = resolved.results[id] || {};
   return { id, title: mod.title, kind: "form", fields, info: r.info || [], messages: resolved.messages.filter((m) => m.module === id) };
@@ -41,7 +41,8 @@ function composer(chip, state, resolved, id) {
 
 /** Filas y celdas de la Grid View del Pin Manager. */
 function grid(chip, state, resolved) {
-  const ports = chip.blocks.gpio.ports.map((p) => ({ id: p.id, title: p.id === "IO" ? "GPIO" : `Port ${p.id}`, pins: p.pins.map((x) => ({ name: x.name, bit: x.bit })) }));
+  const number = new Map(chip.pins.map((x) => [x.name, x.pin]));
+  const ports = chip.blocks.gpio.ports.map((p) => ({ id: p.id, title: p.id === "IO" ? "GPIO" : `Port ${p.id}`, pins: p.pins.map((x) => ({ name: x.name, bit: x.bit, pin: number.get(x.name) })) }));
   const portPins = ports.flatMap((p) => p.pins.map((x) => x.name));
   const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
   const conflicts = new Set(resolved.results.PINS?.data.conflicts || []);
@@ -54,13 +55,13 @@ function grid(chip, state, resolved) {
       const selected = state.pins?.[name]?.gpio === dir;
       cells[name] = conflicts.has(name) && selected ? "conflict" : selected ? "selected" : "available";
     }
-    rows.push({ module: "Pin Module", fn: dir === "in" ? "GPIO input" : "GPIO output", action: { kind: "gpio", dir }, cells });
+    rows.push({ module: "Pin Module", fn: "GPIO", dir: dir === "in" ? "input" : "output", action: { kind: "gpio", dir }, cells });
   }
   if (state.modules.ADC && chip.blocks.adc) {
     const chosen = new Set((state.modules.ADC.channels || []).map(Number));
     const cells = {};
     for (const ch of chip.blocks.adc.channels) cells[ch.pin] = conflicts.has(ch.pin) && chosen.has(ch.n) ? "conflict" : chosen.has(ch.n) ? "selected" : "available";
-    rows.push({ module: "ADC", fn: "ANx", action: { kind: "adc" }, cells, labels: Object.fromEntries(chip.blocks.adc.channels.map((c) => [c.pin, `AN${c.n}`])) });
+    rows.push({ module: "ADC", fn: "ANx", dir: "input", action: { kind: "adc" }, cells, labels: Object.fromEntries(chip.blocks.adc.channels.map((c) => [c.pin, `AN${c.n}`])) });
   }
   for (const [module, r] of Object.entries(resolved.results)) {
     if (module === "PINS") continue;
@@ -68,10 +69,15 @@ function grid(chip, state, resolved) {
       if (module === "ADC" && /^AN\d+$/.test(c.fn)) continue;
       const pin = chip.pinFor(c.fn);
       if (!pin) continue;
-      rows.push({ module: module === "SYSTEM" ? "System" : module, fn: c.fn, label: c.label, cells: { [pin.name]: conflicts.has(pin.name) ? "conflict" : "locked" } });
+      // como en MCC, lo del System Module se agrupa en OSC, RESET y Programming
+      const group = module !== "SYSTEM" ? module : /^(OSC|CLK)/.test(c.fn) ? "OSC" : c.fn === "MCLR" ? "RESET" : "Programming";
+      const dir = c.shows || c.dir;
+      rows.push({ module: group, fn: c.fn, dir: dir === "out" ? "output" : dir === "in" ? "input" : dir, label: c.label, cells: { [pin.name]: conflicts.has(pin.name) ? "conflict" : "locked" } });
     }
   }
-  return { ports, rows, used: [...assignments.keys()], conflicts: [...conflicts] };
+  // filas sin ninguna pata de puerto (MCLR u OSC1 dedicados en el 16F876A) no se muestran, como en MCC
+  const visible = rows.filter((r) => portPins.some((n) => r.cells[n]));
+  return { ports, rows: visible, used: [...assignments.keys()], conflicts: [...conflicts] };
 }
 
 /** Las patas del encapsulado con su uso, para la Package View. */
@@ -180,6 +186,7 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
     package: packageView(chip, resolved),
     pinTable: pinTable(chip, state, resolved),
     registers: registers(chip, resolved),
+    configBits: (resolved.results.SYSTEM?.data.words || []).map((w) => ({ name: w.name, address: `0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, settings: w.settings })),
     messages: resolved.messages,
     ok: resolved.ok,
     fosc: resolved.fosc,

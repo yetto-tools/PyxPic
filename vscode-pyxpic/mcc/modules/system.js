@@ -95,28 +95,51 @@ function resolve(chip, cfg) {
   };
 }
 
+/** Secciones del System Module, como en MCC: cada ajuste de configuración va a la suya por su nombre. */
+const GROUPS = [
+  { title: "Oscilador", match: /^(FOSC|IESO|FCMEN|CLKOUTEN|PLLEN|CPUDIV|OSC)/ },
+  { title: "WDT", match: /^(WDT|SWDTEN)/ },
+  { title: "Reset y alimentación", match: /^(PWRT|MCLR|BOR|STVREN|LPBOR|ZCD)/ },
+  { title: "Programming", match: /^(LVP|DEBUG|ICS)/ },
+  { title: "Protección de memoria", match: /^(CP|WRT|EBTR)/ },
+];
+
+/** Frecuencias habituales de cristal y de reloj externo para el selector editable. */
+const COMMON_HZ = [32768, 1e6, 2e6, 3.579545e6, 4e6, 4.194304e6, 6e6, 8e6, 10e6, 11.0592e6, 12e6, 16e6, 20e6];
+
+const cleanDesc = (text) => String(text || "").replace(/\s+bits?$/i, "").trim();
+
 function form(chip, cfg) {
   const osc = chip.blocks.osc;
-  const kinds = { internal: "Oscilador interno", crystal: "Cristal/resonador", external: "Reloj externo (EC)", rc: "Red RC externa", other: "Otro" };
   const source = osc.sources.find((s) => s.value === cfg.clock.source);
+  const hz = Number(cfg.clock.hz);
   const freq = source?.kind === "internal" && osc.internal?.values
-    ? { key: "clock.hz", label: "Frecuencia", type: "select", options: osc.internal.values.map((v) => opt(v.hz, calc.formatHz(v.hz))) }
-    : { key: "clock.hz", label: "Frecuencia", type: "hz" };
+    ? { key: "clock.hz", label: "Internal Clock", type: "select", options: osc.internal.values.map((v) => opt(v.hz, calc.formatHz(v.hz))) }
+    : { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : "External Clock", type: "hz", value: calc.formatHz(hz).replace(" ", ""), options: COMMON_HZ.map((h) => opt(calc.formatHz(h).replace(" ", ""), calc.formatHz(h))) };
   const fields = [
-    { section: "Reloj" },
-    { key: "clock.source", label: "Fuente de reloj (FOSC)", type: "select", options: osc.sources.map((s) => opt(s.value, `${kinds[s.kind]} · ${s.value}`)), hint: source?.desc },
+    { section: "Oscilador" },
+    { label: "Current System clock", type: "readonly", value: `${calc.formatHz(hz)} · ciclo de instrucción ${calc.formatTime(calc.tcy(hz))}` },
+    // como en MCC, la fuente se elige por su descripción; el nombre del valor de FOSC queda entre paréntesis
+    { key: "clock.source", label: "Oscillator Select", type: "select", options: osc.sources.map((s) => opt(s.value, `${s.desc || s.value} (${s.value})`)) },
     freq,
-    { section: "Bits de configuración" },
   ];
-  for (const word of chip.config) {
-    for (const f of word.fields) {
-      if (f.hidden) continue;
-      if (f.name === "FOSC") {
-        fields.push({ key: "clock.source", label: `FOSC (${word.name})`, type: "readonly", value: cfg.clock.source, hint: "Lo fija la fuente de reloj." });
-        continue;
-      }
+  const settings = chip.config.flatMap((w) => w.fields.filter((f) => !f.hidden && f.name !== "FOSC").map((f) => ({ f, word: w })));
+  const grouped = new Map(GROUPS.map((g) => [g.title, []]));
+  grouped.set("Otros", []);
+  for (const s of settings) grouped.get(GROUPS.find((g) => g.match.test(s.f.name))?.title || "Otros").push(s);
+  for (const [title, list] of grouped) {
+    if (!list.length) continue;
+    if (title !== "Oscilador") fields.push({ section: title });
+    for (const { f, word } of list) {
       const value = cfg.config[f.name];
-      fields.push({ key: `config.${f.name}`, label: `${f.name} · ${f.desc || word.name}`, type: "select", options: f.values.map((v) => opt(v.name, `${v.name} — ${v.desc}`)), hint: f.values.find((v) => v.name === value)?.desc });
+      const names = f.values.map((v) => v.name).sort().join();
+      const hint = f.values.find((v) => v.name === value)?.desc;
+      if (names === "OFF,ON") {
+        // un ajuste ON/OFF es una casilla con su descripción, como "Low-voltage Programming Enable" en MCC
+        fields.push({ key: `config.${f.name}`, label: `${cleanDesc(f.desc) || f.name} (${f.name})`, type: "toggle", on: "ON", off: "OFF", value: value === "ON", hint });
+      } else {
+        fields.push({ key: `config.${f.name}`, label: `${cleanDesc(f.desc) || f.name} (${f.name})`, type: "select", options: f.values.map((v) => opt(v.name, `${v.desc || v.name} (${v.name})`)), hint: word.name === chip.config[0].name ? undefined : word.name });
+      }
     }
   }
   return fields;

@@ -8,11 +8,13 @@
   let view;
   let bottomTab = saved.bottomTab || "grid";
   let composerTab = saved.composerTab || "easy";
+  // secciones plegadas del Composer y módulos plegados de la Grid View (como los ▼ de MCC)
+  const closed = new Set(saved.closed || []);
   let popover;
 
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const post = (m) => vscode.postMessage(m);
-  const remember = () => vscode.setState({ bottomTab, composerTab });
+  const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed] });
   const level = (l) => (l === "error" ? "error" : l === "warning" ? "warning" : "info");
   const ICON = { error: "✖", warning: "▲", info: "ℹ" };
 
@@ -59,6 +61,9 @@
         break;
       case "bool":
         return `<label class="field check"><input type="checkbox" ${data}${f.value ? " checked" : ""}><span>${esc(f.label)}</span></label>`;
+      case "toggle":
+        // un bit de configuración ON/OFF: casilla con su descripción, como en MCC
+        return `<label class="field check" title="${esc(f.hint || "")}"><input type="checkbox" ${data} data-on="${esc(f.on)}" data-off="${esc(f.off)}"${f.value ? " checked" : ""}><span>${esc(f.label)}</span></label>`;
       case "number":
         control = `<input id="${id}" type="number" ${data} value="${esc(f.value)}"${f.min !== undefined ? ` min="${f.min}"` : ""}${f.max !== undefined ? ` max="${f.max}"` : ""} step="any">`;
         break;
@@ -66,7 +71,7 @@
         control = `<input id="${id}" ${data} value="${esc(f.value)}" placeholder="1ms, 250us, 2s" spellcheck="false">`;
         break;
       case "hz":
-        control = `<input id="${id}" ${data} value="${esc(f.value)}" placeholder="4000000, 20MHz, 32.768kHz" spellcheck="false">`;
+        control = `<input id="${id}" ${data} value="${esc(f.value)}" placeholder="20MHz, 32.768kHz, 4000000" spellcheck="false"${f.options ? ` list="${id}-list"` : ""}>${f.options ? `<datalist id="${id}-list">${f.options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</datalist>` : ""}`;
         break;
       case "channels":
         control = `<div class="channels">${f.options.map((o) => `<label><input type="checkbox" data-target="${esc(target)}" data-key="${esc(f.key)}" data-type="channel" value="${esc(o.value)}"${(f.value || []).map(String).includes(String(o.value)) ? " checked" : ""}>${esc(o.label)}</label>`).join("")}</div>`;
@@ -78,6 +83,16 @@
         control = `<input id="${id}" ${data} value="${esc(f.value)}">`;
     }
     return `<div class="field"><label for="${id}">${esc(f.label)}</label>${control}${f.hint ? `<small>${esc(f.hint)}</small>` : ""}</div>`;
+  }
+
+  /** Los campos agrupados por `{ section }`: cada grupo es una sección plegable (▼ OSCILADOR, ▼ WDT...). */
+  function sections(fields) {
+    const groups = [{ title: undefined, fields: [] }];
+    for (const f of fields) {
+      if (f.section) groups.push({ title: f.section, fields: [] });
+      else groups.at(-1).fields.push(f);
+    }
+    return groups.filter((g) => g.fields.length || g.title);
   }
 
   function info(list) {
@@ -108,7 +123,7 @@
     } else if (composerTab === "registers") {
       body = registerTable(v.registers.filter((r) => r.modules.includes(c.id)));
     } else {
-      body = `<form class="form" onsubmit="return false">${c.fields.map((f) => field(f, c.id)).join("")}</form>`;
+      body = `<form class="form" onsubmit="return false">${sections(c.fields).map((g) => (g.title ? `<details class="group"${closed.has(`${c.id}:${g.title}`) ? "" : " open"} data-group="${esc(`${c.id}:${g.title}`)}"><summary>${esc(g.title)}</summary><div class="group-body">${g.fields.map((f) => field(f, c.id)).join("")}</div></details>` : g.fields.map((f) => field(f, c.id)).join(""))).join("")}</form>`;
     }
     const tabs = c.kind === "form" ? `<div class="tabs" role="tablist"><button role="tab" aria-selected="${composerTab === "easy"}" data-ctab="easy">Easy Setup</button><button role="tab" aria-selected="${composerTab === "registers"}" data-ctab="registers">Registers</button></div>` : "";
     return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${body}${info(c.info)}</div></section>`;
@@ -128,44 +143,84 @@
       .join("")}</tbody></table><p class="hint">Las macros salen en pin_manager.h con el nombre elegido: LED_SetHigh(), LED_Toggle(), LED_GetValue()…</p>`;
   }
 
+  // candados de la Grid View, dibujados (no emojis) como los de MCC: abierto azul = disponible, cerrado verde = asignado
+  const LOCK_OPEN = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 5.8-1.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>';
+  const LOCK_CLOSED = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>';
+  const WARN = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1z" fill="currentColor"/><path d="M8 6v4M8 11.6v.4" stroke="var(--bg)" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  const LOCKS = { selected: LOCK_CLOSED, locked: LOCK_CLOSED, available: LOCK_OPEN, conflict: WARN };
+
+  /** El encapsulado dibujado: cuerpo con muesca y punto de la pata 1, cajas de patas con su número y el nombre afuera. */
   function packageView(v) {
     const pins = v.package.pins;
     const half = Math.ceil(pins.length / 2);
     const left = pins.slice(0, half);
     const right = pins.slice(half).reverse();
-    const pin = (p, side) => `<button class="pkg-pin ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" data-side="${side}" title="${esc([p.name, ...p.functions].join(" / "))}${p.use ? `\nUso: ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>
-      <span class="num">${p.pin}</span><span class="pname">${esc(p.name)}</span><span class="use">${esc(p.use || "")}</span></button>`;
+    const pin = (p, side) => {
+      const title = `${[p.name, ...p.functions].join(" / ")}${p.use ? `\nUso: ${p.use}` : ""}`;
+      const label = `<span class="pname">${esc(p.name)}</span>`;
+      const box = `<span class="pbox" aria-hidden="true"></span>`;
+      return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" ? label + box : box + label}</button>`;
+    };
+    const nums = (list, side) => list.map((p) => `<span class="pnum ${side}">${p.pin}</span>`).join("");
     return `<aside class="package"><h2>Package View <small>${esc(v.package.name || "")}${v.package.source === "edc" && !/^PDIP/.test(v.package.name) ? " · orden del EDC" : ""}</small></h2>
-      <div class="dip" style="--rows:${half}"><div class="side left">${left.map((p) => pin(p, "left")).join("")}</div><div class="body"><span>${esc(v.device.name)}</span></div><div class="side right">${right.map((p) => pin(p, "right")).join("")}</div></div>
-      <ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li></ul></aside>`;
+      <div class="chip" style="--rows:${half}">
+        <div class="pins left">${left.map((p) => pin(p, "left")).join("")}</div>
+        <div class="chip-body"><span class="notch"></span><span class="dot"></span>
+          <div class="nums left">${nums(left, "left")}</div><div class="chip-name"><strong>PyxPic</strong><span>${esc(v.device.name)}</span></div><div class="nums right">${nums(right, "right")}</div></div>
+        <div class="pins right">${right.map((p) => pin(p, "right")).join("")}</div>
+      </div>
+      <ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li><li class="free">libre</li></ul></aside>`;
   }
 
+  /** Pin Manager: Grid View como la de MCC: Package / Pin No, Port ▼, bits; Module ▼ | Function | Direction. */
   function gridView(v) {
     const g = v.grid;
     const cols = g.ports.flatMap((p) => p.pins.map((x) => ({ port: p.id, ...x })));
-    const head1 = g.ports.map((p) => `<th colspan="${p.pins.length}" class="port">${esc(p.title)}</th>`).join("");
-    const head2 = cols.map((c) => `<th class="bit" title="${esc(c.name)}">${c.bit}</th>`).join("");
-    const ICONS = { selected: "🔒", locked: "🔒", available: "🔓", conflict: "⚠" };
-    const rows = g.rows
-      .map((r, i) => `<tr><th scope="row" class="module">${esc(r.module)}</th><th scope="row" class="fn" title="${esc(r.label || "")}">${esc(r.fn)}</th>${cols
-        .map((c) => {
-          const s = r.cells[c.name];
-          if (!s) return '<td class="none"></td>';
-          const label = r.labels?.[c.name] ? `${r.labels[c.name]} en ${c.name}` : `${r.fn} en ${c.name}`;
-          return r.action ? `<td class="${s}"><button data-grid="${i}" data-pin="${esc(c.name)}" aria-pressed="${s === "selected"}" aria-label="${esc(label)}" title="${esc(label)}">${ICONS[s]}</button></td>` : `<td class="${s}" title="${esc(label)}"><span aria-label="${esc(label)}">${ICONS[s]}</span></td>`;
-        })
-        .join("")}</tr>`)
-      .join("");
-    return `<div class="grid-wrap"><table class="grid"><thead><tr><th rowspan="2">Módulo</th><th rowspan="2">Función</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="hint">🔓 disponible (clic para asignar) · 🔒 asignado · ⚠ conflicto. Sin PPS: cada función periférica tiene una sola pata posible.</p>`;
+    const pinNo = cols.map((c) => `<th class="pin-no" title="${esc(c.name)}">${c.pin ?? ""}</th>`).join("");
+    const portRow = g.ports.map((p) => `<th colspan="${p.pins.length}" class="port">${esc(p.title)} ▾</th>`).join("");
+    const bitRow = cols.map((c) => `<th class="bit" title="${esc(c.name)}">${c.bit}</th>`).join("");
+    // filas agrupadas por módulo: la celda del módulo abarca sus funciones y se pliega con ▼
+    const groups = [];
+    g.rows.forEach((r, i) => {
+      const last = groups.at(-1);
+      if (last && last.module === r.module) last.rows.push({ r, i });
+      else groups.push({ module: r.module, rows: [{ r, i }] });
+    });
+    const cell = (r, i, c) => {
+      const s = r.cells[c.name];
+      if (!s) return '<td class="none"></td>';
+      const what = r.labels?.[c.name] || r.fn;
+      const label = `${r.module} ${what} en ${c.name}: ${{ selected: "asignado", locked: "asignado", available: "disponible", conflict: "conflicto" }[s]}`;
+      return r.action
+        ? `<td class="${s}"><button data-grid="${i}" data-pin="${esc(c.name)}" aria-pressed="${s === "selected"}" aria-label="${esc(label)}" title="${esc(label)}">${LOCKS[s]}</button></td>`
+        : `<td class="${s}" title="${esc(label)}">${LOCKS[s]}</td>`;
+    };
+    const body = groups.map((grp) => {
+      const key = `grid:${grp.module}`;
+      const folded = closed.has(key);
+      const head = `<th scope="rowgroup" class="module" rowspan="${folded ? 1 : grp.rows.length}"><button class="fold" data-fold="${esc(key)}" aria-expanded="${!folded}">${esc(grp.module)} ${folded ? "▸" : "▾"}</button></th>`;
+      if (folded) return `<tr class="folded">${head}<td class="fn" colspan="2">${grp.rows.length} función(es)</td>${cols.map(() => '<td class="none"></td>').join("")}</tr>`;
+      return grp.rows.map(({ r, i }, n) => `<tr>${n ? "" : head}<td class="fn" title="${esc(r.label || "")}">${esc(r.fn)}</td><td class="dir">${esc(r.dir || "")}</td>${cols.map((c) => cell(r, i, c)).join("")}</tr>`).join("");
+    }).join("");
+    return `<div class="grid-wrap"><table class="grid"><thead>
+        <tr><th colspan="2" class="pkg-head">Package: <b>${esc(v.package.name || "")}</b></th><th class="pin-no-label">Pin No:</th>${pinNo}</tr>
+        <tr><th rowspan="2" class="col-head">Module</th><th rowspan="2" class="col-head">Function</th><th rowspan="2" class="col-head">Direction</th>${portRow}</tr>
+        <tr>${bitRow}</tr></thead><tbody>${body}</tbody></table></div>
+      <p class="hint legend-row"><span class="available">${LOCK_OPEN}</span> disponible (clic para asignar) <span class="selected">${LOCK_CLOSED}</span> asignado <span class="conflict">${WARN}</span> conflicto. Sin PPS: cada función periférica tiene una sola pata posible.</p>`;
+  }
+
+  function configBits(v) {
+    return v.configBits.map((w) => `<h3 class="word">${esc(w.name)} <code>${esc(w.address)}</code> = <code>${esc(w.value)}</code></h3>
+      <table class="regs"><thead><tr><th>Ajuste</th><th>Valor</th><th>Descripción</th></tr></thead><tbody>${w.settings.map((s) => `<tr><th scope="row"><code>${esc(s.field)}</code></th><td><code>${esc(s.value)}</code></td><td>${esc(s.desc)}</td></tr>`).join("")}</tbody></table>`).join("");
   }
 
   function bottom(v) {
     const n = v.messages.length;
-    const tabs = [["grid", "Pin Manager: Grid View"], ["pins", "Pin Module"], ["registers", `Registers (${v.registers.length})`], ["notifications", `Notifications${n ? ` (${n})` : ""}`]];
+    const tabs = [["notifications", `Notifications${n ? ` (${n})` : ""}`], ["config", "Configuration Bits"], ["registers", `Registers (${v.registers.length})`], ["pins", "Pin Module"], ["grid", "Pin Manager: Grid View"]];
     let body;
     if (bottomTab === "pins") body = pinModule(v);
     else if (bottomTab === "registers") body = registerTable(v.registers);
+    else if (bottomTab === "config") body = configBits(v);
     else if (bottomTab === "notifications") body = messages(v.messages) || '<p class="empty">Sin avisos: la configuración es válida.</p>';
     else body = gridView(v);
     return `<section class="bottom"><div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" aria-selected="${bottomTab === id}" data-btab="${id}">${esc(label)}</button>`).join("")}</div><div class="scroll" id="bottom-scroll">${body}</div></section>`;
@@ -188,6 +243,8 @@
     switch (el.dataset.type) {
       case "bool":
         return el.checked;
+      case "toggle":
+        return el.checked ? el.dataset.on : el.dataset.off;
       case "bit":
         return el.checked ? 1 : 0;
       case "dir":
@@ -259,6 +316,14 @@
     }
     if (!t.closest(".popover")) closePopover();
   });
+
+  document.addEventListener("toggle", (event) => {
+    const d = event.target;
+    if (!d.dataset?.group) return;
+    if (d.open) closed.delete(d.dataset.group);
+    else closed.add(d.dataset.group);
+    remember();
+  }, true);
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePopover();
