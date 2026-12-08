@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const packs = require("./packs");
+const mcc = require("./mcc/panel");
 const { execFile, spawn } = require("node:child_process");
 const language = require("./language");
 const project = require("./project");
@@ -707,6 +708,8 @@ function activate(context) {
     devicesDir: () => environment(activeEditor()?.document).tools.devices,
     configuredDfp: () => vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined,
   });
+  // Code Configurator (tipo MCC): reloj, fusibles, patas y periféricos de forma visual; genera mcc_generated_files/
+  mcc.register(vscode, context, { devicesDir: () => environment(activeEditor()?.document).tools.devices });
 
   async function examples() {
     const files = await vscode.workspace.findFiles("**/examples/**/*.{py,bas,s}", "**/{target,node_modules}/**", 200);

@@ -165,3 +165,24 @@ test("generador C: PyxPic compila el proyecto generado", { skip: !fs.existsSync(
     }
   }
 });
+
+test("vista: grid, encapsulado y tabla de patas marcan el conflicto; tomlWithSources agrega los fuentes", () => {
+  const { buildView } = require("../mcc/view");
+  const { tomlWithSources } = require("../mcc/panel");
+  const c = chip("pic16f887");
+  const s = S.newState(c);
+  S.addModule(s, c, "EUSART");
+  S.setValue(s, "PINS", "RC6.gpio", "out");
+  S.setValue(s, "PINS", "RB0.gpio", "out");
+  const v = buildView(c, s, S.resolve(c, s), "EUSART");
+  assert.equal(v.composer.title, "EUSART");
+  assert.deepEqual(v.grid.ports.map((p) => p.id), ["A", "B", "C", "D", "E"]);
+  assert.equal(v.grid.rows.find((r) => r.fn === "TX").cells.RC6, "conflict");
+  assert.equal(v.package.pins.find((p) => p.name === "RC6").state, "conflict");
+  assert.equal(v.pinTable.find((r) => r.pin === "RB0").gpio, "out");
+  assert.ok(v.resources.device.some((g) => g.items.some((i) => i.id === "EUSART" && i.added)));
+  assert.equal(tomlWithSources(undefined, "demo", "main.c"), '[project]\nname = "demo"\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
+  assert.equal(tomlWithSources('[project]\nmain = "main.c"\nsources = ["lib.c"]\n'), '[project]\nmain = "main.c"\nsources = ["lib.c", "mcc_generated_files/*.c"]\n');
+  assert.equal(tomlWithSources('[project]\nmain = "main.c"\n'), '[project]\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
+  assert.equal(tomlWithSources('sources = ["mcc_generated_files/*.c"]'), undefined);
+});

@@ -56,8 +56,9 @@ function tmr2(fosc, { period, prescaler = "auto", postscaler = "auto" }) {
   const pres = prescaler === "auto" ? TMR2_PRESCALERS : [Number(prescaler)];
   const posts = postscaler === "auto" ? Array.from({ length: 16 }, (_, i) => i + 1) : [Number(postscaler)];
   let best;
-  for (const pre of pres) {
-    for (const post of posts) {
+  // el postscaler por fuera: a igual error gana el menor, así el periodo de TMR2 (el del PWM) es el pedido
+  for (const post of posts) {
+    for (const pre of pres) {
       const pr2 = Math.round(period / (tcy(fosc) * pre * post)) - 1;
       if (pr2 < 0 || pr2 > 255) continue;
       const actual = (pr2 + 1) * tcy(fosc) * pre * post;

@@ -92,7 +92,7 @@ function gpioBlock(pins, a) {
   else if (a.has("IOC")) ioc = { kind: "per-pin", reg: "IOC", port: "IO", enable: "GPIE", flag: "GPIF" };
   else if (a.field("INTCON", "RBIE")) ioc = { kind: "fixed", port: "B", bits: [4, 5, 6, 7], enable: "RBIE", flag: "RBIF" };
 
-  return { type, ports: Object.values(ports), analog, comparatorOff, pullup, ioc };
+  return { type, ports: Object.values(ports).sort((x, y) => x.id.localeCompare(y.id)), analog, comparatorOff, pullup, ioc };
 }
 
 /** Las fuentes de reloj según los valores de FOSC, y las frecuencias del oscilador interno. */

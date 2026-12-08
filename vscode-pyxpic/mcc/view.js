@@ -1,0 +1,189 @@
+"use strict";
+
+// Capa 4 (parte pura): del chip, el modelo y su resolución a lo que dibuja el webview del Code Configurator:
+// Project/Device Resources, Composer del módulo elegido, Pin Manager (Grid View y Package View), Register View y
+// Notifications. Todo es JSON serializable (las funciones `show` de los formularios ya vienen evaluadas).
+
+const S = require("./state");
+const { deviceResources } = require("./chip");
+const { anOf } = require("./modules/pins");
+
+const get = (obj, key) => key.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+
+function configOf(state, id) {
+  return id === "SYSTEM" ? state.system : id === "PINS" ? state.pins : state.modules[id];
+}
+
+function composer(chip, state, resolved, id) {
+  if (id === "PINS") return { id, title: "Pin Module", kind: "pins", info: resolved.results.PINS?.info || [], messages: resolved.messages.filter((m) => m.module === "PINS") };
+  if (id === "INTERRUPT") {
+    return {
+      id,
+      title: "Interrupt Module",
+      kind: "interrupts",
+      interrupts: resolved.interrupts.map((i, n) => ({ order: n + 1, module: i.module, isr: i.isr, enable: `${i.enable.reg}.${i.enable.bit}`, flag: `${i.flag.reg}.${i.flag.bit}`, peripheral: i.peripheral })),
+      info: [],
+      messages: [],
+    };
+  }
+  const mod = S.moduleById(chip, id);
+  const cfg = configOf(state, id);
+  if (!mod || !cfg) return undefined;
+  const fields = (mod.form ? mod.form(chip, cfg, resolved.ctx) : [])
+    .filter((f) => !f.show || f.show(cfg))
+    .map((f) => {
+      const { show, ...rest } = f;
+      return f.section ? rest : { ...rest, value: f.type === "readonly" ? f.value : get(cfg, f.key) };
+    });
+  const r = resolved.results[id] || {};
+  return { id, title: mod.title, kind: "form", fields, info: r.info || [], messages: resolved.messages.filter((m) => m.module === id) };
+}
+
+/** Filas y celdas de la Grid View del Pin Manager. */
+function grid(chip, state, resolved) {
+  const ports = chip.blocks.gpio.ports.map((p) => ({ id: p.id, title: p.id === "IO" ? "GPIO" : `Port ${p.id}`, pins: p.pins.map((x) => ({ name: x.name, bit: x.bit })) }));
+  const portPins = ports.flatMap((p) => p.pins.map((x) => x.name));
+  const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
+  const conflicts = new Set(resolved.results.PINS?.data.conflicts || []);
+  const rows = [];
+  const inputOnly = new Set(chip.pins.filter((p) => p.inputOnly).map((p) => p.name));
+  for (const dir of ["in", "out"]) {
+    const cells = {};
+    for (const name of portPins) {
+      if (dir === "out" && inputOnly.has(name)) continue;
+      const selected = state.pins?.[name]?.gpio === dir;
+      cells[name] = conflicts.has(name) && selected ? "conflict" : selected ? "selected" : "available";
+    }
+    rows.push({ module: "Pin Module", fn: dir === "in" ? "GPIO input" : "GPIO output", action: { kind: "gpio", dir }, cells });
+  }
+  if (state.modules.ADC && chip.blocks.adc) {
+    const chosen = new Set((state.modules.ADC.channels || []).map(Number));
+    const cells = {};
+    for (const ch of chip.blocks.adc.channels) cells[ch.pin] = conflicts.has(ch.pin) && chosen.has(ch.n) ? "conflict" : chosen.has(ch.n) ? "selected" : "available";
+    rows.push({ module: "ADC", fn: "ANx", action: { kind: "adc" }, cells, labels: Object.fromEntries(chip.blocks.adc.channels.map((c) => [c.pin, `AN${c.n}`])) });
+  }
+  for (const [module, r] of Object.entries(resolved.results)) {
+    if (module === "PINS") continue;
+    for (const c of r.claims || []) {
+      if (module === "ADC" && /^AN\d+$/.test(c.fn)) continue;
+      const pin = chip.pinFor(c.fn);
+      if (!pin) continue;
+      rows.push({ module: module === "SYSTEM" ? "System" : module, fn: c.fn, label: c.label, cells: { [pin.name]: conflicts.has(pin.name) ? "conflict" : "locked" } });
+    }
+  }
+  return { ports, rows, used: [...assignments.keys()], conflicts: [...conflicts] };
+}
+
+/** Las patas del encapsulado con su uso, para la Package View. */
+function packageView(chip, resolved) {
+  const pkg = chip.packages[0];
+  const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
+  const conflicts = new Set(resolved.results.PINS?.data.conflicts || []);
+  return {
+    name: pkg?.name,
+    source: pkg?.source,
+    pins: (pkg?.pins || []).map((p) => {
+      const claims = assignments.get(p.name) || [];
+      return {
+        pin: p.pin,
+        name: p.name,
+        functions: p.functions,
+        power: p.power,
+        use: claims.map((c) => (c.fn === "GPIO" ? c.label : c.fn)).join(" / "),
+        modules: [...new Set(claims.map((c) => c.module))],
+        analog: claims.some((c) => c.analog),
+        state: conflicts.has(p.name) ? "conflict" : claims.length ? "used" : p.power ? "power" : "free",
+      };
+    }),
+  };
+}
+
+/** La tabla del Pin Module (Easy Setup): una fila por pata GPIO o con nombre. */
+function pinTable(chip, state, resolved) {
+  const assignments = new Map((resolved.results.PINS?.data.assignments || []).map((a) => [a.pin, a.claims]));
+  const pu = chip.blocks.gpio.pullup;
+  const ioc = chip.blocks.gpio.ioc;
+  return chip.pins
+    .filter((p) => p.port && (state.pins?.[p.name] || (assignments.get(p.name) || []).length))
+    .map((p) => {
+      const cfg = state.pins?.[p.name] || {};
+      const claims = assignments.get(p.name) || [];
+      const other = claims.filter((c) => c.module !== "Pin Module");
+      return {
+        pin: p.name,
+        module: other.length ? [...new Set(other.map((c) => c.module))].join(", ") : "Pin Module",
+        function: other.length ? other.map((c) => c.fn).join(", ") : cfg.gpio === "out" ? "GPIO salida" : cfg.gpio === "in" ? "GPIO entrada" : "—",
+        gpio: cfg.gpio || "",
+        name: cfg.name || "",
+        start: !!Number(cfg.start),
+        analog: !!cfg.analog,
+        wpu: !!cfg.wpu,
+        ioc: cfg.ioc || "none",
+        can: {
+          gpio: !other.length,
+          analog: anOf(p) !== undefined && !!chip.blocks.adc,
+          wpu: pu.kind !== "none" && p.port === pu.port && (!pu.bits || pu.bits.includes(`WPU${p.bit}`)),
+          ioc: ioc.kind !== "none" && p.port === ioc.port && (ioc.kind !== "fixed" || ioc.bits.includes(p.bit)),
+          output: !p.inputOnly,
+        },
+      };
+    });
+}
+
+function registers(chip, resolved) {
+  return Object.values(resolved.registers)
+    .sort((a, b) => a.address - b.address)
+    .map((r) => ({
+      name: r.name,
+      address: `0x${r.address.toString(16).toUpperCase().padStart(3, "0")}`,
+      hex: r.hex,
+      bin: r.bin,
+      fields: Object.entries(r.fieldValues).map(([name, value]) => ({ name, value, width: chip.field(r.name, name).width })),
+      modules: r.modules,
+    }));
+}
+
+function resources(chip, state, resolved) {
+  const errors = (id) => resolved.messages.filter((m) => m.module === id && m.level === "error").length;
+  const project = [
+    { id: "SYSTEM", title: "System Module", group: "System", fixed: true, errors: errors("SYSTEM") },
+    { id: "PINS", title: "Pin Module", group: "System", fixed: true, errors: errors("PINS") },
+    { id: "INTERRUPT", title: "Interrupt Module", group: "System", fixed: true, errors: 0, count: resolved.interrupts.length },
+    ...Object.keys(state.modules).map((id) => ({ id, title: S.moduleById(chip, id)?.title || id, group: "Peripherals", errors: errors(id) })),
+  ];
+  const available = new Set(S.catalogFor(chip).map((m) => m.id));
+  const groups = new Map();
+  for (const r of deviceResources(chip)) {
+    if (!groups.has(r.group)) groups.set(r.group, []);
+    groups.get(r.group).push({ id: r.id, title: r.title, added: !!state.modules[r.id], unsupported: r.unsupported || (!available.has(r.id) ? "Todavía no hay generador para este periférico en este PIC." : undefined) });
+  }
+  return { project, device: [...groups].map(([group, items]) => ({ group, items })) };
+}
+
+/** Todo lo que necesita el webview. `meta` aporta datos del entorno (si PyxPic compila el chip, la carpeta...). */
+function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
+  return {
+    device: {
+      name: chip.device,
+      arch: chip.arch,
+      memory: chip.memory,
+      pack: chip.source?.pack ? `${chip.source.pack} ${chip.source.version}` : undefined,
+      gpio: chip.blocks.gpio.type,
+      pyxpic: !!meta.pyxpic,
+    },
+    language: state.language,
+    folder: meta.folder,
+    resources: resources(chip, state, resolved),
+    selected,
+    composer: composer(chip, state, resolved, selected) || composer(chip, state, resolved, "SYSTEM"),
+    grid: grid(chip, state, resolved),
+    package: packageView(chip, resolved),
+    pinTable: pinTable(chip, state, resolved),
+    registers: registers(chip, resolved),
+    messages: resolved.messages,
+    ok: resolved.ok,
+    fosc: resolved.fosc,
+  };
+}
+
+module.exports = { buildView };

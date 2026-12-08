@@ -7,7 +7,7 @@
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/yetto-tools/PyxPic.git" },
-  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "packs.js", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
+  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "packs.js", "mcc", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
@@ -91,7 +91,9 @@
       { "command": "pyxpic.editDevicePack", "title": "PyxPic: Editar Device Pack" },
       { "command": "pyxpic.generateDevicePack", "title": "PyxPic: Generar Device Pack desde un DFP" },
       { "command": "pyxpic.downloadDfp", "title": "PyxPic: Descargar DFP de Microchip (.atpack)" },
-      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" }
+      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" },
+      { "command": "pyxpic.mcc.open", "title": "PyxPic: Abrir Code Configurator (tipo MCC)", "icon": "$(circuit-board)" },
+      { "command": "pyxpic.mcc.refreshPacks", "title": "PyxPic: Code Configurator: volver a leer los DFP de Microchip" }
     ],
     "menus": { "commandPalette": [
       { "command": "pyxpic.revealLine", "when": "false" }
@@ -111,6 +113,7 @@
       { "command": "pyxpic.clean", "when": "view == pyxpic.actions", "group": "navigation@3" },
       { "command": "pyxpic.buildAndFlash", "when": "view == pyxpic.actions", "group": "navigation@4" },
       { "command": "pyxpic.retarget", "when": "view == pyxpic.actions", "group": "navigation@5" },
+      { "command": "pyxpic.mcc.open", "when": "view == pyxpic.actions", "group": "navigation@6" },
       { "command": "pyxpic.refreshResources", "when": "view == pyxpic.resources", "group": "navigation" }
     ] },
     "configuration": {
