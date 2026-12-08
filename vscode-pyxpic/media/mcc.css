@@ -185,3 +185,48 @@ thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); color
 @media (prefers-reduced-motion: no-preference) {
   .res, .pkg-pin, .grid td button, .tabs button { transition: background-color 120ms ease-out, color 120ms ease-out; }
 }
+
+/* asistente "Nuevo proyecto" (media/wizard.js) */
+.wizard-body { overflow: auto; }
+.wizard { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-width: 1040px; min-height: 100vh; margin: 0 auto; padding: 0 var(--s4); }
+.wizard-head { padding: var(--s4) 0 var(--s3); border-bottom: 1px solid var(--border); }
+.wizard-head .brand { margin-bottom: var(--s2); color: var(--muted); }
+.stepper { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: 0; list-style: none; counter-reset: step; font-size: 12px; color: var(--muted); }
+.stepper li { counter-increment: step; display: flex; align-items: center; gap: 6px; }
+.stepper li::before { content: counter(step); display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: 50%; font-size: 11px; }
+.stepper li.current { color: var(--text); font-weight: 600; }
+.stepper li.current::before { border-color: var(--focus); background: var(--accent); color: var(--accent-text); }
+.stepper li.done::before { content: "✓"; border-color: var(--ok); color: var(--ok); }
+.wizard-main { padding: var(--s4) 0; }
+.wizard-main h1 { margin-bottom: var(--s3); font-size: 18px; letter-spacing: -.01em; }
+.wizard-foot { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s3) 0 var(--s4); border-top: 1px solid var(--border); }
+.secondary { min-height: 28px; padding: 0 14px; border: 1px solid var(--vscode-button-secondaryBackground, var(--border)); border-radius: 2px; background: var(--vscode-button-secondaryBackground, transparent); color: var(--vscode-button-secondaryForeground, var(--text)); cursor: pointer; }
+.secondary:hover { background: var(--vscode-button-secondaryHoverBackground, var(--raised)); }
+button:disabled { opacity: .5; cursor: default; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s3); }
+.card { display: grid; gap: var(--s1); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: 6px; background: var(--raised); text-align: left; cursor: pointer; }
+.card span { color: var(--muted); font-size: 12px; }
+.card:hover { border-color: var(--focus); }
+.card.selected { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+.device-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: var(--s4); }
+.filters { display: flex; gap: var(--s2); margin-bottom: var(--s2); }
+.filters input { flex: 1; }
+.device-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; max-height: 52vh; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: 4px; }
+.device-list button { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 5px 8px; border: 0; background: none; font-family: var(--mono); font-size: 12px; cursor: pointer; }
+.device-list button:hover { background: var(--vscode-list-hoverBackground); }
+.device-list button.selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.device-list small { font-family: var(--vscode-font-family); font-size: 10px; }
+.device-list small.ok { color: var(--ok); } .device-list small.xc8 { color: var(--muted); }
+.device-info h2 { margin-bottom: var(--s2); font-size: 15px; }
+.device-info .info { margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+fieldset { margin: 0 0 var(--s3); padding: var(--s2) var(--s3) var(--s3); border: 1px solid var(--border); border-radius: 4px; }
+legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
+.radio { display: flex; align-items: center; gap: var(--s2); padding: 3px 0; cursor: pointer; }
+.radio.disabled { color: var(--muted); cursor: default; }
+.row { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary { display: grid; gap: var(--s2); max-width: 680px; margin: 0; }
+.summary div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .device-step { grid-template-columns: 1fr; } }

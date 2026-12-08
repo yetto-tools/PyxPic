@@ -299,6 +299,8 @@ function register(vscode, context, deps = {}) {
       void vscode.window.showInformationMessage(`PyxPic: ${(await catalogPromise).devices.length} PIC disponibles en los DFP.`);
     }),
   );
+  // asistente de proyecto tipo MPLAB X: comparte el catálogo de DFP y al terminar puede abrir el configurador
+  require("./wizard").register(vscode, context, { loadCatalog, devicesDir: deps.devicesDir, openConfigurator: open });
   return { open };
 }
 

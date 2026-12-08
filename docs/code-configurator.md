@@ -1,0 +1,108 @@
+# PyxPic Code Configurator (tipo MCC)
+
+**Estado: implementado en la extensión de VS Code (rama `feat/like-mcc`).** Un configurador visual que se usa como el
+MPLAB Code Configurator (MCC) de Microchip, pero también con los PIC clásicos que MCC no reconoce (16F876A, 16F877A,
+16F887, 16F628A, 16F84A, 12F675…). Se eligen el reloj, los fusibles, las patas y los periféricos con formularios, y el
+configurador genera el código:
+
+- **C (estilo XC8)** con la misma API que *MCC Classic* (`mcc_generated_files/`, `SYSTEM_Initialize()`, `LED_SetHigh()`,
+  `TMR0_Initialize()`, `EUSART_Write()`, `ADC_GetConversion()`…). Compila con PyxPic y con XC8.
+- **Python** y **BASIC** de PyxPic: un bloque entre marcas al principio de `main.py` o `main.bas`.
+
+## Cómo se usa
+
+| Comando | Qué hace |
+|---|---|
+| `PyxPic: Nuevo proyecto (asistente tipo MPLAB)` | Asistente: proyecto nuevo (PIC, lenguaje, compilador, reloj, carpeta), **importar un proyecto de MPLAB X** (lee `nbproject/configurations.xml`) o partir de un **`.hex`** ya compilado («Prebuilt» de MPLAB) |
+| `PyxPic: Abrir Code Configurator (tipo MCC)` | Abre el configurador de la carpeta del proyecto (también con el botón de la vista Acciones). Si no hay `pyxpic.mcc.json`, pregunta el PIC |
+| `PyxPic: Code Configurator: volver a leer los DFP de Microchip` | Vuelve a buscar los `.atpack` (después de descargar uno nuevo) |
+
+La ventana tiene la distribución de MCC:
+
+- **Project Resources** (arriba a la izquierda): *System Module* (reloj y bits de configuración), *Pin Module*,
+  *Interrupt Module* y los periféricos agregados (✕ para quitarlos).
+- **Device Resources** (abajo a la izquierda): los periféricos **que tiene ese PIC** (＋ para agregarlos). Un PWM agrega
+  TMR2 solo; PWM1 y CCP1, o I2C y SPI, comparten hardware y no se pueden usar a la vez.
+- **Composer** (centro): el formulario del módulo (*Easy Setup*) con los valores calculados en vivo (periodo real y error
+  de un timer, baudios reales y error %, frecuencia y resolución del PWM, TAD del ADC…) y la pestaña *Registers* con
+  el valor de cada registro que escribe.
+- **Package View** (derecha): el encapsulado con el uso de cada pata; un clic ofrece GPIO entrada/salida o canal ANx.
+- **Pin Manager: Grid View** (abajo): filas = funciones de cada módulo, columnas = patas por puerto. 🔓 disponible
+  (clic para asignar), 🔒 asignada, ⚠ conflicto. Sin PPS, cada función periférica tiene una sola pata posible.
+- **Pin Module**: nombre propio de cada pata (genera `LED_SetHigh()`, `LED_Toggle()`…), salida o entrada, nivel inicial,
+  analógica, pull-up e interrupción por cambio (lo que el PIC tenga).
+- **Registers**: todos los registros que se escriben, en hexadecimal y binario, con sus campos y qué módulos los tocan.
+- **Notifications**: errores y avisos (conflictos de patas, baudios con más de ±2 % de error, TAD corto, la tabla PCFG que
+  deja patas analógicas de más…).
+
+**Generate** escribe el código en la carpeta del proyecto. `main.c` se crea solo la primera vez (es del usuario). Si un
+archivo de `mcc_generated_files/` se editó a mano desde la última generación, pregunta antes de sobrescribirlo (con
+«Ver diferencias», como el *merge* de MCC); los de un periférico que se quitó se borran. En C agrega
+`sources = ["mcc_generated_files/*.c"]` a `pyxpic.toml`; en Python/BASIC los fusibles van a `[target.mcc]`.
+
+La configuración se guarda en **`pyxpic.mcc.json`** (el equivalente del `.mc3` de MCC) junto al proyecto: al volver a abrir
+el configurador queda todo como se dejó.
+
+## Periféricos
+
+| Módulo | C (API) | Python/BASIC |
+|---|---|---|
+| System | `#pragma config`, `_XTAL_FREQ`, `OSCILLATOR_Initialize()` (IRCF del oscilador interno) | `CLOCK`/`FREQUENCY`/`OSC_MODE` y `[target.mcc]` |
+| Pin Module | `PIN_MANAGER_Initialize()`, macros por pata, `PIN_MANAGER_IOC()` | `RB0.output()`…, pull-ups e IOC por registros |
+| TMR0 / TMR1 / TMR2 | `TMRx_Initialize/ReadTimer/WriteTimer/Reload/SetInterruptHandler/HasOverflowOccured` | `TMRx.start(...)`, `set`, `interrupt_on` |
+| ADC | `ADC_GetConversion(canal)`, `adc_channel_t` con los nombres de las patas | `ADC.start()` |
+| EUSART/USART | `EUSART_Read/Write/is_tx_ready…`, por sondeo o con buffers por interrupción; `putch`/`getch` para `printf` | `UART.start(baud=…)` |
+| PWM1/PWM2 | `PWMx_LoadDutyValue(10 bits)` (frecuencia = periodo de TMR2) | `PWMx.start(prescaler, period, duty)` |
+| CCP1/CCP2 | captura o comparación con TMR1 | registros |
+| MSSP | I2C maestro (`I2C_Write1ByteRegister`, `I2C_ReadNBytes`…) o SPI maestro (`SPI_Exchange8bit`) | `I2C.start`, `SPI.start` |
+| Comparadores, CVREF | `CMP_Initialize()`, `CMP_C1_GetOutputStatus()`, `VREF_Initialize()` | registros |
+| EEPROM | `DATAEE_ReadByte` / `DATAEE_WriteByte` | `EEPROM` |
+| INT | `EXT_INT_Initialize()`, `INT_SetInterruptHandler()` | registros |
+
+`INTERRUPT_InterruptManager()` atiende todas las fuentes habilitadas (un solo vector en gama media) y llama a la ISR de
+cada módulo; en `main()` se encienden GIE y PEIE con `INTERRUPT_GlobalInterruptEnable()` y
+`INTERRUPT_PeripheralInterruptEnable()`, como en MCC.
+
+En Python y BASIC se usa el SDK de PyxPic donde lo hay (todo en el 16F88x; GPIO y UART en los demás, que es lo que hoy
+admite el backend PIC14) y, para el resto, `pyxpic.regs` con los mismos valores de registro que la versión en C.
+
+## De dónde salen los datos (agregar un PIC = agregar datos)
+
+El configurador **no tiene registros escritos a mano**. Funciona en cuatro capas (`vscode-pyxpic/mcc/`):
+
+1. **Datos del chip** (`edc.js`, `chip.js`, `catalog.js`): lee el archivo **EDC** (`edc/<PIC>.PIC`, XML) de los Device
+   Family Packs de Microchip (`~/.mchp_packs/*.atpack`, los packs de MPLAB X o `pyxpic.dfpPath`) y lo convierte a un JSON
+   normalizado: cada SFR con sus campos de bit, las patas con sus funciones y las palabras de configuración con sus
+   valores y descripciones. Con eso deduce los **bloques de hardware** que usa el generador:
+   GPIO tipo A (TRIS/PORT), B (+ comparadores que apagar o tabla PCFG), C (+ ANSEL) o D (+ LAT); ADC por ANSEL o PCFG y
+   ADCS repartido en uno o dos registros; USART o EUSART (BRG16); CCP o ECCP; SSP o MSSP (I2C maestro); oscilador interno
+   con IRCF; pares de interrupción INTCON/PIEn/PIRn. Lo que el EDC no dice está en `mcc/variants/*.json`, por familia y
+   con la fuente del datasheet: la tabla PCFG de los 16F87x/87xA y las frecuencias del oscilador interno.
+   El encapsulado DIP verificado de PyxPic (`devices/<pic>/pins.json`) manda sobre el orden de patas del EDC.
+2. **Modelo** (`state.js`, `calc.js`): `pyxpic.mcc.json`, los cálculos y la combinación de registros compartidos
+   (`OPTION_REG` lo tocan TMR0 y las pull-ups; `ADCON1` el ADC y el Pin Module), con detección de choques.
+3. **Generadores** (`modules/*.js`, uno por periférico, y `gen/`): C, Python y BASIC.
+4. **Interfaz** (`panel.js`, `view.js`, `media/mcc.js`, `wizard.js`, `media/wizard.js`).
+
+Hoy se leen **149 PIC** de los packs `PIC16Fxxx_DFP` y `PIC10-12Fxxx_DFP`. Un periférico cuya variante falta (por ejemplo
+un ADC con una tabla PCFG que todavía no está en `variants/`) aparece en *Device Resources* como no soportado en vez de
+generar código dudoso.
+
+## Qué compila con qué
+
+| PIC | C | Python / BASIC |
+|---|---|---|
+| Con Device Pack de PyxPic (`devices/`: 16F887, 16F876A, 16F628A…) | PyxPic y XC8 | PyxPic |
+| Solo con DFP de Microchip (16F877A, 12F675…) | XC8 (el configurador funciona igual) | — |
+
+Verificado: los proyectos generados con todos los módulos compilan con PyxPic (16F887, 16F876A, 16F628A, en C, Python y
+BASIC) y con XC8 4.00 (16F887, 16F876A, 16F628A, 16F877A en C). Las palabras de configuración salen iguales en los tres
+lenguajes.
+
+## Límites conocidos
+
+- Familias de gama media (PIC10/12/16). Los PIC18 y la gama media mejorada (PPS, LAT, varios vectores) no tienen todavía
+  generadores propios.
+- Los modos `CM` de los comparadores con `CMCON` se eligen por número (las patas de cada modo cambian de PIC a PIC).
+- El 12F675 calibra `OSCCAL` en el arranque de XC8; el configurador no lo escribe.
+- Un proyecto creado desde un `.hex` solo guarda el `.hex` y el PIC: no hay fuentes que configurar.
