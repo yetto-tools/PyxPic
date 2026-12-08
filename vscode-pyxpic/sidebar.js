@@ -9,6 +9,8 @@ const sections = [
     actions: [
     { label: "Inicio de PyxPic", command: "pyxpic.welcome", icon: "home" },
     { label: "Crear proyecto", command: "pyxpic.newProject", icon: "new-file" },
+    { label: "Nuevo proyecto (asistente tipo MPLAB)…", command: "pyxpic.mcc.newProject", icon: "new-folder" },
+    { label: "Code Configurator (tipo MCC)", command: "pyxpic.mcc.open", icon: "circuit-board" },
     { label: "Abrir proyecto…", command: "pyxpic.openProject", icon: "folder-opened" },
     { label: "Abrir archivo…", command: "pyxpic.openFile", icon: "file" },
     { label: "Abrir ejemplo", command: "pyxpic.examples", icon: "book" },
