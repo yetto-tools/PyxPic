@@ -401,7 +401,9 @@ fn asm_cmd(args: &[String]) -> ExitCode {
         }
     };
     for warning in &asm.warnings {
-        eprintln!("{file}:{}:{}: warning[{}]: {}", warning.line, warning.col, warning.code, warning.message);
+        // MESSG: mensaje informativo (pic-as lo llama «advisory»), no un aviso
+        let kind = if warning.code.starts_with("ASMI") { "note" } else { "warning" };
+        eprintln!("{file}:{}:{}: {kind}[{}]: {}", warning.line, warning.col, warning.code, warning.message);
     }
     let out_path = out_path.unwrap_or_else(|| Path::new(&file).with_extension("hex").to_string_lossy().into_owned());
     if let Err(e) = std::fs::write(&out_path, asm.image.to_intel_hex(16)) {

@@ -31,13 +31,10 @@ Hay `<string.h> <stdlib.h> <ctype.h> <stdio.h> <math.h> <limits.h> <stdint.h> <s
 
 ## Ensamblador PIC‑AS (guía del ensamblador DS50002974)
 
-`tools/probe_as.py` ensambla un programa pequeño por directiva o instrucción con **`pic-as` real** y con `pyxpic asm` y compara el `.hex` (`PYXPIC_TEST_PIC_AS`, `PYXPIC_TEST_XC8_DFP`). Resultado: **40 de 43 casos dan el mismo `.hex`** (EQU, SET, DB/DW, ORG, IF/ELSE, REPT, IRP/IRPC, MACRO con LOCAL, BANKSEL/BANKISEL/PAGESEL, operadores, formatos de número, CONFIG, psects de datos, `#define`/`#if`, tablas con PCL...). Los casos ALIGN, ELSIF, FNROOT e INCLUDE de la sonda dan error también en `pic-as` (defectos de la sonda; PyxPic es más permisivo ahí).
+`tools/probe_as.py` ensambla un programa pequeño por directiva o instrucción con **`pic-as` real** y con `pyxpic asm` y compara el `.hex` (`PYXPIC_TEST_PIC_AS`, `PYXPIC_TEST_XC8_DFP`). Resultado: **48 de 51 casos dan el mismo `.hex`** (EQU, SET, DB/DW, ORG, IF/ELSE, REPT, IRP/IRPC, MACRO con LOCAL, BANKSEL/BANKISEL/PAGESEL, operadores, formatos de número, CONFIG, psects de datos, `#define`/`#if`, tablas con PCL, `MESSG`, `DABS` en RAM y en programa, `DDW`/`DQW`, macros `#define` con parámetros, `#` y `##`...). Los casos ALIGN, ELSIF, FNROOT e INCLUDE de la sonda dan error también en `pic-as` (defectos de la sonda; PyxPic es más permisivo ahí).
 
-**Brechas reales que quedan:**
-- `MESSG "texto"` (mensaje al ensamblar): PyxPic da «directiva desconocida».
-- `DABS` (almacenamiento absoluto): PyxPic da «no implementada».
-- Macros de preprocesador con parámetros (`#define ADD(a,b) ((a)+(b))`): el preprocesador del ensamblador solo admite `#define NOMBRE valor`. Lo natural es usar el preprocesador de C que ya existe (`pyxpic-c`).
-- Sin auditar todavía: `DDW`/`DQW`/`DLABS`, `EXTRN` y varios módulos (#60), `FNCALL`/`FNSIZE`/`FNCONF`, `SIGNAT`, `EXITM`, `LIST` con opciones, todos los operadores de expresión (`float24`, `highword`, `rol`...), las opciones del enlazador (`-pNOMBRE=dirección`, clases, `delta`, `reloc`, `space`), y las instrucciones de las otras familias.
+**Brechas reales que quedan:** ninguna entre los casos de la sonda (`MESSG`, `DABS`, `DDW`/`DQW` y las macros con parámetros se cerraron en #104; `DLABS` da error igual que `pic-as` en el PIC16 clásico).
+- Sin auditar todavía: `EXTRN` y varios módulos, `FNCALL`/`FNSIZE`/`FNCONF`, `SIGNAT`, `EXITM`, `LIST` con opciones, todos los operadores de expresión (`float24`, `highword`, `rol`...), las opciones del enlazador (`-pNOMBRE=dirección`, clases, `delta`, `reloc`, `space`), y las instrucciones de las otras familias.
 
 **Desbordes de operando:** `pic-as` 4.00 **trunca por omisión** (`clrf TRISD` da `0x0188`, `movlw 256` da `0x3000`) y solo da error con `-Wl,--fixupoverflow=error`; PyxPic hacía lo contrario hasta ahora y se alineó (la documentación de `pic-as` dice «error» por omisión, pero el programa real no lo hace). `bsf 3,8` sí es error en los dos (número de bit).
 
