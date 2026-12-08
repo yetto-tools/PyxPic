@@ -279,7 +279,7 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
   assert.ok(options.every((hz) => hz >= 4e6 && hz <= 20e6));
   // BOREN = ON por omisión: D001A garantiza hasta 14 MHz
   let r = S.resolve(c, s);
-  assert.ok(r.messages.some((m) => m.level === "warning" && /hasta 14 MHz con BOREN = ON \(D001A/.test(m.text)));
+  assert.ok(r.messages.some((m) => m.level === "warning" && /Con BOREN = ON el datasheet garantiza hasta 14 MHz y estás a 20 MHz.*\(D001A, p\.175\)/.test(m.text)));
   const caps = r.results.SYSTEM.info.find((i) => i.label === "Capacitores con cristal");
   assert.deepEqual([caps.group, caps.value, caps.detail, caps.source], ["Componentes externos", "C1 = C2 = 15–33 pF", "HS 20 MHz", "Tabla 14-2 · p.146"]);
   S.setValue(s, "SYSTEM", "config.BOREN", "OFF");

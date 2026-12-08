@@ -18,36 +18,57 @@
   const post = (m) => vscode.postMessage(m);
   const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed] });
   const level = (l) => (l === "error" ? "error" : l === "warning" ? "warning" : "info");
-  const ICON = { error: "✖", warning: "▲", info: "ℹ" };
+  // íconos dibujados con el mismo trazo que los candados de la Grid View (no emoji ni glifos Unicode)
+  const PATHS = {
+    x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    check: '<path d="M3 8.5l3 3 7-7"/>',
+    reset: '<path d="M3 3v4h4"/><path d="M3.5 7A5 5 0 1 1 4.6 11.4"/>',
+    package: '<path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+    external: '<path d="M9 3h4v4M13 3L7 9"/><path d="M11 9.5V13H3V5h3.5"/>',
+    chevronDown: '<path d="M4 6l4 4 4-4"/>',
+    chevronRight: '<path d="M6 4l4 4-4 4"/>',
+    error: '<circle cx="8" cy="8" r="6"/><path d="M6 6l4 4M10 6l-4 4"/>',
+    warning: '<path d="M8 2.2L14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6v.2"/>',
+    info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.8v.2"/>',
+    dash: '<path d="M4 8h8"/>',
+  };
+  const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${PATHS[name]}</svg>`;
+  const ICON = { error: icon("error"), warning: icon("warning"), info: icon("info") };
 
   function topbar(v) {
     const errors = v.messages.filter((m) => m.level === "error").length;
     const warnings = v.messages.filter((m) => m.level === "warning").length;
+    const status = errors ? `${errors} error(es)` : warnings ? `${warnings} aviso(s)` : "Configuración válida";
     return `<header class="topbar">
       <div class="brand"><strong>PyxPic Code Configurator</strong><span>${esc(v.folder || "")}</span></div>
-      <button class="chip-button" data-action="changeDevice" title="Cambiar de PIC">${esc(v.device.name)}<small>${esc(v.device.arch)} · ${v.device.memory?.program_words || "?"} palabras</small></button>
-      <button class="pack-button" data-action="packs" title="De este .atpack salen registros, patas, fusibles y periféricos${v.device.source ? `: ${esc(v.device.source.path)}` : ""}. Oscilador: ${esc(v.device.oscillator)}">${esc(v.device.source?.pack || "Device Family Packs")}</button>
-      ${v.device.docs?.datasheet ? `<button class="link-button" data-url="${esc(v.device.docs.datasheet.url)}" title="${esc(v.device.docs.datasheet.title)}">Datasheet</button>` : ""}
-      ${v.device.docs?.errata?.length ? `<button class="link-button" data-url="${esc(v.device.docs.errata[0].url)}" title="${esc(v.device.docs.errata.map((e) => e.title).join(" · "))}">Erratas (${v.device.docs.errata.length})</button>` : ""}
-      <span class="badge ${v.device.pyxpic ? "ok" : "xc8"}" title="${v.device.pyxpic ? "PyxPic tiene Device Pack de este PIC" : "PyxPic todavía no compila este PIC; el código es para XC8"}">${v.device.pyxpic ? "PyxPic + XC8" : "solo XC8"}</span>
-      <label class="lang">Lenguaje <select data-action="language">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
-      <span class="status ${errors ? "error" : warnings ? "warning" : "ok"}" role="status">${errors ? `${errors} error(es)` : warnings ? `${warnings} aviso(s)` : "Configuración válida"}</span>
-      <button class="link-button" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">Restablecer todo…</button>
-      <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
+      <div class="device-group">
+        <button class="chip-button" data-action="changeDevice" title="Cambiar de PIC">${esc(v.device.name)}<small>${esc(v.device.arch)} · ${v.device.memory?.program_words || "?"} palabras</small></button>
+        <span class="badge ${v.device.pyxpic ? "ok" : "xc8"}" title="${v.device.pyxpic ? "PyxPic tiene Device Pack de este PIC" : "PyxPic todavía no compila este PIC; el código es para XC8"}">${v.device.pyxpic ? "PyxPic + XC8" : "solo XC8"}</span>
+        <button class="pack-button" data-action="packs" aria-label="Device Family Pack: ${esc(v.device.source?.pack || "ninguno")}" title="De este .atpack salen registros, patas, fusibles y periféricos${v.device.source ? `: ${esc(v.device.source.path)}` : ""}. Oscilador: ${esc(v.device.oscillator)}">${icon("package")}<span class="label">${esc(v.device.source?.pack || "Device Family Packs")}</span></button>
+        ${v.device.docs?.datasheet ? `<button class="link-button" data-url="${esc(v.device.docs.datasheet.url)}" title="${esc(v.device.docs.datasheet.title)}">Datasheet${icon("external")}</button>` : ""}
+        ${v.device.docs?.errata?.length ? `<button class="link-button errata" data-url="${esc(v.device.docs.errata[0].url)}" title="${esc(v.device.docs.errata.map((e) => e.title).join(" · "))}">Erratas (${v.device.docs.errata.length})${icon("external")}</button>` : ""}
+      </div>
+      <div class="actions">
+        <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <button class="status ${errors ? "error" : warnings ? "warning" : "ok"}" data-btab="notifications" title="Ver Notifications">${errors ? ICON.error : warnings ? ICON.warning : icon("check")}<span role="status">${status}</span></button>
+        <button class="link-button reset-all" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">${icon("reset")}<span class="label">Restablecer todo…</span></button>
+        <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
+      </div>
     </header>`;
   }
 
   function resources(v) {
     const project = v.resources.project;
     const group = (name) => project.filter((r) => r.group === name);
-    const item = (r) => `<li class="res${v.selected === r.id ? " active" : ""}"><button class="res-name" data-select="${esc(r.id)}">${esc(r.title)}${r.errors ? `<span class="dot error" title="${r.errors} error(es)"></span>` : ""}${r.count ? `<span class="count">${r.count}</span>` : ""}</button>${r.fixed ? "" : `<button class="icon" data-remove="${esc(r.id)}" title="Quitar ${esc(r.title)}" aria-label="Quitar ${esc(r.title)}">✕</button>`}</li>`;
+    const item = (r) => `<li class="res${v.selected === r.id ? " active" : ""}"><button class="res-name" data-select="${esc(r.id)}">${esc(r.title)}${r.errors ? `<span class="dot error" title="${r.errors} error(es)"></span>` : ""}${r.count ? `<span class="count">${r.count}</span>` : ""}</button>${r.fixed ? "" : `<button class="icon" data-remove="${esc(r.id)}" title="Quitar ${esc(r.title)}" aria-label="Quitar ${esc(r.title)}">${icon("x")}</button>`}</li>`;
     return `<aside class="resources">
       <section><h2>Project Resources</h2>
         <h3>System</h3><ul>${group("System").map(item).join("")}</ul>
         <h3>Peripherals</h3><ul>${group("Peripherals").map(item).join("") || '<li class="empty">Agrega periféricos desde Device Resources.</li>'}</ul>
       </section>
       <section><h2>Device Resources</h2>
-        ${v.resources.device.map((g) => `<details open><summary>${esc(g.group)}</summary><ul>${g.items.map((i) => `<li class="res${i.added ? " added" : ""}${i.unsupported ? " unsupported" : ""}"><span class="res-name" title="${esc(i.unsupported || "")}">${esc(i.title)}</span>${i.added ? '<span class="tick" title="Agregado">✓</span>' : i.unsupported ? '<span class="tick" title="' + esc(i.unsupported) + '">—</span>' : `<button class="icon add" data-add="${esc(i.id)}" title="Agregar ${esc(i.title)}" aria-label="Agregar ${esc(i.title)}">＋</button>`}</li>`).join("")}</ul></details>`).join("")}
+        ${v.resources.device.map((g) => `<details open><summary>${esc(g.group)}</summary><ul>${g.items.map((i) => `<li class="res${i.added ? " added" : ""}${i.unsupported ? " unsupported" : ""}"><span class="res-name" title="${esc(i.unsupported || "")}">${esc(i.title)}</span>${i.added ? '<span class="tick" title="Agregado">' + icon("check") + '</span>' : i.unsupported ? '<span class="tick" title="' + esc(i.unsupported) + '">' + icon("dash") + '</span>' : `<button class="icon add" data-add="${esc(i.id)}" title="Agregar ${esc(i.title)}" aria-label="Agregar ${esc(i.title)}">${icon("plus")}</button>`}</li>`).join("")}</ul></details>`).join("")}
       </section>
     </aside>`;
   }
@@ -155,7 +176,7 @@
       body = `<form class="form" onsubmit="return false">${sections(c.fields).map((g) => (g.title ? `<details class="group"${closed.has(`${c.id}:${g.title}`) ? "" : " open"} data-group="${esc(`${c.id}:${g.title}`)}"><summary>${esc(g.title)}</summary><div class="group-body">${g.fields.map((f) => field(f, c.id)).join("")}</div></details>` : g.fields.map((f) => field(f, c.id)).join(""))).join("")}</form>`;
     }
     const tabs = c.kind === "form" ? `<div class="tabs" role="tablist"><button role="tab" aria-selected="${composerTab === "easy"}" data-ctab="easy">Easy Setup</button><button role="tab" aria-selected="${composerTab === "registers"}" data-ctab="registers">Registers</button></div>` : "";
-    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}<button class="reset" data-reset="${esc(c.id)}" title="Volver ${esc(c.title)} a sus valores por omisión" aria-label="Restablecer ${esc(c.title)}">↺ Restablecer</button>${c.manual ? `<button class="help" data-url="${esc(c.manual.url)}" title="Manual de referencia: ${esc(c.manual.title)}" aria-label="Ayuda: ${esc(c.manual.title)}">?</button>` : ""}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${c.id === "SYSTEM" ? `${info(c.info)}${body}` : `${body}${info(c.info)}`}</div></section>`;
+    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}<button class="reset" data-reset="${esc(c.id)}" title="Volver ${esc(c.title)} a sus valores por omisión" aria-label="Restablecer ${esc(c.title)}">${icon("reset")}<span>Restablecer</span></button>${c.manual ? `<button class="help" data-url="${esc(c.manual.url)}" title="Manual de referencia: ${esc(c.manual.title)}" aria-label="Ayuda: ${esc(c.manual.title)}">?</button>` : ""}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${c.id === "SYSTEM" ? `${info(c.info)}${body}` : `${body}${info(c.info)}`}</div></section>`;
   }
 
   function pinModule(v) {
@@ -169,8 +190,8 @@
         <td>${r.gpio === "in" && can(r, "analog") ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.analog" data-type="bool"${r.analog ? " checked" : ""} aria-label="${esc(r.pin)} analógica">` : ""}</td>
         <td>${r.gpio === "in" && can(r, "wpu") ? `<input type="checkbox" data-target="PINS" data-key="${esc(r.pin)}.wpu" data-type="bool"${r.wpu ? " checked" : ""} aria-label="Pull-up en ${esc(r.pin)}">` : ""}</td>
         <td>${r.gpio === "in" && can(r, "ioc") ? `<select data-target="PINS" data-key="${esc(r.pin)}.ioc" data-type="select" aria-label="Interrupción por cambio en ${esc(r.pin)}"><option value="none"${r.ioc === "none" ? " selected" : ""}>no</option><option value="any"${r.ioc === "any" ? " selected" : ""}>cualquier cambio</option></select>` : ""}</td>
-        <td><button class="icon free" data-free-pin="${esc(r.pin)}" title="Dejar de usar ${esc(r.pin)}" aria-label="Dejar de usar ${esc(r.pin)}">✕</button></td></tr>`)
-      .join("")}</tbody></table><p class="hint">Las macros salen en pin_manager.h con el nombre elegido: LED_SetHigh(), LED_Toggle(), LED_GetValue()… Para dejar de usar una pata: ✕ en su fila, o clic en la pata del encapsulado → «Liberar esta pata».</p>`;
+        <td><button class="icon free-pin" data-free-pin="${esc(r.pin)}" title="Dejar de usar ${esc(r.pin)}" aria-label="Dejar de usar ${esc(r.pin)}">${icon("x")}</button></td></tr>`)
+      .join("")}</tbody></table><p class="hint">Las macros salen en pin_manager.h con el nombre elegido: LED_SetHigh(), LED_Toggle(), LED_GetValue()… Para dejar de usar una pata: el botón Quitar de su fila, o clic en la pata del encapsulado → «Liberar esta pata».</p>`;
   }
 
   // candados de la Grid View, dibujados (no emojis) como los de MCC: abierto azul = disponible, cerrado verde = asignado
@@ -207,7 +228,7 @@
     const g = v.grid;
     const cols = g.ports.flatMap((p) => p.pins.map((x) => ({ port: p.id, ...x })));
     const pinNo = cols.map((c) => `<th class="pin-no" title="${esc(c.name)}">${c.pin ?? ""}</th>`).join("");
-    const portRow = g.ports.map((p) => `<th colspan="${p.pins.length}" class="port">${esc(p.title)} ▾</th>`).join("");
+    const portRow = g.ports.map((p) => `<th colspan="${p.pins.length}" class="port">${esc(p.title)}</th>`).join("");
     const bitRow = cols.map((c) => `<th class="bit" title="${esc(c.name)}">${c.bit}</th>`).join("");
     // filas agrupadas por módulo: la celda del módulo abarca sus funciones y se pliega con ▼
     const groups = [];
@@ -228,7 +249,7 @@
     const body = groups.map((grp) => {
       const key = `grid:${grp.module}`;
       const folded = closed.has(key);
-      const head = `<th scope="rowgroup" class="module" rowspan="${folded ? 1 : grp.rows.length}"><button class="fold" data-fold="${esc(key)}" aria-expanded="${!folded}">${esc(grp.module)} ${folded ? "▸" : "▾"}</button></th>`;
+      const head = `<th scope="rowgroup" class="module" rowspan="${folded ? 1 : grp.rows.length}"><button class="fold" data-fold="${esc(key)}" aria-expanded="${!folded}">${esc(grp.module)}${icon(folded ? "chevronRight" : "chevronDown")}</button></th>`;
       if (folded) return `<tr class="folded">${head}<td class="fn" colspan="2">${grp.rows.length} función(es)</td>${cols.map(() => '<td class="none"></td>').join("")}</tr>`;
       return grp.rows.map(({ r, i }, n) => `<tr>${n ? "" : head}<td class="fn" title="${esc(r.label || "")}">${esc(r.fn)}</td><td class="dir">${esc(r.dir || "")}</td>${cols.map((c) => cell(r, i, c)).join("")}</tr>`).join("");
     }).join("");
@@ -315,7 +336,7 @@
     popover = document.createElement("div");
     popover.className = "popover";
     popover.setAttribute("role", "menu");
-    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}${p.use ? ` · en uso: ${esc(p.use)}` : ""}</p>${options.map((o, i) => `${i > 0 && !o.danger && options[i - 1].danger ? '<hr role="separator">' : ""}<button role="menuitem" class="${o.active ? "active" : ""}${o.danger ? " danger" : ""}" data-pin-option="${i}" data-pin="${esc(name)}">${o.active ? "✓ " : ""}${esc(o.label)}</button>`).join("")}`;
+    popover.innerHTML = `<p>${esc([p.name, ...p.functions].join(" / "))}${p.use ? ` · en uso: ${esc(p.use)}` : ""}</p>${options.map((o, i) => `${i > 0 && !o.danger && options[i - 1].danger ? '<hr role="separator">' : ""}<button role="menuitem" class="${o.active ? "active" : ""}${o.danger ? " danger" : ""}" data-pin-option="${i}" data-pin="${esc(name)}">${o.active ? icon("check") : ""}${esc(o.label)}</button>`).join("")}`;
     document.body.appendChild(popover);
     const rect = button.getBoundingClientRect();
     popover.style.top = `${Math.min(window.innerHeight - popover.offsetHeight - 8, rect.bottom + 4)}px`;

@@ -100,7 +100,7 @@ function resolve(chip, cfg) {
       const over = limits && hz > limits.max ? ` ${chip.device} funciona hasta ${calc.formatHz(limits.max)}.` : "";
       messages.push({
         level: "error",
-        text: `${calc.formatHz(hz)} está fuera del rango seguro del modo ${range.mode}: de ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} (${range.source}).${over}${other ? ` Usa ${other.s.value} (${calc.formatHz(other.r.min)} a ${calc.formatHz(other.r.max)}).` : ""}`,
+        text: `${calc.formatHz(hz)} está fuera del rango seguro del modo ${range.mode}: de ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} (${shortRef(range.source)}).${over}${other ? ` Usa ${other.s.value} (${calc.formatHz(other.r.min)} a ${calc.formatHz(other.r.max)}).` : ""}`,
       });
     }
     // lo que el .atpack no trae y el Device Pack tampoco: se dice, no se inventa
@@ -172,7 +172,8 @@ function externalIn(chip, cfg, source) {
   return !!cfg.clock.external && !!ext && ext.modes.includes(modeOf(source));
 }
 
-const ref = (doc, row) => `${row.param || (row.table ? `tabla ${row.table}` : `figura ${row.figure}`)}, ${doc} p.${row.page}`;
+// la cita corta: el parámetro y la página; el nombre del documento está en el botón Datasheet
+const ref = (doc, row) => `${row.param || (row.table ? `tabla ${row.table}` : `figura ${row.figure}`)}, p.${row.page}`;
 
 /**
  * VDD del circuito contra las características DC del datasheet (`datasheet.json` del Device Pack): rango de VDD y la
@@ -206,7 +207,7 @@ function checkSupply(chip, cfg, hz, setting, source) {
   // condiciones que limitan la frecuencia (BOR en el 16F87XA: D001A, hasta 14 MHz)
   for (const r of ds.supply.filter((x) => x.when && applies(x) && hz > x.fmax_hz)) {
     const cause = Object.entries(r.when).map(([k, v]) => `${k} = ${v}`).join(", ");
-    messages.push({ level: "warning", text: `El datasheet garantiza hasta ${calc.formatHz(r.fmax_hz)} con ${cause} (${ref(ds.document, r)}: ${r.conditions}); estás a ${calc.formatHz(hz)}. Apaga ${Object.keys(r.when).join(", ")} o baja la frecuencia.` });
+    messages.push({ level: "warning", text: `Con ${cause} el datasheet garantiza hasta ${calc.formatHz(r.fmax_hz)} y estás a ${calc.formatHz(hz)}: apaga ${Object.keys(r.when).join(", ")} o baja la frecuencia (${ref(ds.document, r)}).` });
   }
   if (setting("BOREN") !== "OFF" && vbor) {
     const value = vbor.typ !== undefined ? `${volts(vbor.typ)} V típico` : `${volts(vbor.min)}–${volts(vbor.max)} V`;
