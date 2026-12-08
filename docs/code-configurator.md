@@ -95,6 +95,10 @@ admite el backend PIC14) y, para el resto, `pyxpic.regs` con los mismos valores 
 
 ## De dónde salen los datos (agregar un PIC = agregar datos)
 
+El estado de cada PIC (qué existe en el .atpack, qué está documentado, qué está verificado contra el datasheet y qué
+está probado) está en la **wiki técnica**: [`docs/wiki/README.md`](wiki/README.md), con una página por PIC. Se genera con
+`node devices/wiki.js`; las pruebas se anotan en `docs/wiki/pruebas.json`.
+
 El configurador **no tiene registros escritos a mano**. Funciona en cuatro capas (`vscode-pyxpic/mcc/`):
 
 1. **Datos del chip** (`edc.js`, `chip.js`, `catalog.js`): lee el archivo **EDC** (`edc/<PIC>.PIC`, XML) de los Device

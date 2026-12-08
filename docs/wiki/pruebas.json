@@ -1,0 +1,15 @@
+{
+  "descripcion": "Registro de pruebas por PIC. Se edita a mano después de cada prueba y luego se regenera la wiki con `node devices/wiki.js`. tipo: hardware (grabado en un PIC real y medido), xc8 (el código del Code Configurator compila con MPLAB XC8), pyxpic (compila con `pyxpic build`), simulador. resultado: ok | falla. Sin evidencia no se anota.",
+  "pruebas": [
+    { "pic": "PIC16F887", "tipo": "hardware", "que": "blink, EEPROM y UART grabados con el K150", "resultado": "ok", "fecha": null, "evidencia": "docs/programador-k150.md, docs/pruebas-hardware.md (#16)" },
+    { "pic": "PIC16F887", "tipo": "xc8", "que": "proyecto C del Code Configurator (todos los módulos) con XC8 4.00", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F876A", "tipo": "xc8", "que": "proyecto C del Code Configurator con XC8 4.00", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F628A", "tipo": "xc8", "que": "proyecto C del Code Configurator con XC8 4.00", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F877A", "tipo": "xc8", "que": "proyecto C del Code Configurator con XC8 4.00 (sin Device Pack de PyxPic)", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F737", "tipo": "xc8", "que": "ADC con AN0, AN1 y VREF+ externa (VCFG) y GPIO, con XC8 4.00", "resultado": "ok", "fecha": "2026-12-08", "evidencia": "commit c61c257" },
+    { "pic": "PIC16F88", "tipo": "xc8", "que": "oscilador interno a 8 MHz (IRCF) y ADC, con XC8 4.00", "resultado": "ok", "fecha": "2026-12-08", "evidencia": "commit c61c257" },
+    { "pic": "PIC16F887", "tipo": "pyxpic", "que": "proyectos C, Python y BASIC del Code Configurator con pyxpic build", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F876A", "tipo": "pyxpic", "que": "proyectos C, Python y BASIC del Code Configurator con pyxpic build", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" },
+    { "pic": "PIC16F628A", "tipo": "pyxpic", "que": "proyectos C, Python y BASIC del Code Configurator con pyxpic build", "resultado": "ok", "fecha": null, "evidencia": "rama feat/like-mcc" }
+  ]
+}
