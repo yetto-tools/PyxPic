@@ -9,6 +9,9 @@ const { header, banner, regWrite, pinIdent, bitName } = require("./util");
 /** El número de canal analógico de una pata (`AN5`), o `undefined`. */
 const anOf = (pin) => pin.keys.map((k) => /^AN(\d+)$/.exec(k)).find(Boolean)?.[1];
 
+/** ¿Las referencias del ADC se eligen con VCFG, aparte de la tabla PCFG? */
+const separateRefs = (chip) => ["vcfg2", "vcfg01", "vcfg"].includes(chip.blocks.adc?.vref?.kind);
+
 function resolvePcfg(chip, required, vplus, vminus, messages) {
   const table = chip.blocks.adc?.select?.table;
   if (!table) {
@@ -16,9 +19,11 @@ function resolvePcfg(chip, required, vplus, vminus, messages) {
     return undefined;
   }
   const exists = new Set(chip.blocks.adc.channels.map((c) => c.n));
+  // con las referencias en VCFG (16F737, PIC18) la tabla no las trae: la pata de VREF solo tiene que quedar analógica
+  const separate = separateRefs(chip);
   const candidates = table
     .filter((e) => required.every((n) => e.analog.includes(n)))
-    .filter((e) => (e.vref_plus !== null) === vplus && (e.vref_minus !== null) === vminus)
+    .filter((e) => separate || ((e.vref_plus !== null) === vplus && (e.vref_minus !== null) === vminus))
     .map((e) => ({ ...e, extra: e.analog.filter((n) => exists.has(n) && !required.includes(n)) }))
     // menos patas analógicas de más; a igualdad, menos analógicas en total (las que este encapsulado no tiene también cuentan)
     .sort((a, b) => a.extra.length - b.extra.length || a.analog.length - b.analog.length);
@@ -75,6 +80,8 @@ function resolve(chip, pinsCfg, ctx) {
       if (list.some((c) => c.dir === "out")) tris &= ~(1 << p.bit);
       if (pinsCfg?.[p.name]?.gpio === "out" && Number(pinsCfg[p.name].start)) level |= 1 << p.bit;
     }
+    // sin TRIS (RE3 solo entrada) no hay nada que escribir en ese puerto
+    if (!port.tris) continue;
     writes.push({ reg: port.lat || port.port, value: level }, { reg: port.tris, value: tris });
     portInit.push(port.lat || port.port, port.tris);
   }
@@ -90,10 +97,30 @@ function resolve(chip, pinsCfg, ctx) {
       writes.push({ reg, field: `ANS${ch.n}`, value: analogPins.some((p) => p.name === ch.pin) ? 1 : 0 });
       if (!analogInit.includes(reg)) analogInit.push(reg);
     }
+  } else if (chip.blocks.gpio.analog === "ansel-port") {
+    // ANSELA/ANSELB/ANSELC (16F720/721): un bit ANSxn por pata del puerto
+    for (const port of chip.blocks.gpio.ports) {
+      const reg = `ANSEL${port.id}`;
+      for (const p of port.pins) {
+        const field = `ANS${port.id}${p.bit}`;
+        if (!chip.field(reg, field)) continue;
+        writes.push({ reg, field, value: analogPins.some((x) => x.name === p.name) ? 1 : 0 });
+        if (!analogInit.includes(reg)) analogInit.push(reg);
+      }
+    }
+  } else if (chip.blocks.gpio.analog === "pcfg" && chip.blocks.adc?.select?.kind === "pcfg-mask") {
+    // un bit PCFGn por canal (18F1220/1230): `digital` es el valor que deja la pata digital
+    const sel = chip.blocks.adc.select;
+    const required = new Set(analogPins.map((p) => Number(anOf(p))));
+    let value = 0;
+    for (const ch of chip.blocks.adc.channels) if (!required.has(ch.n) === (sel.digital === 1)) value |= 1 << ch.n;
+    writes.push({ reg: "ADCON1", field: "PCFG", value: value & ((1 << chip.field("ADCON1", "PCFG").width) - 1) });
+    analogInit.push("ADCON1");
   } else if (chip.blocks.gpio.analog === "pcfg" && chip.blocks.adc) {
     const required = [...new Set(analogPins.map((p) => Number(anOf(p))).filter((n) => !Number.isNaN(n)))];
     const adc = ctx.results.ADC?.data || {};
-    pcfg = resolvePcfg(chip, required.filter((n) => !(adc.vplus && n === 3) && !(adc.vminus && n === 2)), !!adc.vplus, !!adc.vminus, messages);
+    const separate = separateRefs(chip);
+    pcfg = resolvePcfg(chip, separate ? required : required.filter((n) => !(adc.vplus && n === 3) && !(adc.vminus && n === 2)), !!adc.vplus, !!adc.vminus, messages);
     if (pcfg) {
       writes.push({ reg: "ADCON1", field: "PCFG", value: pcfg.pcfg });
       analogInit.push("ADCON1");
@@ -172,7 +199,7 @@ function pinMacros(chip, pinName, cfg) {
   const out = port.lat ? `${port.lat}bits.${p.latBit}` : `${port.port}bits.${p.portBit}`;
   const lines = [`// get/set ${pinName}${cfg.name ? ` (${cfg.name})` : ""}`];
   const def = (name, value) => lines.push(`#define ${`${id}_${name}`.padEnd(28)} ${value}`);
-  def("TRIS", `${port.tris}bits.${p.trisBit}`);
+  if (port.tris) def("TRIS", `${port.tris}bits.${p.trisBit}`);
   if (port.lat) def("LAT", out);
   def("PORT", `${port.port}bits.${p.portBit}`);
   const pin = chip.pins.find((x) => x.name === pinName);
@@ -186,8 +213,11 @@ function pinMacros(chip, pinName, cfg) {
   def("SetLow()", `do { ${out} = 0; } while(0)`);
   def("Toggle()", `do { ${out} = ~${out}; } while(0)`);
   def("GetValue()", `${port.port}bits.${p.portBit}`);
-  def("SetDigitalInput()", `do { ${port.tris}bits.${p.trisBit} = 1; } while(0)`);
-  def("SetDigitalOutput()", `do { ${port.tris}bits.${p.trisBit} = 0; } while(0)`);
+  // RE3 sin TRISE (solo entrada): no hay dirección que cambiar
+  if (port.tris) {
+    def("SetDigitalInput()", `do { ${port.tris}bits.${p.trisBit} = 1; } while(0)`);
+    def("SetDigitalOutput()", `do { ${port.tris}bits.${p.trisBit} = 0; } while(0)`);
+  }
   if (wpuBit) {
     def("SetPullup()", `do { ${pu.reg}bits.${wpuBit} = 1; } while(0)`);
     def("ResetPullup()", `do { ${pu.reg}bits.${wpuBit} = 0; } while(0)`);

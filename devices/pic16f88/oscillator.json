@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS30487D registro OSCCON (p.40): IRCF<2:0> 111 = 8 MHz … 001 = 125 kHz, 000 = 31,25 kHz (INTRC). Dato aportado por el usuario",
+    "DS30487D tabla 18-3 (p.174), parámetro 1A: LP hasta 200 kHz, XT y RC hasta 4 MHz, HS y EC hasta 20 MHz. Dato aportado por el usuario"
+  ],
+  "internal": {
+    "fosc": "INTOSCIO",
+    "reset_hz": 31250,
+    "reset_ircf": 0,
+    "frequencies": [
+      {
+        "hz": 31250,
+        "ircf": 0
+      },
+      {
+        "hz": 125000,
+        "ircf": 1
+      },
+      {
+        "hz": 250000,
+        "ircf": 2
+      },
+      {
+        "hz": 500000,
+        "ircf": 3
+      },
+      {
+        "hz": 1000000,
+        "ircf": 4
+      },
+      {
+        "hz": 2000000,
+        "ircf": 5
+      },
+      {
+        "hz": 4000000,
+        "ircf": 6
+      },
+      {
+        "hz": 8000000,
+        "ircf": 7
+      }
+    ]
+  },
+  "modes": [
+    {
+      "mode": "LP",
+      "fosc": "LP",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 200000,
+      "pins": []
+    },
+    {
+      "mode": "XT",
+      "fosc": "XT",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "EC",
+      "fosc": "EC",
+      "sources": [
+        "External"
+      ],
+      "min_hz": 1,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "RC",
+      "fosc": "EXTRCCLK",
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    }
+  ]
+}

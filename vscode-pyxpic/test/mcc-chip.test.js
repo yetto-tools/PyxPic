@@ -276,3 +276,42 @@ test("PIC18 antiguos: 18F452 (tabla PCFG del 87x, OSC sin F) y 18F1220 (PCFG de 
   assert.equal(c1220.blocks.osc.sources.find((s) => s.value === "INTIO2").clkout, false);
   assert.equal(c1220.blocks.ccp[0].deadBand, "PWM1CON");
 });
+
+test("datos aportados: referencias en VCFG, ANSELx por puerto, PCFG por bit y oscilador interno sin confirmar", () => {
+  const S = require("../mcc/state");
+  const run = (name, setup) => {
+    const c = chip(name);
+    const s = S.newState(c);
+    setup(c, s);
+    return { c, r: S.resolve(c, s) };
+  };
+  const reg = (r, name) => r.registers[name]?.value ?? r.registers[name];
+  // 16F737: VREF+ externa en VCFG (no en la tabla PCFG); la tabla viene sin confirmar y lo avisa; RE3 sin TRISE
+  const a = run("pic16f737", (c, s) => {
+    S.addModule(s, c, "ADC");
+    s.modules.ADC.channels = [0, 1];
+    s.modules.ADC.vref = "ext+";
+  });
+  assert.ok(a.r.ok, a.r.messages.map((m) => m.text).join(" | "));
+  assert.equal((reg(a.r, "ADCON1") >> 4) & 3, 1);
+  assert.ok([0, 1, 3].every((n) => a.c.blocks.adc.select.table.find((v) => v.pcfg === (reg(a.r, "ADCON1") & 15)).analog.includes(n)));
+  assert.ok(a.r.messages.some((m) => /no está revisada contra el datasheet/.test(m.text)));
+  // 16F720: ANSELA por pata y ADCS0..2 sueltos
+  const b = run("pic16f720", (c, s) => {
+    S.addModule(s, c, "ADC");
+    s.modules.ADC.channels = [0];
+  });
+  assert.equal(reg(b.r, "ANSELA"), 1);
+  assert.deepEqual(b.c.blocks.adc.adcs.map((x) => x.field), ["ADCS0", "ADCS1", "ADCS2"]);
+  // 18F1230: PCFG de un bit por pata (1 = digital) con VCFG0 de 1 bit
+  const c1230 = chip("pic18f1230");
+  assert.equal(c1230.blocks.adc.select.kind, "pcfg-mask");
+  assert.deepEqual(c1230.blocks.adc.vref, { kind: "vcfg", reg: "ADCON1" });
+  // 16F88: oscilador interno de 8 MHz (IRCF = 111); 16F684: el campo se llama IOSCF
+  const d = run("pic16f88", (c, s) => {
+    s.system.clock.source = "INTOSCIO";
+    s.system.clock.hz = 8e6;
+  });
+  assert.equal((reg(d.r, "OSCCON") >> 4) & 7, 7);
+  assert.ok(!d.r.messages.some((m) => /sin confirmar/.test(m.text)));
+});

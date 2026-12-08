@@ -30,13 +30,16 @@ const ADC = {
     const messages = [];
     if (!clock.ok) messages.push({ level: "warning", text: `ADC: con ${clock.label} el TAD es ${calc.formatTime(clock.tad)}, menor que el mínimo de 1,6 µs; la conversión puede salir mal.` });
     const channels = (cfg.channels || []).map(Number).filter((n) => b.channels.some((c) => c.n === n));
+    if (b.select.confirmed === false) messages.push({ level: "warning", text: `ADC: la tabla PCFG de ${chip.device} no está revisada contra el datasheet (${b.select.source}). Comprueba qué patas quedan analógicas.` });
     if (!channels.length) messages.push({ level: "warning", text: "ADC: no hay canales elegidos; márcalos en el Pin Manager (fila ADC)." });
     const writes = [...adcsWrites(b.adcs, clock.value), { reg: "ADCON0", field: "CHS", value: channels[0] ?? 0 }, { reg: "ADCON0", field: "ADON", value: 1 }];
     if (b.adfm) writes.push({ reg: b.adfm, field: "ADFM", value: cfg.format === "left" ? 0 : 1 });
     const vplus = cfg.vref === "ext+" || cfg.vref === "ext+-";
     const vminus = cfg.vref === "ext+-";
     if (b.vref.kind === "vcfg01") writes.push({ reg: "ADCON1", field: "VCFG0", value: vplus ? 1 : 0 }, { reg: "ADCON1", field: "VCFG1", value: vminus ? 1 : 0 });
-    if (b.vref.kind === "vcfg") writes.push({ reg: "ADCON0", field: "VCFG", value: vplus ? 1 : 0 });
+    if (b.vref.kind === "vcfg") writes.push({ reg: b.vref.reg, field: chip.field(b.vref.reg, "VCFG") ? "VCFG" : "VCFG0", value: vplus ? 1 : 0 });
+    // VCFG de 2 bits (16F737, PIC18): bit 0 = VREF+ en su pata, bit 1 = VREF− en su pata
+    if (b.vref.kind === "vcfg2") writes.push({ reg: b.vref.reg, field: "VCFG", value: (vplus ? 1 : 0) | (vminus ? 2 : 0) });
     const claims = channels.map((n) => ({ fn: `AN${n}`, dir: "in", analog: true, label: `canal AN${n}` }));
     if (vplus) claims.push({ fn: "VREF+", dir: "in", analog: true, label: "referencia +" });
     if (vminus) claims.push({ fn: "VREF-", dir: "in", analog: true, label: "referencia −" });
@@ -62,7 +65,7 @@ const ADC = {
     const clocks = calc.adcClocks(ctx.fosc, b.adcsWidth);
     const vrefs = [opt("vdd", "VDD / VSS")];
     if (b.vref.kind !== "vdd") vrefs.push(opt("ext+", "VREF+ externa / VSS"));
-    if (b.vref.kind === "vcfg01" || b.vref.kind === "pcfg") vrefs.push(opt("ext+-", "VREF+ y VREF− externas"));
+    if (b.vref.kind === "vcfg01" || b.vref.kind === "vcfg2" || b.vref.kind === "pcfg") vrefs.push(opt("ext+-", "VREF+ y VREF− externas"));
     return [
       { key: "channels", label: "Canales", type: "channels", options: b.channels.map((c) => opt(c.n, `AN${c.n} (${c.pin})`)), hint: "También se eligen en el Pin Manager." },
       { key: "clock", label: "Reloj de conversión", type: "select", options: [opt("auto", `Automático (${clocks.recommended.label})`), ...clocks.options.map((o) => opt(o.value, `${o.label} — TAD ${calc.formatTime(o.tad)}${o.ok ? "" : " (muy corto)"}`))] },

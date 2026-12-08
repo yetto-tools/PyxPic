@@ -129,9 +129,10 @@ function resolve(chip, cfg) {
       if (internal?.values && !internal.values.some((v) => v.hz === hz)) {
         messages.push({ level: "error", text: `El oscilador interno no da ${calc.formatHz(hz)}; opciones: ${internal.values.map((v) => calc.formatHz(v.hz)).join(", ")}.` });
       }
+      if (internal && internal.confirmed === false) messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} están en su Device Pack sin confirmar con el datasheet: revísalas (oscillator.json).` });
       if (internal?.kind === "ircf") {
         const v = internal.values.find((x) => x.hz === hz);
-        if (v) writes.push({ reg: "OSCCON", field: "IRCF", value: v.ircf });
+        if (v) writes.push({ reg: "OSCCON", field: internal.field || "IRCF", value: v.ircf });
         if (internal.scs) writes.push({ reg: "OSCCON", field: "SCS", value: 0 });
       }
     }

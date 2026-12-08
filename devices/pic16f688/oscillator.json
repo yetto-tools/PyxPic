@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS41202/DS41203/DS41249 registro OSCCON (IOSCF/IRCF<2:0>): esquema de familia aportado por el usuario, sin página; confírmalo"
+  ],
+  "internal": {
+    "fosc": "INTOSCIO",
+    "reset_hz": 31000,
+    "reset_ircf": 0,
+    "frequencies": [
+      {
+        "hz": 31000,
+        "ircf": 0
+      },
+      {
+        "hz": 125000,
+        "ircf": 1
+      },
+      {
+        "hz": 250000,
+        "ircf": 2
+      },
+      {
+        "hz": 500000,
+        "ircf": 3
+      },
+      {
+        "hz": 1000000,
+        "ircf": 4
+      },
+      {
+        "hz": 2000000,
+        "ircf": 5
+      },
+      {
+        "hz": 4000000,
+        "ircf": 6
+      },
+      {
+        "hz": 8000000,
+        "ircf": 7
+      }
+    ],
+    "confirmed": false
+  },
+  "modes": []
+}

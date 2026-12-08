@@ -73,7 +73,8 @@ function gpioBlock(pins, a) {
     if (!a.has(portReg)) continue;
     const trisReg = id === "IO" ? "TRISIO" : `TRIS${id}`;
     const lat = a.has(`LAT${id}`) ? `LAT${id}` : undefined;
-    ports[id] ||= { id, port: portReg, tris: trisReg, lat, pins: [] };
+    // un puerto con solo RE3 (MCLR, solo entrada) no tiene TRISE en los PIC de 28 patas
+    ports[id] ||= { id, port: portReg, tris: a.has(trisReg) ? trisReg : undefined, lat, pins: [] };
     ports[id].pins.push({
       name: p.name,
       bit: p.bit,
@@ -156,10 +157,13 @@ function oscBlock(name, config, a, pyxpic = {}) {
   let internal;
   if (sources.some((s) => s.kind === "internal")) {
     const freqs = pyxpic.osc?.internal?.frequencies;
-    const ircf = a.field("OSCCON", "IRCF");
+    // el selector de frecuencia: IRCF, o IOSCF en el 16F684/688/636 (mismo campo con otro nombre)
+    const field = ["IRCF", "IOSCF"].find((f) => a.field("OSCCON", f));
+    // frecuencias que el propio Device Pack marca como pendientes de revisar contra el datasheet ("confirmed": false)
+    const confirmed = pyxpic.osc?.internal?.confirmed !== false;
     if (!freqs?.length) internal = { kind: "unknown" };
-    else if (ircf) internal = { kind: "ircf", reg: "OSCCON", values: freqs.map((f) => ({ hz: f.hz, ircf: f.ircf })), scs: !!a.field("OSCCON", "SCS") };
-    else internal = { kind: "fixed", values: freqs.map((f) => ({ hz: f.hz })), calibration: a.has("OSCCAL") ? "OSCCAL" : undefined };
+    else if (field) internal = { kind: "ircf", reg: "OSCCON", field, values: freqs.map((f) => ({ hz: f.hz, ircf: f.ircf })), scs: !!a.field("OSCCON", "SCS"), confirmed };
+    else internal = { kind: "fixed", values: freqs.map((f) => ({ hz: f.hz })), calibration: a.has("OSCCAL") ? "OSCCAL" : undefined, confirmed };
   }
   // límites: solo los del Device Pack (datasheet). El <edc:Oscillator> del .atpack es del simulador de MPLAB y no siempre
   // coincide con el datasheet (40 MHz en el 16F88, que llega a 20 MHz): se guarda como dato pero no se usa para validar.
@@ -183,21 +187,27 @@ function adcBlock(name, pins, gpio, a) {
     const r = a.reg(reg);
     if (!r) continue;
     if (r.fields.ADCS) adcs.push({ reg, field: "ADCS", pos: r.fields.ADCS.pos, width: r.fields.ADCS.width });
-    else if (r.fields.ADCS2 || r.aliases?.ADCS2) {
+    else if (r.fields.ADCS0) {
+      // ADCS0/ADCS1/ADCS2 como bits sueltos (ADCON1 del 16F720/721)
+      for (const f of ["ADCS0", "ADCS1", "ADCS2"].filter((x) => r.fields[x])) adcs.push({ reg, field: f, pos: r.fields[f].pos, width: 1 });
+    } else if (r.fields.ADCS2 || r.aliases?.ADCS2) {
       if (reg === "ADCON1") adcs.push({ reg, field: "ADCS2", pos: a.field(reg, "ADCS2").pos, width: 1 });
     }
   }
   const adcsWidth = adcs.reduce((t, x) => t + x.width, 0);
   let select = { kind: gpio.analog };
   if (gpio.analog === "pcfg") {
-    const table = PCFG.tables.find((t) => t.width === a.field("ADCON1", "PCFG").width && new RegExp(t.devices, "i").test(name));
+    // la tabla de un bit por pata ("mask") vale para cualquier ancho de PCFG (7 bits en el 18F1220, 4 en el 18F1230)
+    const table = PCFG.tables.find((t) => (t.kind === "mask" || t.width === a.field("ADCON1", "PCFG").width) && new RegExp(t.devices, "i").test(name));
     // "mask" (18F1220): un bit por pata ANn, sin tabla; el resto: tabla PCFG → patas analógicas y referencias
     if (table?.kind === "mask") select = { kind: "pcfg-mask", digital: table.digital, source: table.source };
-    else select = table ? { kind: "pcfg", table: table.values, source: table.source } : { kind: "pcfg", unsupported: `No hay tabla PCFG para ${name} en variants/adc-pcfg.json` };
+    else select = table ? { kind: "pcfg", table: table.values, source: table.source, confirmed: table.confirmed !== false } : { kind: "pcfg", unsupported: `No hay tabla PCFG para ${name} en variants/adc-pcfg.json` };
   }
   // referencias: VCFG de 2 bits (PIC18: bit 0 = VREF+ en su pata, bit 1 = VREF- en su pata), VCFG1:VCFG0, VCFG de 1 bit o la tabla PCFG
   const vcfg2 = ["ADCON1", "ADCON0"].find((r) => a.field(r, "VCFG")?.width === 2);
-  const vref = vcfg2 ? { kind: "vcfg2", reg: vcfg2 } : a.has("ADCON1", "VCFG0") ? { kind: "vcfg01", reg: "ADCON1" } : a.has("ADCON0", "VCFG") ? { kind: "vcfg", reg: "ADCON0" } : select.kind === "pcfg" ? { kind: "pcfg" } : { kind: "vdd" };
+  // VCFG de 1 bit en ADCON1 (18F1230: VCFG0, solo VREF+)
+  const vcfg1 = ["ADCON0", "ADCON1"].find((r) => a.field(r, "VCFG")?.width === 1);
+  const vref = vcfg2 ? { kind: "vcfg2", reg: vcfg2 } : a.has("ADCON1", "VCFG1") && a.has("ADCON1", "VCFG0") ? { kind: "vcfg01", reg: "ADCON1" } : vcfg1 ? { kind: "vcfg", reg: vcfg1 } : select.kind === "pcfg" ? { kind: "pcfg" } : { kind: "vdd" };
   const adfm = ["ADCON2", "ADCON1", "ADCON0"].find((r) => a.has(r, "ADFM"));
   // tiempo de adquisición automático (ADCON2.ACQT en PIC18): sin él, el programa espera antes de poner GO
   const acqt = a.field("ADCON2", "ACQT") ? { reg: "ADCON2", width: a.field("ADCON2", "ACQT").width } : undefined;

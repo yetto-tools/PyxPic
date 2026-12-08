@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS40039: oscilador interno fijo de 4 MHz calibrado con OSCCAL (sin OSCCON). Dato aportado por el usuario"
+  ],
+  "internal": {
+    "fosc": "INTRCIO",
+    "reset_hz": 4000000,
+    "reset_ircf": 0,
+    "frequencies": [
+      {
+        "hz": 4000000,
+        "ircf": 0
+      }
+    ]
+  },
+  "modes": []
+}
