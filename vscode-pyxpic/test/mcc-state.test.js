@@ -186,3 +186,57 @@ test("vista: grid, encapsulado y tabla de patas marcan el conflicto; tomlWithSou
   assert.equal(tomlWithSources('[project]\nmain = "main.c"\n'), '[project]\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
   assert.equal(tomlWithSources('sources = ["mcc_generated_files/*.c"]'), undefined);
 });
+
+test("generadores Python y BASIC: SDK en el 16F887, registros en el resto, bloque entre marcas", () => {
+  const gen = require("../mcc/gen");
+  const c = chip("pic16f887");
+  const s = S.newState(c, { language: "python" });
+  S.addModule(s, c, "TMR0");
+  S.addModule(s, c, "EUSART");
+  S.setValue(s, "PINS", "RB0.gpio", "out");
+  const out = gen.generate(c, s, S.resolve(c, s));
+  const py = out.patch["main.py"](undefined);
+  assert.match(py, /from pyxpic\.device import PIC16F887/);
+  assert.match(py, /TMR0\.start\(prescaler=\d+, source=INTERNAL\)/);
+  assert.match(py, /UART\.start\(baud=9600\)/);
+  assert.match(py, /RB0\.output\(\)/);
+  // regenerar respeta el código del usuario y quita las declaraciones repetidas de un main sin marcas
+  const user = `${py}\n# mío\n`;
+  assert.ok(out.patch["main.py"](user).endsWith("# mío\n"));
+  const plain = out.patch["main.py"]('from pyxpic.device import PIC16F887\nCLOCK: Internal\n\ndef main() -> None:\n    pass\n');
+  assert.equal(plain.match(/from pyxpic\.device/g).length, 1);
+  assert.match(out.patch["pyxpic.toml"](undefined, "demo"), /\[target\.mcc\]\nconfig = \{ WDTE = "OFF"/);
+  // en el 16F876A el SDK no tiene timers: TMR0 va por registros
+  const c876 = chip("pic16f876a");
+  const s876 = S.newState(c876, { language: "basic" });
+  S.addModule(s876, c876, "TMR0");
+  S.setValue(s876, "PINS", "RB5.gpio", "out");
+  S.setValue(s876, "PINS", "RB5.name", "LED");
+  const bas = gen.generate(c876, s876, S.resolve(c876, s876)).patch["main.bas"](undefined);
+  assert.match(bas, /DEVICE PIC16F876A/);
+  assert.match(bas, /SYMBOL LED = B\.5/);
+  assert.match(bas, /OPTION_REG\.write \$/);
+  assert.doesNotMatch(bas, /TMR0\.start/);
+});
+
+test("generadores Python y BASIC: PyxPic compila lo generado", { skip: !fs.existsSync(cli) && "sin target/debug/pyxpic" }, () => {
+  const gen = require("../mcc/gen");
+  for (const [name, language, mods] of [["pic16f887", "python", ["TMR0", "PWM1", "ADC", "EUSART", "I2C"]], ["pic16f887", "basic", ["TMR0", "PWM1", "ADC", "EUSART"]], ["pic16f876a", "python", ["TMR1", "PWM2", "ADC", "EUSART", "I2C"]], ["pic16f628a", "basic", ["TMR0", "PWM1", "EUSART"]]]) {
+    const c = chip(name);
+    const s = S.newState(c, { language });
+    for (const m of mods) S.addModule(s, c, m);
+    if (s.modules.TMR0) s.modules.TMR0.interrupt = true;
+    S.setValue(s, "PINS", "RB5.gpio", "out");
+    const out = gen.generate(c, s, S.resolve(c, s));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pyxpic-mcc-"));
+    try {
+      for (const [rel, patch] of Object.entries(out.patch)) fs.writeFileSync(path.join(dir, rel), patch(undefined, "demo"));
+      execFileSync(cli, ["build", out.main, "--devices-dir", path.join(repo, "devices"), "-o", "out.hex"], { cwd: dir, stdio: "pipe" });
+      assert.ok(fs.existsSync(path.join(dir, "out.hex")), `${name} ${language}`);
+    } catch (error) {
+      assert.fail(`${name} ${language}: ${error.stdout || ""}${error.stderr || error.message}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});

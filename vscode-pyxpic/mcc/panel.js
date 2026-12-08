@@ -14,22 +14,7 @@ const calc = require("./calc");
 
 const sha1 = (text) => crypto.createHash("sha1").update(text).digest("hex");
 
-/** Agrega `mcc_generated_files/*.c` a `sources` de pyxpic.toml (o lo crea). Devuelve el texto nuevo o `undefined` si no cambia. */
-function tomlWithSources(text, folderName, main) {
-  const entry = `"${gen.c.DIR}/*.c"`;
-  if (text === undefined) return `[project]\nname = "${folderName}"\nmain = "${main}"\nsources = [${entry}]\n`;
-  if (text.includes(entry)) return undefined;
-  const sources = /^(\s*sources\s*=\s*\[)([^\]]*)\]/m.exec(text);
-  if (sources) {
-    const inner = sources[2].trim();
-    return text.replace(sources[0], `${sources[1]}${inner ? `${inner.replace(/,\s*$/, "")}, ` : ""}${entry}]`);
-  }
-  const mainLine = /^\s*main\s*=.*$/m.exec(text);
-  if (mainLine) return text.replace(mainLine[0], `${mainLine[0]}\nsources = [${entry}]`);
-  const project = /^\[project\]\s*$/m.exec(text);
-  if (project) return text.replace(project[0], `${project[0]}\nsources = [${entry}]`);
-  return `[project]\nsources = [${entry}]\n\n${text}`;
-}
+const tomlWithSources = gen.tomlWithSources;
 
 function register(vscode, context, deps = {}) {
   const panels = new Map();
@@ -286,17 +271,19 @@ function register(vscode, context, deps = {}) {
       written.push(rel);
     }
     // archivos generados antes que ya no corresponden (se quitó un periférico)
-    const stale = Object.keys(state.generated).filter((rel) => !(rel in out.files) && rel.startsWith(`${out.dir}/`));
+    const stale = out.dir ? Object.keys(state.generated).filter((rel) => !(rel in out.files) && rel.startsWith(`${out.dir}/`)) : [];
     for (const rel of stale) {
       fs.rmSync(path.join(folder, rel), { force: true });
       delete state.generated[rel];
     }
-    if (out.toml) {
-      const tomlFile = path.join(folder, "pyxpic.toml");
-      const next = tomlWithSources(fs.existsSync(tomlFile) ? fs.readFileSync(tomlFile, "utf8") : undefined, path.basename(folder), out.main);
-      if (next) {
-        fs.writeFileSync(tomlFile, next);
-        written.push("pyxpic.toml");
+    // pyxpic.toml y el bloque del programa en Python/BASIC: se modifican en su lugar
+    for (const [rel, patch] of Object.entries(out.patch || {})) {
+      const file = path.join(folder, rel);
+      const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+      const next = patch(current, path.basename(folder));
+      if (next !== undefined && next !== current) {
+        fs.writeFileSync(file, next);
+        written.push(rel);
       }
     }
     save(session);
