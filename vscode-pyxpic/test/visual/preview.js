@@ -24,6 +24,17 @@ const SCENARIOS = {
   "18f4550-tqfp": { device: "pic18f4550", setup: (c, s) => { s.package = "TQFP44"; } },
   "18f452-plcc": { device: "pic18f452", setup: (c, s) => { s.package = "PLCC44"; } },
   "18f1220-qfn": { device: "pic18f1220", setup: (c, s) => { s.package = "QFN28"; } },
+  // PIC18 con PLL: cristal de 20 MHz → PLLDIV 5 → 96 MHz → CPUDIV 2 = 48 MHz
+  "18f4550-pll": {
+    device: "pic18f4550",
+    setup: (c, s) => {
+      S.setValue(s, "SYSTEM", "clock.source", "HSPLL_HS");
+      S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+      S.SYSTEM.fitClock(c, s.system);
+      s.system.config.CPUDIV = "OSC1_PLL2";
+      s.system.config.USBDIV = "2";
+    },
+  },
   // PIC18: interrupciones con prioridad alta/baja (dos vectores)
   "18f4550-prioridades": {
     device: "pic18f4550",

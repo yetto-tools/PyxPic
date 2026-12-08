@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS30485B tabla 23-4 (p.271), parámetro 1A: EC DC–40 MHz, HS 4 MHz–25 MHz, HSPLL 4 MHz–10 MHz"
+  ],
+  "internal": null,
+  "modes": [
+    {
+      "mode": "EC",
+      "fosc": "ECIO",
+      "fosc_all": [
+        "ECIO",
+        "EC"
+      ],
+      "sources": [
+        "External"
+      ],
+      "min_hz": 1,
+      "max_hz": 40000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "fosc_all": [
+        "HS"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 25000000,
+      "pins": []
+    },
+    {
+      "mode": "HSPLL",
+      "fosc": "HSPLL",
+      "fosc_all": [
+        "HSPLL"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 10000000,
+      "pins": []
+    }
+  ]
+}

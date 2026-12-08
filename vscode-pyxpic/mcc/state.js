@@ -206,6 +206,8 @@ function resolve(chip, state) {
     for (const m of results[id].messages || []) messages.push({ module: id, ...m });
   };
   run("SYSTEM", SYSTEM, state.system);
+  // con PLL o divisores de CPU (PIC18) Fosc no es la frecuencia de entrada: los periféricos usan la que calcula SYSTEM
+  if (results.SYSTEM.data?.fosc) ctx.fosc = results.SYSTEM.data.fosc;
   for (const id of resolutionOrder(chip, state)) run(id, moduleById(chip, id), state.modules[id]);
   for (const id of Object.keys(state.modules)) if (!moduleById(chip, id)) messages.push({ level: "error", module: id, text: `${id} no existe en ${chip.device}; quítalo.` });
   run("PINS", PINS, state.pins);

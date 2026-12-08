@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "sources": [
-    "DS41232 registro OSCCON (IOSCF<2:0>): esquema de familia aportado por el usuario, sin página; confírmalo"
+    "DS41232D (PIC16F636/639) registro OSCCON, p.38 del PDF: IRCF<2:0> 111 = 8 MHz … 000 = 31 kHz (LFINTOSC)"
   ],
   "internal": {
     "fosc": "INTOSCIO",
@@ -40,8 +40,7 @@
         "hz": 8000000,
         "ircf": 7
       }
-    ],
-    "confirmed": false
+    ]
   },
   "modes": []
 }

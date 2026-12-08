@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: fases A a D hechas; E pendiente; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A a E hechas; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -59,7 +59,8 @@ módulos; TMR0 de 8/16 bits, TMR3, prioridades, INT0-2, EUSART con BAUDCON, ECCP
 (`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados
 para PIC18.
 
-**E · Reloj con PLL y límites eléctricos** (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
+**E · Reloj con PLL y límites eléctricos** (hecha la parte del reloj: rangos del parámetro 1A de 108 PIC18 leídos de 22
+datasheets; Fosc con PLLDIV/96 MHz/CPUDIV en el 18F4550 y HSPLL ×4 en el resto; los datos eléctricos de PIC18 quedan pendientes) (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
 PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
 
 **F · Package View con varios encapsulados** (selector y dibujo hechos; falta TQFP/QFN de PIC16): solo se ofrecen los encapsulados con datos válidos (cada pata de 1 a N una vez); si el PIC tiene uno, no hay selector; un proyecto con un encapsulado que ya no existe vuelve al primero. selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "sources": [
-    "DS41202/DS41203/DS41249 registro OSCCON (IOSCF/IRCF<2:0>): esquema de familia aportado por el usuario, sin página; confírmalo"
+    "DS41202F (PIC16F684) registro OSCCON, p.22 del PDF: IRCF<2:0> (IOSCF en el EDC) 111 = 8 MHz … 000 = 31 kHz (LFINTOSC)"
   ],
   "internal": {
     "fosc": "INTOSCIO",
@@ -40,8 +40,7 @@
         "hz": 8000000,
         "ircf": 7
       }
-    ],
-    "confirmed": false
+    ]
   },
   "modes": []
 }

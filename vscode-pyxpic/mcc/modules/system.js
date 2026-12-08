@@ -6,8 +6,41 @@
 const calc = require("../calc");
 const { opt, header, banner, regWrite } = require("./util");
 
-/** El modo de la tabla de límites para una fuente de FOSC: el cristal (LP/XT/HS), EC o RC. */
-const modeOf = (source) => (source?.kind === "crystal" ? source.crystal : source?.kind === "external" ? "EC" : source?.kind === "rc" ? "RC" : undefined);
+/** El modo de la tabla de límites para una fuente de FOSC: el cristal (LP/XT/HS, o HSPLL/XTPLL con PLL), EC o RC. */
+const modeOf = (source) => (source?.kind === "crystal" ? `${source.crystal}${source.pll ? "PLL" : ""}` : source?.kind === "external" ? "EC" : source?.kind === "rc" ? "RC" : undefined);
+
+/**
+ * La frecuencia del sistema (Fosc) a partir de la entrada (cristal o reloj externo) y los fusibles:
+ * - 18F2455/4550 (PLLDIV y CPUDIV): con PLL, cristal ÷ PLLDIV = 4 MHz → PLL de 96 MHz → ÷ CPUDIV; sin PLL, el oscilador
+ *   primario ÷ CPUDIV (DS39632E 2.2.5: "a fixed 96 MHz reference clock from a fixed 4 MHz input").
+ * - HSPLL del resto de PIC18: entrada × 4 (DS39631 2.5.1: "multiplies the oscillator output frequency by 4").
+ * - Sin PLL ni divisores (gama media, oscilador interno): Fosc = entrada.
+ */
+function clockTree(chip, source, hz, setting) {
+  const f = calc.formatHz;
+  const messages = [];
+  if (!source || source.kind === "internal") return { fosc: hz, steps: [], messages };
+  const cpudiv = /^OSC(\d)_PLL(\d)$/.exec(setting("CPUDIV") || "");
+  const plldiv = setting("PLLDIV");
+  if (cpudiv && plldiv !== undefined) {
+    const primary = Number(cpudiv[1]);
+    const post = Number(cpudiv[2]);
+    if (source.pll) {
+      const n = Number(plldiv);
+      const pllIn = hz / n;
+      if (Math.abs(pllIn - 4e6) > 1) {
+        const field = chip.config.flatMap((w) => w.fields).find((x) => x.name === "PLLDIV");
+        const good = field?.values.find((v) => Math.abs(hz / Number(v.name) - 4e6) < 1);
+        messages.push({ level: "error", text: `El PLL necesita 4 MHz a su entrada: ${f(hz)} ÷ ${n} (PLLDIV) da ${f(pllIn)}. ${good ? `Usa PLLDIV = ${good.name} (${good.desc || `÷${good.name}`}).` : `Con ${f(hz)} ningún PLLDIV da 4 MHz: usa un cristal múltiplo de 4 MHz (4, 8, 12, 16, 20, 24, 40 o 48 MHz).`}` });
+      }
+      const usb = setting("USBDIV") === "2" ? "96 MHz ÷ 2 = 48 MHz (USBDIV)" : undefined;
+      return { fosc: 96e6 / post, steps: [`${f(hz)} ÷ ${n} (PLLDIV) = ${f(pllIn)}`, "PLL → 96 MHz", `÷ ${post} (CPUDIV) = ${f(96e6 / post)}`], messages, usb };
+    }
+    return { fosc: hz / primary, steps: primary > 1 ? [`${f(hz)} ÷ ${primary} (CPUDIV) = ${f(hz / primary)}`] : [], messages };
+  }
+  if (source.pll) return { fosc: hz * 4, steps: [`${f(hz)} × 4 (PLL) = ${f(hz * 4)}`], messages };
+  return { fosc: hz, steps: [], messages };
+}
 
 /**
  * El rango seguro de frecuencia de una fuente según el datasheet del PIC (`chip.blocks.osc.limits`), recortado al máximo
@@ -42,10 +75,22 @@ function fitClock(chip, cfg) {
     return undefined;
   }
   const range = rangeFor(chip, source);
-  if (!range || (hz >= range.min && hz <= range.max)) return undefined;
-  const options = fitting(range);
-  cfg.clock.hz = options.length ? options.reduce((best, h) => (Math.abs(h - hz) < Math.abs(best - hz) ? h : best)) : Math.min(Math.max(hz, range.min), range.max);
-  return calc.formatHz(cfg.clock.hz);
+  let changed;
+  if (range && !(hz >= range.min && hz <= range.max)) {
+    const options = fitting(range);
+    cfg.clock.hz = options.length ? options.reduce((best, h) => (Math.abs(h - hz) < Math.abs(best - hz) ? h : best)) : Math.min(Math.max(hz, range.min), range.max);
+    changed = calc.formatHz(cfg.clock.hz);
+  }
+  // 18F4550: con PLL, PLLDIV tiene que dejar 4 MHz a la entrada del PLL
+  const plldiv = chip.config.flatMap((w) => w.fields).find((x) => x.name === "PLLDIV");
+  if (source?.pll && plldiv) {
+    const good = plldiv.values.find((v) => Math.abs(Number(cfg.clock.hz) / Number(v.name) - 4e6) < 1);
+    if (good && cfg.config.PLLDIV !== good.name) {
+      cfg.config.PLLDIV = good.name;
+      changed = `${changed ? `${changed} y ` : ""}PLLDIV = ${good.name}`;
+    }
+  }
+  return changed;
 }
 
 /** El nombre del campo de configuración del oscilador (FOSC, FOSC0...): lo fija la fuente de reloj. */
@@ -145,7 +190,13 @@ function resolve(chip, cfg) {
     claims.push({ fn: chip.pinFor("PGC") ? "PGC" : "ICSPCLK", dir: "in", label: "depurador" }, { fn: chip.pinFor("PGD") ? "PGD" : "ICSPDAT", dir: "in", label: "depurador" });
   }
   if (setting("WDTE") === "ON") messages.push({ level: "warning", text: "El watchdog está encendido: el programa tiene que llamar a CLRWDT() con regularidad o el PIC se reinicia." });
-  const electrical = checkSupply(chip, cfg, hz, setting, source);
+  // Fosc: con PLL o con divisores de CPU no es la frecuencia de entrada
+  const tree = clockTree(chip, source, hz, setting);
+  const fosc = tree.fosc;
+  messages.push(...tree.messages);
+  const lim = chip.blocks.osc.limits;
+  if (lim && fosc > lim.max && fosc !== hz) messages.push({ level: "error", text: `Fosc = ${calc.formatHz(fosc)} supera el máximo de ${chip.device}: ${calc.formatHz(lim.max)} (${shortRef(lim.source)}).` });
+  const electrical = checkSupply(chip, cfg, fosc, setting, source);
   // del .ini de XC8 del .atpack: erratas de silicio que el compilador ya corrige
   if (chip.xc8?.errata?.length) messages.push({ level: "info", text: `XC8 corrige solo estas erratas de silicio de ${chip.device}: ${chip.xc8.errata.join(", ")} (el detalle está en Erratas).` });  messages.push(...electrical.messages);
   return {
@@ -153,8 +204,9 @@ function resolve(chip, cfg) {
     writes,
     init: writes.length ? ["OSCCON"] : [],
     info: [
-      { group: "Reloj", label: "Frecuencia del sistema", value: calc.formatHz(hz), detail: "Fosc", emphasis: true },
-      { group: "Reloj", label: "Ciclo de instrucción", value: calc.formatTime(calc.tcy(hz)), detail: `Fosc/4 · ${calc.formatHz(hz / 4)} (MIPS)` },
+      { group: "Reloj", label: "Frecuencia del sistema", value: calc.formatHz(fosc), detail: tree.steps.length ? tree.steps.join(" → ") : "Fosc", emphasis: true },
+      { group: "Reloj", label: "Ciclo de instrucción", value: calc.formatTime(calc.tcy(fosc)), detail: `Fosc/4 · ${calc.formatHz(fosc / 4)} (MIPS)` },
+      ...(tree.usb ? [{ group: "Reloj", label: "Reloj del USB", value: "48 MHz", detail: tree.usb }] : []),
       ...electrical.info,
       ...capacitorInfo(chip, cfg, source, hz),
       ...words.map((w) => ({ group: "Configuración", label: `${w.name} @ 0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: "Ver Configuration Bits", tab: "config", mono: true })),
@@ -162,7 +214,7 @@ function resolve(chip, cfg) {
       ...(chip.deviceId?.value !== undefined ? [{ group: "Configuración", label: "Device ID", value: `0x${chip.deviceId.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: chip.deviceId.revisions.length ? `revisiones de silicio: ${chip.deviceId.revisions.map((r) => r.rev).join(", ")}` : "lo lee el programador para identificar el PIC", source: "EDC del .atpack", mono: true }] : []),
     ],
     messages,
-    data: { hz, source, words },
+    data: { hz, fosc, source, words },
   };
 }
 
@@ -330,7 +382,7 @@ function c(chip, cfg, ctx, r) {
   const pragmas = words.map((w) => `// ${w.name} @ 0x${w.address.toString(16).toUpperCase()}\n${w.settings.map((s) => `#pragma config ${s.field} = ${s.value}${" ".repeat(Math.max(1, 28 - s.field.length - s.value.length))}// ${s.desc}`).join("\n")}`).join("\n\n");
   const osc = r.init.length ? r.init.map((reg) => regWrite(ctx, reg)).join("\n") : "    // el reloj lo fijan los bits de configuración (FOSC); no hay registros que escribir";
   return {
-    "device_config.h": header("device_config.h", "Frecuencia del reloj para __delay_ms() y __delay_us()", ctx, `#define _XTAL_FREQ ${r.data.hz}`, []),
+    "device_config.h": header("device_config.h", "Frecuencia del reloj para __delay_ms() y __delay_us()", ctx, `#define _XTAL_FREQ ${r.data.fosc ?? r.data.hz}`, []),
     "device_config.c": `${banner("device_config.c", "Bits de configuración", ctx)}${pragmas}\n`,
     oscillator: `void OSCILLATOR_Initialize(void)\n{\n${osc}\n}\n`,
   };

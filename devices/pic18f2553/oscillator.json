@@ -1,9 +1,83 @@
 {
   "schema_version": 1,
   "sources": [
-    "DS39632E registro 2-2 OSCCON (p.33): IRCF<2:0> 111 = 8 MHz … 001 = 125 kHz, 000 = 31 kHz (INTOSC/256 o INTRC). DS39887C (complemento) remite al DS39632 para el oscilador"
+    "DS39632E registro 2-2 OSCCON (p.33): IRCF<2:0> 111 = 8 MHz … 001 = 125 kHz, 000 = 31 kHz (INTOSC/256 o INTRC). DS39887C (complemento) remite al DS39632 para el oscilador",
+    "DS39632E tabla 28-8 (p.388), parámetro 1A: EC DC–48 MHz, XT 200 kHz–1 MHz, XTPLL 200 kHz–1 MHz, HS 4 MHz–25 MHz, HSPLL 4 MHz–24 MHz (el complemento remite a PIC18F2455-4550)"
   ],
-  "modes": [],
+  "modes": [
+    {
+      "mode": "EC",
+      "fosc": "ECPLL_EC",
+      "fosc_all": [
+        "ECPLL_EC",
+        "ECPLLIO_EC",
+        "EC_EC",
+        "ECIO_EC"
+      ],
+      "sources": [
+        "External"
+      ],
+      "min_hz": 1,
+      "max_hz": 48000000,
+      "pins": []
+    },
+    {
+      "mode": "XT",
+      "fosc": "XT_XT",
+      "fosc_all": [
+        "XT_XT"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 200000,
+      "max_hz": 1000000,
+      "pins": []
+    },
+    {
+      "mode": "XTPLL",
+      "fosc": "XTPLL_XT",
+      "fosc_all": [
+        "XTPLL_XT"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 200000,
+      "max_hz": 1000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "fosc_all": [
+        "HS"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 25000000,
+      "pins": []
+    },
+    {
+      "mode": "HSPLL",
+      "fosc": "HSPLL_HS",
+      "fosc_all": [
+        "HSPLL_HS"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 24000000,
+      "pins": []
+    }
+  ],
   "internal": {
     "fosc": "INTOSCIO_EC",
     "reset_hz": 1000000,

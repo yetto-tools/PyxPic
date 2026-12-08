@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "sources": [
-    "DS30498 registro OSCCON (IRCF<2:0>): esquema de familia aportado por el usuario, sin página (000 = 31,25 kHz INTRC); confírmalo"
+    "DS30498D (PIC16F7X7) registro OSCCON, p.38 del PDF: IRCF<2:0> 111 = 8 MHz … 000 = 31,25 kHz"
   ],
   "internal": {
     "fosc": "INTOSCIO",
@@ -40,8 +40,7 @@
         "hz": 8000000,
         "ircf": 7
       }
-    ],
-    "confirmed": false
+    ]
   },
   "modes": []
 }

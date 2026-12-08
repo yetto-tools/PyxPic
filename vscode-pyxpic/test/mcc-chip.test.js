@@ -376,3 +376,38 @@ test("PIC16: TQFP/QFN del datasheet en packages.json; el compilador sigue con su
   const qfn = chip("pic16f876a").packages.find((p) => p.name === "QFN28");
   assert.deepEqual(qfn.pins.filter((p) => p.name === "VSS").map((p) => p.pin), [5, 16]);
 });
+
+test("fase E: Fosc con PLL (18F4550: PLLDIV/96 MHz/CPUDIV; 18F452: HSPLL ×4) y rangos del parámetro 1A", () => {
+  const S = require("../mcc/state");
+  const c = chip("pic18f4550");
+  const s = S.newState(c);
+  // HSPLL con cristal de 20 MHz: PLLDIV se ajusta a 5 (20 / 5 = 4 MHz) y CPUDIV = OSC1_PLL2 da 96 / 2 = 48 MHz
+  s.system.clock.source = "HSPLL_HS";
+  s.system.clock.hz = 20e6;
+  S.SYSTEM.fitClock(c, s.system);
+  assert.equal(s.system.config.PLLDIV, "5");
+  s.system.config.CPUDIV = "OSC1_PLL2";
+  let r = S.resolve(c, s);
+  assert.equal(r.fosc, 48e6);
+  assert.ok(!r.messages.some((m) => m.level === "error"), r.messages.map((m) => m.text).join(" | "));
+  // PLLDIV mal: error que dice cuál usar
+  s.system.config.PLLDIV = "3";
+  r = S.resolve(c, s);
+  assert.ok(r.messages.some((m) => m.level === "error" && /PLLDIV = 5/.test(m.text)));
+  // HS sin PLL a 20 MHz con CPUDIV = OSC2_PLL3: el primario se divide entre 2
+  s.system.clock.source = "HS";
+  s.system.config.CPUDIV = "OSC2_PLL3";
+  assert.equal(S.resolve(c, s).fosc, 10e6);
+  // HSPLL de 24 MHz: dentro del rango (DS39632E tabla 28-8: 4-24 MHz); 25 MHz no
+  assert.deepEqual(c.blocks.osc.limits.modes.HSPLL, [4e6, 24e6]);
+  // 18F452: HSPLL ×4, entrada de 4 a 10 MHz (DS39564C tabla 22-4)
+  const c452 = chip("pic18f452");
+  const s2 = S.newState(c452);
+  s2.system.clock.source = "HSPLL";
+  s2.system.clock.hz = 10e6;
+  const r2 = S.resolve(c452, s2);
+  assert.equal(r2.fosc, 40e6);
+  assert.match(r2.results.SYSTEM.info.find((i) => i.label === "Frecuencia del sistema").detail, /× 4/);
+  s2.system.clock.hz = 12e6;
+  assert.ok(S.resolve(c452, s2).messages.some((m) => m.level === "error" && /HSPLL/.test(m.text)));
+});
