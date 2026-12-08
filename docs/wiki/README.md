@@ -22,7 +22,7 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | Todo documentado, algo sin verificar | 0 |
 | Con datos que faltan | 185 |
 | Probados en hardware | 1 |
-| Código del configurador compilado con XC8 | 6 |
+| Código del configurador compilado con XC8 | 12 |
 | Compilados con pyxpic build | 3 |
 
 ## PIC10F3xx
@@ -153,7 +153,7 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
-| [PIC18F1220](pic/pic18f1220.md) | ✅ | ❌ | ✅ | ✅ | ❌ | unitarias | incompleto |
+| [PIC18F1220](pic/pic18f1220.md) | ✅ | ❌ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
 | [PIC18F1230](pic/pic18f1230.md) | ❌ | ❌ | ✅ | ✅ | ❌ | unitarias | incompleto |
 | [PIC18F1320](pic/pic18f1320.md) | ✅ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F1330](pic/pic18f1330.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
@@ -191,7 +191,7 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC18F2523](pic/pic18f2523.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F2525](pic/pic18f2525.md) | ✅ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F2539](pic/pic18f2539.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F2550](pic/pic18f2550.md) | ✅ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F2550](pic/pic18f2550.md) | ✅ | ❌ | ✅ | ✅ | ❌ | xc8 | incompleto |
 | [PIC18F2553](pic/pic18f2553.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F2580](pic/pic18f2580.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F2585](pic/pic18f2585.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
@@ -207,7 +207,7 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 |---|---|---|---|---|---|---|---|
 | [PIC18F442](pic/pic18f442.md) | ✅ | ❌ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F448](pic/pic18f448.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F452](pic/pic18f452.md) | ✅ | ❌ | — | ✅ | ❌ | unitarias | incompleto |
+| [PIC18F452](pic/pic18f452.md) | ✅ | ❌ | — | ✅ | ❌ | xc8, unitarias | incompleto |
 | [PIC18F458](pic/pic18f458.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
 
 ## PIC18F4xxx
@@ -230,11 +230,11 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC18F4480](pic/pic18f4480.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4510](pic/pic18f4510.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4515](pic/pic18f4515.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F4520](pic/pic18f4520.md) | ✅ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F4520](pic/pic18f4520.md) | ✅ | ❌ | ✅ | ✅ | ❌ | xc8 | incompleto |
 | [PIC18F4523](pic/pic18f4523.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4525](pic/pic18f4525.md) | ✅ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4539](pic/pic18f4539.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F4550](pic/pic18f4550.md) | ✅ | ❌ | ✅ | ✅ | ❌ | unitarias | incompleto |
+| [PIC18F4550](pic/pic18f4550.md) | ✅ | ❌ | ✅ | ✅ | ❌ | xc8, unitarias | incompleto |
 | [PIC18F4553](pic/pic18f4553.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4580](pic/pic18f4580.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F4585](pic/pic18f4585.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
@@ -289,5 +289,5 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC18F8628](pic/pic18f8628.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F8680](pic/pic18f8680.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F8720](pic/pic18f8720.md) | ❌ | ❌ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F8722](pic/pic18f8722.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F8722](pic/pic18f8722.md) | ❌ | ❌ | ✅ | ✅ | ❌ | xc8 | incompleto |
 | [PIC18F8723](pic/pic18f8723.md) | ❌ | ❌ | ✅ | ✅ | ❌ | — | incompleto |
