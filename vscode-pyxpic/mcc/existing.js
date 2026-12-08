@@ -104,7 +104,7 @@ function seed(chip, state, { texts, toml, language }) {
     const f = fields.get(name);
     const v = f?.values.find((x) => x.name === value);
     if (!f || !v) return;
-    if (name === "FOSC") {
+    if (name === chip.blocks.osc.field?.name) {
       if (state.system.clock.source !== value) imported.push(`FOSC = ${value} (${where})`);
       state.system.clock.source = value;
     } else if (state.system.config[name] !== value) {

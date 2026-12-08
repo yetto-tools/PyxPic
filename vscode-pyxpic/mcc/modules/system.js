@@ -48,6 +48,9 @@ function fitClock(chip, cfg) {
   return calc.formatHz(cfg.clock.hz);
 }
 
+/** El nombre del campo de configuración del oscilador (FOSC, FOSC0...): lo fija la fuente de reloj. */
+const oscField = (chip) => chip.blocks.osc.field?.name;
+
 /** El valor (nombre) por omisión de un campo de configuración: el que da la palabra por omisión, con WDT y LVP apagados. */
 function defaultValue(word, field) {
   const prefer = { WDTE: "OFF", LVP: "OFF", DEBUG: "OFF", CP: "OFF", CPD: "OFF", WRT: "OFF" }[field.name];
@@ -63,7 +66,7 @@ function defaults(chip) {
   const source = internal || xt || osc.sources[0];
   const hz = source?.kind === "internal" && osc.internal?.values?.length ? Math.max(...osc.internal.values.map((v) => v.hz)) : 4e6;
   const config = {};
-  for (const word of chip.config) for (const f of word.fields) if (f.name !== "FOSC" && !f.hidden) config[f.name] = defaultValue(word, f);
+  for (const word of chip.config) for (const f of word.fields) if (f.name !== oscField(chip) && !f.hidden) config[f.name] = defaultValue(word, f);
   return { clock: { source: source?.value, hz, vdd: 5 }, config };
 }
 
@@ -73,7 +76,7 @@ function configWords(chip, cfg) {
     let value = word.default ?? 0x3fff;
     const settings = [];
     for (const f of word.fields) {
-      const name = f.name === "FOSC" ? cfg.clock.source : cfg.config[f.name] ?? defaultValue(word, f);
+      const name = f.name === oscField(chip) ? cfg.clock.source : cfg.config[f.name] ?? defaultValue(word, f);
       const v = f.values.find((x) => x.name === name) || f.values.find((x) => x.name === defaultValue(word, f));
       if (!v) continue;
       value = (value & ~(f.mask << f.pos)) | ((v.value & f.mask) << f.pos);
@@ -289,7 +292,7 @@ function form(chip, cfg) {
     // reloj de otro circuito en OSC1 con un modo de cristal (figura 14-2 en el 16F87XA): solo si el datasheet lo admite
     ...(source?.kind === "crystal" && chip.datasheet?.external_clock?.modes.includes(source.crystal) ? [{ key: "clock.external", label: `Señal de reloj externa en OSC1, sin cristal (OSC2 abierta · figura ${chip.datasheet.external_clock.figure}, p.${chip.datasheet.external_clock.page})`, type: "bool", value: !!cfg.clock.external }] : []),
   ];
-  const settings = chip.config.flatMap((w) => w.fields.filter((f) => !f.hidden && f.name !== "FOSC").map((f) => ({ f, word: w })));
+  const settings = chip.config.flatMap((w) => w.fields.filter((f) => !f.hidden && f.name !== oscField(chip)).map((f) => ({ f, word: w })));
   const grouped = new Map(GROUPS.map((g) => [g.title, []]));
   grouped.set("Otros", []);
   for (const s of settings) grouped.get(GROUPS.find((g) => g.match.test(s.f.name))?.title || "Otros").push(s);

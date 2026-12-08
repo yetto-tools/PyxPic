@@ -374,3 +374,34 @@ test("16F887: el VDD mínimo depende de la frecuencia (figura 17-1, D001-D001D) 
   assert.equal(vbor({ BOR4V: "BOR21V" }).value, "2.0–2.2 V");
   assert.ok(check("INTRC_NOCLKOUT", 8e6, 3.3, { BOR4V: "BOR40V" }).messages.some((m) => /puede quedarse reiniciando/.test(m.text)));
 });
+
+test("analógico: filas de la Grid View para comparadores, CVREF y VREF del ADC; DAC solo donde existe", () => {
+  const { buildView } = require("../mcc/view");
+  const G = require("../mcc/gen/c");
+  const c = chip("pic16f887");
+  const s = S.newState(c);
+  for (const m of ["ADC", "CMP", "VREF"]) S.addModule(s, c, m);
+  const rows = () => buildView(c, s, S.resolve(c, s)).grid.rows;
+  const fns = rows().map((r) => `${r.module}:${r.fn}`);
+  for (const f of ["ADC:VREF+", "ADC:VREF−", "CMP:C1 IN−", "CMP:C1 IN+", "CMP:C1OUT", "CMP:C2 IN−", "VREF:CVREF"]) assert.ok(fns.includes(f), f);
+  // elegir C12IN2- (RB3) para C1 desde la Grid View
+  const inMinus = rows().find((r) => r.fn === "C1 IN−");
+  const pin = c.pinFor("C12IN2-").name;
+  for (const [k, v] of Object.entries(inMinus.cellActions[pin].values)) S.setValue(s, inMinus.cellActions[pin].target, k, v);
+  assert.equal(s.modules.CMP.c1ch, 2);
+  assert.equal(rows().find((r) => r.fn === "C1 IN−").cells[pin], "selected");
+  // el DAC solo aparece en los PIC que lo tienen (12F752 sí, 16F887 no, 16F753 sin soporte por su DACR en dos registros)
+  assert.ok(!S.catalogFor(c).some((m) => m.id === "DAC"));
+  const c752 = chip("pic12f752");
+  assert.deepEqual(c752.blocks.gpio.ports.map((p) => p.pins.length), [6], "las patas del 12F752 se reconocen aunque el EDC ponga ICSPCLK primero");
+  assert.equal(c752.blocks.osc.sources.find((x) => x.value === "INT").kind, "internal");
+  const s752 = S.newState(c752);
+  assert.equal(S.addModule(s752, c752, "DAC"), undefined);
+  s752.modules.DAC.output = true;
+  const r = S.resolve(c752, s752);
+  assert.ok(!r.messages.some((m) => m.level === "error"), JSON.stringify(r.messages));
+  const dac = G.generate(c752, s752, r)["mcc_generated_files/dac.c"];
+  assert.match(dac, /DACCON0 = 0xA0;/);
+  assert.match(dac, /void DAC_SetOutput\(uint8_t inputData\)/);
+  assert.ok(require("../mcc/chip").deviceResources(chip("pic16f753")).find((x) => x.id === "DAC").unsupported);
+});

@@ -137,7 +137,7 @@ function plan(chip, state, resolved) {
   }
   if (r.EXT_INT) interrupts.push("INT");
   if (state.modules.EUSART?.interrupt || state.modules.ADC?.interrupt) interrupts.push("PERIFERICO");
-  const config = (r.SYSTEM.data.words || []).flatMap((w) => w.settings).filter((s) => s.field !== "FOSC");
+  const config = (r.SYSTEM.data.words || []).flatMap((w) => w.settings).filter((s) => s.field !== chip.blocks.osc.field?.name);
   // los registros que se nombran (escrituras, bits y banderas de la rutina de interrupción), sin repetir
   const regNames = [...new Set([...regs.map((x) => x.reg), ...flags.map((f) => f.reg)])];
   return { device: chip.device, clock, pins, calls, imports, regs, regNames, interrupts, isrTimers, flags, config, pwm };

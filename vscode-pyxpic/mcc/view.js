@@ -64,10 +64,14 @@ function grid(chip, state, resolved) {
     for (const ch of chip.blocks.adc.channels) cells[ch.pin] = conflicts.has(ch.pin) && chosen.has(ch.n) ? "conflict" : chosen.has(ch.n) ? "selected" : "available";
     rows.push({ module: "ADC", fn: "ANx", dir: "input", action: { kind: "adc" }, cells, labels: Object.fromEntries(chip.blocks.adc.channels.map((c) => [c.pin, `AN${c.n}`])) });
   }
+  // las patas analógicas que se eligen con un clic: VREF± del ADC, comparadores, CVREF y DAC (solo si el chip los tiene)
+  const interactive = analogRows(chip, state, resolved, conflicts);
+  rows.push(...interactive.rows);
   for (const [module, r] of Object.entries(resolved.results)) {
     if (module === "PINS") continue;
     for (const c of r.claims || []) {
       if (module === "ADC" && /^AN\d+$/.test(c.fn)) continue;
+      if (interactive.covers(module, c.fn)) continue;
       const pin = chip.pinFor(c.fn);
       if (!pin) continue;
       // como en MCC, lo del System Module se agrupa en OSC, RESET y Programming
@@ -145,6 +149,61 @@ function pinOptions(chip, state, resolved, pin, claims) {
   // sin repetir la misma acción (T1OSO y T1OSI llevan a lo mismo)
   const all = [...free, ...out];
   return all.filter((o, i) => all.findIndex((x) => JSON.stringify(x.action) === JSON.stringify(o.action) && x.label === o.label) === i);
+}
+
+/**
+ * Filas de la Grid View para lo analógico, cada celda con su acción (`cellActions`): elegir la entrada − de un
+ * comparador entre C12IN0-…C12IN3-, su entrada + (pata o CVREF), sacar su salida, las referencias externas del ADC, la
+ * salida de CVREF y la del DAC. Solo aparecen si el chip tiene el bloque y el módulo está agregado.
+ */
+function analogRows(chip, state, resolved, conflicts) {
+  const rows = [];
+  const covered = new Set();
+  const cell = (pin, on) => (conflicts.has(pin) && on ? "conflict" : on ? "selected" : "available");
+  const add = (module, fn, dir, entries, label) => {
+    const cells = {};
+    const cellActions = {};
+    const labels = {};
+    for (const e of entries) {
+      covered.add(`${module}:${e.fn}`);
+      const pin = chip.pinFor(e.fn);
+      if (!pin?.port) continue;
+      cells[pin.name] = cell(pin.name, e.on);
+      cellActions[pin.name] = { kind: "set", target: module, values: e.values };
+      labels[pin.name] = e.fn;
+    }
+    if (Object.keys(cells).length) rows.push({ module, fn, dir, cells, cellActions, labels, label });
+  };
+  const adc = state.modules.ADC && chip.blocks.adc;
+  if (adc) {
+    const d = resolved.results.ADC?.data || {};
+    const kind = adc.vref.kind;
+    if (kind !== "vdd") add("ADC", "VREF+", "input", [{ fn: "VREF+", on: !!d.vplus, values: { vref: d.vplus ? "vdd" : d.vminus ? "ext+-" : "ext+" } }], "referencia + externa");
+    if (kind === "vcfg01" || kind === "pcfg") add("ADC", "VREF−", "input", [{ fn: "VREF-", on: !!d.vminus, values: { vref: d.vminus ? "ext+" : "ext+-" } }], "referencia − externa (también usa VREF+)");
+  }
+  const cmp = state.modules.CMP && chip.blocks.comparator;
+  if (cmp?.kind === "cmxcon0") {
+    const cfg = state.modules.CMP;
+    for (const n of [1, 2].filter((x) => chip.has(`CM${x}CON0`))) {
+      const on = !!cfg[`c${n}`];
+      const ch = Number(cfg[`c${n}ch`]);
+      add("CMP", `C${n} IN−`, "input", [0, 1, 2, 3].map((k) => ({ fn: `C12IN${k}-`, on: on && ch === k, values: on && ch === k ? { [`c${n}`]: false } : { [`c${n}`]: true, [`c${n}ch`]: k } })), "entrada inversora");
+      const pinRef = cfg[`c${n}ref`] !== "cvref";
+      add("CMP", `C${n} IN+`, "input", [{ fn: `C${n}IN+`, on: on && pinRef, values: on && pinRef ? { [`c${n}ref`]: "cvref" } : { [`c${n}`]: true, [`c${n}ref`]: "pin" } }], "entrada no inversora (sin pata: CVREF interna)");
+      const oe = !!cfg[`c${n}oe`];
+      add("CMP", `C${n}OUT`, "output", [{ fn: `C${n}OUT`, on: on && oe, values: { [`c${n}`]: true, [`c${n}oe`]: !(on && oe) } }], "salida del comparador");
+    }
+  }
+  if (state.modules.VREF && chip.blocks.vref) {
+    const fn = chip.pinFor("CVREF") ? "CVREF" : "VREF";
+    const out = !!state.modules.VREF.output;
+    add("VREF", fn, "output", [{ fn, on: out, values: { output: !out } }], "salida de la referencia de voltaje");
+  }
+  if (state.modules.DAC && chip.blocks.dac) {
+    const out = !!state.modules.DAC.output;
+    add("DAC", "DACOUT", "output", [{ fn: "DACOUT", on: out, values: { output: !out } }], "salida del DAC");
+  }
+  return { rows, covers: (module, fn) => covered.has(`${module}:${fn}`) };
 }
 
 /** Las patas del encapsulado con su uso, para la Package View. */

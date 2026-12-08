@@ -379,3 +379,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .messages .warning { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 10%, var(--raised)); }
 .messages .info { border-color: color-mix(in srgb, var(--info) 40%, transparent); background: color-mix(in srgb, var(--info) 8%, var(--raised)); }
 
+.grid .module-head { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding-right: 2px; }
+.grid .module-link { padding: 3px 4px 3px 8px; border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.grid .module-link:hover { text-decoration-color: currentColor; }
+.grid .module-head .fold { width: auto; padding: 3px 4px; color: var(--muted); }

@@ -330,6 +330,10 @@ function register(vscode, context, deps = {}) {
           S.setValue(state, "SYSTEM", a.key, a.value);
           if (a.key === "clock.source") S.SYSTEM.fitClock(chip, state.system);
           session.selected = "SYSTEM";
+        } else if (a.kind === "set") {
+          // una celda analógica de la Grid View: cambia valores del módulo (canal del comparador, salida, VREF...)
+          for (const [key, value] of Object.entries(a.values || {})) S.setValue(state, a.target, key, value);
+          session.selected = a.target;
         } else if (a.kind === "remove") {
           S.removeModule(state, a.id);
           if (session.selected === a.id) session.selected = "SYSTEM";

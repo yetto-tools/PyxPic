@@ -255,4 +255,80 @@ void INT_DefaultInterruptHandler(void)
   },
 };
 
-module.exports = { CMP, VREF, MEMORY, EXT_INT };
+/**
+ * DAC con la API de MCC (DAC_Initialize, DAC_SetOutput, DAC_GetOutput). Todo sale de los campos del EDC: DACEN, DACOE,
+ * DACPSS y el nivel DACR. Qué fuente es cada valor de DACPSS y qué hacen DACLPS/DACRNG/DACFM está en el datasheet, no en el
+ * .atpack: se eligen por su valor y el nivel se muestra como fracción del rango de referencia, sin inventar voltios.
+ */
+const DAC = {
+  id: "DAC",
+  title: "DAC",
+  group: "Comparador",
+  available: (chip) => !!chip.blocks.dac?.supported,
+  defaults: (chip) => ({ enable: true, level: 2 ** (chip.blocks.dac.bits - 1), output: false, source: 0, extras: {} }),
+  resolve(chip, cfg) {
+    const b = chip.blocks.dac;
+    const max = 2 ** b.bits - 1;
+    const level = Math.max(0, Math.min(max, Math.round(Number(cfg.level) || 0)));
+    const writes = [
+      { reg: b.con, field: "DACEN", value: cfg.enable ? 1 : 0 },
+      { reg: b.con, field: "DACOE", value: cfg.output ? 1 : 0 },
+      { reg: b.level, field: "DACR", value: level },
+    ];
+    if (b.source) writes.push({ reg: b.con, field: b.source, value: Number(cfg.source) & ((1 << b.sourceWidth) - 1) });
+    for (const f of b.extras) writes.push({ reg: b.con, field: f, value: cfg.extras?.[f] ? 1 : 0 });
+    const pin = chip.pinFor("DACOUT");
+    return {
+      claims: cfg.output && pin ? [{ fn: "DACOUT", dir: "out", analog: true, label: "salida del DAC" }] : [],
+      writes,
+      init: [b.con, b.level],
+      info: [
+        { group: "DAC", label: "Nivel", value: `${level} de ${max}`, detail: `${b.bits} bits · ${(100 * level / 2 ** b.bits).toFixed(1)} % del rango de referencia`, emphasis: true },
+        { group: "DAC", label: "Salida", value: cfg.output ? `en ${pin?.name || "DACOUT"}` : "solo interna", detail: cfg.output ? "DACOE = 1: la pata queda como salida analógica" : "para el comparador o el ADC" },
+      ],
+      messages: [{ level: "info", text: "El voltaje del DAC depende de la fuente elegida (DACPSS): qué fuente es cada valor está en el datasheet del PIC (no viene en el .atpack)." }],
+      data: { level, max },
+    };
+  },
+  form(chip, cfg) {
+    const b = chip.blocks.dac;
+    const pin = chip.pinFor("DACOUT");
+    return [
+      { key: "enable", label: "Encender el DAC (DACEN)", type: "bool" },
+      { key: "level", label: `Nivel (DACR, 0 a ${2 ** b.bits - 1})`, type: "number", min: 0, max: 2 ** b.bits - 1 },
+      ...(b.source ? [{ key: "source", label: `Fuente de referencia (${b.source})`, type: "select", options: Array.from({ length: 1 << b.sourceWidth }, (_, i) => opt(i, `${b.source} = ${i}`)), hint: "Qué fuente es cada valor (VDD, VREF+, FVR…) está en el datasheet." }] : []),
+      ...b.extras.map((f) => ({ key: `extras.${f}`, label: `${f} (ver datasheet)`, type: "bool" })),
+      { key: "output", label: `Sacar la salida a la pata${pin ? ` ${pin.name} (DACOUT)` : ""} (DACOE)`, type: "bool" },
+    ];
+  },
+  c(chip, cfg, ctx, r) {
+    const b = chip.blocks.dac;
+    return {
+      "dac.h": header("dac.h", "Convertidor digital-analógico (DAC)", ctx, `#define DAC_MAX ${2 ** b.bits - 1}
+
+void DAC_Initialize(void);
+void DAC_SetOutput(uint8_t inputData);
+uint8_t DAC_GetOutput(void);`),
+      "dac.c": `${banner("dac.c", `DAC de ${b.bits} bits`, ctx)}#include <xc.h>
+#include "dac.h"
+
+void DAC_Initialize(void)
+{
+${r.init.map((reg) => regWrite(ctx, reg)).join("\n")}
+}
+
+void DAC_SetOutput(uint8_t inputData)
+{
+    ${b.level} = (uint8_t)(inputData & DAC_MAX);
+}
+
+uint8_t DAC_GetOutput(void)
+{
+    return (uint8_t)(${b.level} & DAC_MAX);
+}
+`,
+    };
+  },
+};
+
+module.exports = { CMP, VREF, MEMORY, EXT_INT, DAC };

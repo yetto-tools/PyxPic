@@ -9,7 +9,7 @@ const { header, banner } = require("../modules/util");
 const DIR = "mcc_generated_files";
 
 /** Nombre de la función de inicio de cada módulo (como en MCC). */
-const INIT = { TMR0: "TMR0_Initialize", TMR1: "TMR1_Initialize", TMR2: "TMR2_Initialize", ADC: "ADC_Initialize", EUSART: "EUSART_Initialize", I2C: "I2C_Initialize", SPI: "SPI_Initialize", CMP: "CMP_Initialize", VREF: "VREF_Initialize", EXT_INT: "EXT_INT_Initialize" };
+const INIT = { TMR0: "TMR0_Initialize", TMR1: "TMR1_Initialize", TMR2: "TMR2_Initialize", ADC: "ADC_Initialize", EUSART: "EUSART_Initialize", I2C: "I2C_Initialize", SPI: "SPI_Initialize", CMP: "CMP_Initialize", VREF: "VREF_Initialize", DAC: "DAC_Initialize", EXT_INT: "EXT_INT_Initialize" };
 const initName = (id) => INIT[id] || (/^(PWM|CCP)\d$/.test(id) ? `${id}_Initialize` : undefined);
 
 function interruptManager(chip, resolved, ctx) {

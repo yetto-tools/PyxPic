@@ -45,6 +45,20 @@ const SCENARIOS = {
       S.setValue(s, "PINS", "RB1.wpu", true);
     },
   },
+  "887-analogico": {
+    device: "pic16f887",
+    selected: "CMP",
+    tab: "grid",
+    setup: (c, s) => {
+      for (const m of ["ADC", "CMP", "VREF"]) S.addModule(s, c, m);
+      S.setValue(s, "ADC", "channels", [0, 5]);
+      S.setValue(s, "ADC", "vref", "ext+");
+      S.setValue(s, "CMP", "c1ch", 1);
+      S.setValue(s, "CMP", "c1oe", true);
+      S.setValue(s, "VREF", "output", true);
+    },
+  },
+  "12f752-dac": { device: "pic12f752", selected: "DAC", tab: "grid", setup: (c, s) => { S.addModule(s, c, "DAC"); S.setValue(s, "DAC", "output", true); } },
   "876a-eusart": { device: "pic16f876a", selected: "EUSART", setup: (c, s) => S.addModule(s, c, "EUSART") },
 };
 
@@ -108,6 +122,10 @@ function onMessage(session, m) {
       if (a.kind === "gpio") onMessage(session, { type: "grid", action: a, pin: m.pin });
       else if (a.kind === "free") S.freePin(state, chip, m.pin);
       else if (a.kind === "remove") S.removeModule(state, a.id);
+      else if (a.kind === "set") {
+        for (const [k, v] of Object.entries(a.values || {})) S.setValue(state, a.target, k, v);
+        session.selected = a.target;
+      }
       else if (a.kind === "module") {
         if (!state.modules[a.id]) S.addModule(state, chip, a.id);
         for (const [k, v] of Object.entries(a.set || {})) S.setValue(state, a.id, k, v);

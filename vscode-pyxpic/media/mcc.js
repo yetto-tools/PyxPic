@@ -242,6 +242,9 @@
       if (!s) return '<td class="none"></td>';
       const what = rowName(r, c.name);
       const label = `${r.module} ${what} en ${c.name}: ${{ selected: "asignado", locked: "asignado", available: "disponible", conflict: "conflicto" }[s]}`;
+      if (r.cellActions?.[c.name]) {
+        return `<td class="${s}"><button data-cell-row="${i}" data-pin="${esc(c.name)}" aria-pressed="${s === "selected"}" aria-label="${esc(label)}" title="${esc(label)}">${LOCKS[s]}</button></td>`;
+      }
       return r.action
         ? `<td class="${s}"><button data-grid="${i}" data-pin="${esc(c.name)}" aria-pressed="${s === "selected"}" aria-label="${esc(label)}" title="${esc(label)}">${LOCKS[s]}</button></td>`
         : `<td class="${s}" title="${esc(label)}">${LOCKS[s]}</td>`;
@@ -249,7 +252,9 @@
     const body = groups.map((grp) => {
       const key = `grid:${grp.module}`;
       const folded = closed.has(key);
-      const head = `<th scope="rowgroup" class="module" rowspan="${folded ? 1 : grp.rows.length}"><button class="fold" data-fold="${esc(key)}" aria-expanded="${!folded}">${esc(grp.module)}${icon(folded ? "chevronRight" : "chevronDown")}</button></th>`;
+      // el nombre abre la configuración del módulo en el Composer; la flecha pliega sus filas
+      const target = { "Pin Module": "PINS", OSC: "SYSTEM", RESET: "SYSTEM", Programming: "SYSTEM" }[grp.module] || grp.module;
+      const head = `<th scope="rowgroup" class="module" rowspan="${folded ? 1 : grp.rows.length}"><span class="module-head"><button class="module-link" data-select="${esc(target)}" title="Configurar ${esc(grp.module)}">${esc(grp.module)}</button><button class="fold" data-fold="${esc(key)}" aria-expanded="${!folded}" aria-label="${folded ? "Mostrar" : "Ocultar"} las filas de ${esc(grp.module)}">${icon(folded ? "chevronRight" : "chevronDown")}</button></span></th>`;
       if (folded) return `<tr class="folded">${head}<td class="fn" colspan="2">${grp.rows.length} función(es)</td>${cols.map(() => '<td class="none"></td>').join("")}</tr>`;
       return grp.rows.map(({ r, i }, n) => `<tr>${n ? "" : head}<td class="fn" title="${esc(r.label || "")}">${esc(r.fn)}</td><td class="dir">${esc(r.dir || "")}</td>${cols.map((c) => cell(r, i, c)).join("")}</tr>`).join("");
     }).join("");
@@ -374,6 +379,10 @@
       const o = p?.options?.[Number(t.dataset.pinOption)];
       closePopover();
       if (o) post({ type: "pin", pin: p.name, action: o.action });
+    } else if (t.dataset.cellRow !== undefined) {
+      const row = view.grid.rows[Number(t.dataset.cellRow)];
+      const action = row?.cellActions?.[t.dataset.pin];
+      if (action) post({ type: "pin", pin: t.dataset.pin, action });
     } else if (t.dataset.grid !== undefined) {
       const row = view.grid.rows[Number(t.dataset.grid)];
       closePopover();

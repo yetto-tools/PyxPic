@@ -12,8 +12,10 @@ const PCFG = require("./variants/adc-pcfg.json");
 const fnKey = (name) => String(name).replace(/^n(?=[A-Z])/, "").toUpperCase();
 
 function parsePin(raw) {
-  const name = raw.name;
-  const functions = (raw.functions || []).filter((f) => fnKey(f) !== fnKey(name));
+  // el nombre de la pata es el de su puerto (RA1, GP0) aunque el EDC lo traiga después de otra función (ICSPCLK en el 12F752)
+  const all = [raw.name, ...(raw.functions || [])];
+  const name = all.find((n) => /^(R[A-Z]\d|GP\d)$/i.test(n)) || raw.name;
+  const functions = all.filter((f) => fnKey(f) !== fnKey(name));
   const port = /^R([A-Z])(\d)$/i.exec(name);
   const gp = /^GP(\d)$/i.exec(name);
   const keys = [name, ...functions].map(fnKey);
@@ -119,11 +121,13 @@ function oscLimits(pyxpicOsc, pyxpicDevice) {
  * (del oscillator.json del Device Pack: el EDC solo dice que IRCF existe y su ancho, no qué frecuencia da cada valor).
  */
 function oscBlock(name, config, a, pyxpic = {}) {
-  const word = config.find((w) => w.fields.some((f) => f.name === "FOSC"));
-  const fosc = word?.fields.find((f) => f.name === "FOSC");
+  // el campo del oscilador: FOSC en casi todos, FOSC0 en el 12F752 (EC/INT)
+  const isOsc = (f) => /^FOSC\d*$/.test(f.name);
+  const word = config.find((w) => w.fields.some(isOsc));
+  const fosc = word?.fields.find(isOsc);
   const sources = (fosc?.values || []).map((v) => {
     const n = v.name.toUpperCase();
-    const kind = /INT(RC|OSC)/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
+    const kind = /INT(RC|OSC)|^INT$/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
     return { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
   });
   let internal;
@@ -180,6 +184,28 @@ function adcBlock(name, pins, gpio, a) {
   };
 }
 
+/**
+ * El DAC (12F752, 16F707, 16F753…): control en DACCON0/DAC1CON0 y el nivel en el campo DACR. El EDC da los campos y sus
+ * anchos, no qué fuente es cada valor de DACPSS ni qué hacen DACLPS/DACRNG/DACFM (eso está en el datasheet). Con el nivel
+ * repartido en dos registros (DAC1REFH:DAC1REFL del 16F753) la resolución no se puede deducir: queda sin soporte.
+ */
+function dacBlock(a) {
+  const con = a.first("DACCON0", "DAC1CON0");
+  if (!con) return undefined;
+  const level = ["DACCON1", "DAC1REFL", "DAC1REFH"].filter((r) => a.field(r, "DACR"));
+  const source = ["DACPSS", "DACPSS0"].find((f) => a.field(con, f));
+  return {
+    con,
+    level: level[0],
+    bits: level.length === 1 ? a.field(level[0], "DACR").width : undefined,
+    source,
+    sourceWidth: source ? a.field(con, source).width : 0,
+    extras: ["DACLPS", "DACRNG", "DACFM", "DACNSS"].filter((f) => a.field(con, f)),
+    supported: level.length === 1,
+    unsupported: level.length === 1 ? undefined : `El nivel del DAC está repartido en ${level.join(" y ")}: su resolución no viene en el .atpack (va en datasheet.json).`,
+  };
+}
+
 /** Pares habilitación/bandera: INTCON (núcleo) y PIEn/PIRn (periféricos, necesitan PEIE). */
 function interrupts(a, registers) {
   const list = [];
@@ -221,6 +247,7 @@ function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet }
     mssp: sspcon ? { kind: a.has("SSPCON2") ? "MSSP" : "SSP", con: sspcon, i2cMaster: a.has("SSPCON2", "SEN") } : undefined,
     comparator: a.first("CMCON", "CMCON0") ? { kind: "cmcon", reg: a.first("CMCON", "CMCON0") } : a.has("CM1CON0") ? { kind: "cmxcon0", regs: ["CM1CON0", "CM2CON0"].filter((r) => a.has(r)) } : undefined,
     vref: a.first("VRCON", "CVRCON") ? { reg: a.first("VRCON", "CVRCON") } : undefined,
+    dac: dacBlock(a),
     eeprom: edc.memory?.eeprom_bytes && a.has("EECON1") ? { bytes: edc.memory.eeprom_bytes, data: a.first("EEDATA", "EEDAT"), addr: "EEADR" } : undefined,
     extInt: a.has("INTCON", "INTE") ? { edge: a.has("OPTION_REG", "INTEDG") } : undefined,
     wdt: { wdtcon: a.has("WDTCON") },
@@ -264,7 +291,8 @@ function deviceResources(chip) {
     add("MSSP", "SPI", `${b.mssp.kind} (SPI maestro)`, { exclusive: "MSSP" });
   }
   if (b.comparator) add("Comparador", "CMP", "Comparadores");
-  if (b.vref) add("Comparador", "VREF", "Referencia de voltaje");
+  if (b.vref) add("Comparador", "VREF", "Referencia de voltaje (CVREF)");
+  if (b.dac) add("Comparador", "DAC", `DAC (${b.dac.bits ? `${b.dac.bits} bits` : "convertidor D/A"})`, b.dac.supported ? {} : { unsupported: b.dac.unsupported });
   if (b.eeprom) add("Memoria", "MEMORY", `EEPROM (${b.eeprom.bytes} bytes)`);
   if (b.extInt) add("Interrupción", "EXT_INT", "INT (interrupción externa)");
   return list;

@@ -12,7 +12,7 @@ const { ADC } = require("./modules/adc");
 const { EUSART } = require("./modules/eusart");
 const { pwmModule, ccpModule } = require("./modules/ccp");
 const { MSSP_I2C, MSSP_SPI } = require("./modules/mssp");
-const { CMP, VREF, MEMORY, EXT_INT } = require("./modules/misc");
+const { CMP, VREF, MEMORY, EXT_INT, DAC } = require("./modules/misc");
 const { bin, hex } = require("./modules/util");
 
 const FILE = "pyxpic.mcc.json";
@@ -22,7 +22,7 @@ const VERSION = 1;
 function catalogFor(chip) {
   const list = [TMR0, TMR1, TMR2, ADC, EUSART];
   for (const ccp of chip.blocks.ccp) list.push(pwmModule(ccp), ccpModule(ccp));
-  list.push(MSSP_I2C, MSSP_SPI, CMP, VREF, MEMORY, EXT_INT);
+  list.push(MSSP_I2C, MSSP_SPI, CMP, VREF, DAC, MEMORY, EXT_INT);
   return list.filter((m) => m.available(chip));
 }
 
