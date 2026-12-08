@@ -1826,8 +1826,9 @@ impl Lower<'_> {
         match n {
             1 => Ok(UCHAR),
             2 => Ok(UINT),
+            3 => Ok(CType::Int { bits: 24, signed: false }),
             4 => Ok(ULONG),
-            _ => self.unsupported("miembros de 3 bytes"),
+            _ => self.unsupported(&format!("miembros de {n} bytes")),
         }
     }
 

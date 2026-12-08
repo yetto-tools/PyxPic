@@ -1094,7 +1094,7 @@ fn c_files_are_preprocessed_checked_and_built() {
     // la configuracion como en XC8: lo que no se pide queda en 1
     assert_eq!(image.get(0x2007), Some(0x2FF4));
     // un error de C sale con su linea, en texto y en JSON, y no se escribe nada
-    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    __int24 f;\n}\n").unwrap();
+    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    unsigned char **f;\n}\n").unwrap();
     let broken = dir.join("broken.hex");
     let o = pyxpic(&root(), &["build", path, "-o", broken.to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));

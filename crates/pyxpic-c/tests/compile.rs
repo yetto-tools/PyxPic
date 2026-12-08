@@ -443,7 +443,7 @@ fn source_of(body: &str) -> String {
 #[test]
 fn programs_give_the_expected_bytes() {
     let mut wrong = Vec::new();
-    for (name, body, want) in PROGRAMS.iter().chain(std::iter::once(&POINTERS)) {
+    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24]) {
         let got = run(&ours(name, &source_of(body)), name);
         if &got != want {
             wrong.push(format!(
@@ -472,7 +472,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS]).enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24]).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -487,6 +487,42 @@ fn programs_behave_like_the_xc8_build() {
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
+
+/// Enteros de 24 bits de XC8 (#97): aritmetica, signo, division, struct, sizeof y `<stdint.h>`; tambien entra en la comparacion con XC8.
+const INT24: (&str, &str, &[u8]) = (
+    "__int24",
+    r#"
+#include <stdint.h>
+void out24(uint32_t v) { OUT16(v); OUT(v >> 16); }
+#define OUT24(v) out24((uint32_t)(v))
+__int24 a = -100000;
+__uint24 b = 0xABCDEF;
+uint24_t c;
+struct S { uint8_t x; __uint24 y; } s;
+__int24 tri(__int24 p) { return p * 3 - 7; }
+void main(void) {
+    INIT();
+    __int24 n = (__int24)i_de(200) * -300;
+    __uint24 u = b + i_de(0x12);
+    OUT24(n); OUT24(u);
+    OUT24(a + b);
+    OUT24(tri(a));
+    OUT24(b >> 4); OUT24(a >> 3);
+    OUT24(b / i_de(100)); OUT24(a % i_de(77)); OUT24(a / i_de(7));
+    OUT(a < 0); OUT(b > 0x800000); OUT(n < a);
+    s.y = u; c = s.y; OUT24(c);
+    OUT(sizeof(__int24)); OUT(sizeof(s));
+    long l = a; OUT32(l);
+    OUT32((uint32_t)(__uint24)-1);
+    OUT(INT24_MAX == 8388607L);
+    FIN();
+}
+"#,
+    &[
+        0xA0, 0x15, 0xFF, 0x01, 0xCE, 0xAB, 0x4F, 0x47, 0xAA, 0x19, 0x6C, 0xFB, 0xDE, 0xBC, 0x0A, 0x2C, 0xCF, 0xFF, 0xD1, 0xB7, 0x01, 0xCA, 0xFF, 0xFF, 0x33, 0xC8, 0xFF, 0x01, 0x01, 0x00, 0x01, 0xCE,
+        0xAB, 0x03, 0x04, 0x60, 0x79, 0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x01,
+    ],
+);
 
 /// Programa de `__bit` (#98): tambien entra en la comparacion con XC8.
 const BITS: (&str, &str, &[u8]) = (
@@ -600,7 +636,6 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
     let cases: &[(&str, &str)] = &[
         ("uint8_t **p;", "PYC2001"),
         ("struct a { int x; }; void f(struct a v) {} void main(void) {}", "PYC2001"),
-        ("__int24 f; void main(void) {}", "PYC2001"),
         ("void main(void) { goto fin; }", "PYC2017"),
         ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
         ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),

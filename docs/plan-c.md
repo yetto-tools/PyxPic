@@ -69,7 +69,7 @@ También se compararon 296 programas de expresiones aleatorias: 293 iguales. En 
 
 **Biblioteca estándar y `float` (hechos):** `<string.h>`, `<stdlib.h>`, `<ctype.h>`, `<stdio.h>` (`printf`/`sprintf` expandidos al compilar, salida por `putch`, con `%f`), `<limits.h>`, `<math.h>` y `float`/`double` de 32 bits por software; ver `docs/biblioteca-c.md`.
 
-**Todavía no** (error con su línea): punteros a punteros o a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, punteros y arreglos de `float`, enteros de 24 bits y `long long`. Tampoco `pyxpic memory` con `.c`.
+**Todavía no** (error con su línea): punteros a punteros o a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, punteros y arreglos de `float`. (Los enteros de 24 bits, `__int24`/`__uint24`, ya se admiten: #97; `long long` mide 32 bits, como en XC8 para estos PIC.) Tampoco `pyxpic memory` con `.c`.
 
 **`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 2312 palabras y 114 bytes de RAM; XC8, 1613 y 121.
 
