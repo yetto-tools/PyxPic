@@ -141,9 +141,89 @@ fn radix_changes_the_base_of_numbers_without_a_suffix() {
 }
 
 #[test]
-fn directives_that_the_guide_does_not_define_for_14_bit_words_are_rejected_with_a_reason() {
-    for d in ["DDW 1", "DQW 1", "DABS 1,0x20,2"] {
-        let m = errs(d).remove(0).message;
-        assert!(m.contains("no esta implementada") && m.contains("14 bits"), "{d}: {m}");
-    }
+fn ddw_and_dqw_write_two_or_four_words_per_value_least_significant_first() {
+    // medido con pic-as 4.00: DDW 1,0x12341234,'X' -> 0001 0000 1234 1234 0058 0000
+    let a = ok("    DDW 1,0x12341234,'X'
+    DQW 2
+    DDW \"ab\"");
+    let got: Vec<u16> = (0..14).map(|i| w(&a, i)).collect();
+    assert_eq!(got, vec![1, 0, 0x1234, 0x1234, 0x58, 0, 2, 0, 0, 0, 0x61, 0, 0x62, 0]);
+    // una mitad de 16 bits que no cabe en 14 bits es un error (pic-as la escribe entera y el PIC la recortaria)
+    let e = errs("    DDW 0x8005FFFF");
+    assert!(e[0].code == "ASM004" && e[0].message.contains("14 bits"), "{:?}", e);
+}
+
+#[test]
+fn dabs_reserves_memory_that_the_linker_skips_and_defines_the_symbol() {
+    let src = "#include <xc.inc>
+DABS 1,0x20,4,foo
+DABS 0,0x10,4,tbl
+PSECT udata_bank0,class=BANK0,space=1,noexec
+cnt: DS 2
+               PSECT code,class=CODE,delta=2
+start:
+    movlw low(tbl)
+    movwf foo
+    nop
+";
+    let a = assemble_with(src, &env()).unwrap_or_else(|e| panic!("{}", render_errors(&e, "t.s")));
+    // como pic-as: cnt queda tras la reserva, el simbolo vale la direccion dada (en bytes en el espacio de programa) y el codigo
+    // se coloca justo despues de las palabras 8 y 9 reservadas
+    assert_eq!((a.symbols["foo"], a.symbols["tbl"], a.symbols["cnt"], a.symbols["start"]), (0x20, 0x10, 0x24, 0x0A));
+    assert_eq!(w(&a, 0x0A), enc(Inst::Movlw(0x10)));
+    assert_eq!(errs("DABS 2,0x20,1")[0].code, "ASM004");
+    assert_eq!(errs("DLABS 1,0x120,8")[0].code, "ASM002");
+}
+
+#[test]
+fn messg_is_a_note_and_only_inside_active_branches() {
+    let a = ok("    MESSG \"hola\"
+    IF 0
+    MESSG \"no\"
+    ENDIF
+    nop");
+    let notes: Vec<&str> = a.warnings.iter().filter(|n| n.code == "ASMI001").map(|n| n.message.as_str()).collect();
+    assert_eq!(notes, vec!["hola"]);
+    assert_eq!(w(&a, 0), 0);
+    assert_eq!(errs("    MESSG \"a\",\"b\"")[0].code, "ASM003");
+}
+
+#[test]
+fn define_with_parameters_works_like_the_c_preprocessor() {
+    let defs = "#define ADD(a,b) ((a)+(b))
+#define CAT(a,b) a##b
+#define SETB(r,b) bsf r,b
+#define G ADD(2,1)*3
+#define E() 7
+#define S(x) #x
+#define V(f,...) f(__VA_ARGS__)
+";
+    let code = ["movlw ADD( ADD(1,1) , 4 )", "movlw CAT(0x1,5)", "SETB(PORTB,3)", "movlw G", "movlw E()", "movlw ADD (4, 1)", "DB S(ab)", "movlw V(ADD,1,2)"];
+    let a = ok(&format!(
+        "{defs}    {}",
+        code.join(
+            "
+    "
+        )
+    ));
+    let got: Vec<u16> = (0..9).map(|i| w(&a, i)).collect();
+    let movlw = |k| enc(Inst::Movlw(k));
+    assert_eq!(got, vec![movlw(6), movlw(0x15), enc(Inst::Bsf(0x06, 3)), movlw(9), movlw(7), movlw(5), 0x61, 0x62, movlw(3)]);
+    // sin '(' el nombre de una macro con parametros no se expande
+    assert_eq!(
+        errs(
+            "#define ADD(a,b) a+b
+    movlw ADD"
+        )[0]
+        .code,
+        "ASM005"
+    );
+    assert_eq!(
+        errs(
+            "#define BAD(a,1) a
+"
+        )[0]
+        .code,
+        "ASM008"
+    );
 }

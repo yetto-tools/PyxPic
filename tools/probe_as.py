@@ -59,12 +59,23 @@ CASES = {
  "preprocessor #define": "#define K 9\n    movlw K",
  "preprocessor #if": "#define A 1\n#if A\n    movlw 1\n#else\n    movlw 2\n#endif",
  "cpp macro func": "#define ADD(a,b) ((a)+(b))\n    movlw ADD(2,3)",
+ "cpp macro nested/##": "#define ADD(a,b) ((a)+(b))\n#define CAT(a,b) a##b\n#define SETB(r,b) bsf r,b\n    movlw ADD( ADD(1,1) , 4 )\n    movlw CAT(0x1,5)\n    SETB(PORTB,3)",
+ "cpp macro #/()/rescan": "#define F(x) x+1\n#define G F(2)*3\n#define E() 7\n#define S(a) #a\n    movlw G\n    movlw E()\n    movlw F (4)\n    goto sk\n    DB S(abc)\nsk: nop",
+ "DDW": "    goto sk\n    DDW 1,0x12341234,'X'\nsk: nop",
+ "DDW string": "    goto sk\n    DDW \"ab\",0\nsk: nop",
+ "DQW": "    goto sk\n    DQW 2\nsk: nop",
+ "DABS RAM+symbol": None,
+ "DABS code": None,
+ "DABS code+symbol": None,
 }
 # casos con datos / secciones
 EXTRA = {
  "DS in udata": (BODY("    banksel counter\n    clrf counter", "PSECT udata_bank0,class=BANK0,space=1,noexec\ncounter: DS 2\n"), None),
  "ERROR": (BODY("    IF 0\n    ERROR \"x\"\n    ENDIF\n    nop"), None),
  "DABS": (BODY("    nop", "    DABS 1,0x70,4\n"), None),
+ "DABS RAM+symbol": (BODY("    movlw low(foo)\n    movlw cnt\n    movwf foo", "DABS 1,0x20,4,foo\nPSECT udata_bank0,class=BANK0,space=1,noexec\ncnt: DS 2\n"), None),
+ "DABS code": (BODY("    nop\n    nop", "DABS 0,0x10,4\n"), None),
+ "DABS code+symbol": (BODY("    movlw low(tbl)\n    movlw high(tbl)", "DABS 0,0x10,4,tbl\n"), None),
  "config word": (BODY("    nop").replace("CONFIG FOSC=INTRC_NOCLKOUT, WDTE=OFF, LVP=OFF", "CONFIG CONFIG1=0x20D4\nCONFIG CONFIG2=0x3FFF"), None),
 }
 

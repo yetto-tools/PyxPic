@@ -78,10 +78,14 @@ main:                                   ; las etiquetas SIEMPRE llevan ':'
 | `PROCESSOR`, `PSECT`, `ORG`, `ALIGN`, `DB`, `DW`, `DS`, `EQU`, `SET`, `GLOBAL`/`PUBLIC`, `END` | ✅ |
 | `CONFIG ajuste = valor[, ...]` y `CONFIG CONFIGn = valor` | ✅ (nombres del Device Pack, ver abajo) |
 | `BANKSEL`, `BANKISEL`, `PAGESEL`, `fcall`, `ljmp` | ✅ (`BCF`/`BSF` de `STATUS` y `PCLATH` en el orden de PIC-AS; `fcall` y `ljmp` son 5 palabras y vuelven a seleccionar la página actual; en ellos `$` es la dirección del `CALL`/`GOTO`) |
-| `IF`, `ELSIF`, `ELSE`, `ENDIF`; `#include <xc.inc>`, `#define NOMBRE valor`, `#undef`, `#ifdef`, `#ifndef`, `#if defined(X)`, `#else`, `#endif` | ✅ (**`ELSIF` no lo admite PIC-AS 4.00**) |
+| `IF`, `ELSIF`, `ELSE`, `ENDIF`; `#include <xc.inc>`, `#define NOMBRE valor`, `#define F(a,b) cuerpo` (con `#a`, `a##b` y `...`/`__VA_ARGS__`, como el preprocesador de C), `#undef`, `#ifdef`, `#ifndef`, `#if defined(X)`, `#else`, `#endif` | ✅ (**`ELSIF` no lo admite PIC-AS 4.00**) |
 | `LIST`, `TITLE`, `NOLIST`, `FNCALL`, `ASMOPT`..., directivas de listado y de grafo de llamadas | ✅ se aceptan sin efecto |
 | `MACRO`/`ENDM`, `LOCAL`, `REPT`, `IRP`, `IRPC`, `RADIX` | ✅ ver «Macros» |
-| `DABS`, `DLABS`, `DDW`, `DQW`, `EXTRN`, `EXITM`, el flag `bit` de `PSECT` | ⏳ error `ASM008` explícito (#60) |
+| `DDW`, `DQW` | ✅ 4 u 8 bytes por valor = 2 o 4 palabras, la menos significativa primero (`DDW 0x12341234` da `1234 1234`); una palabra que no quepa en 14 bits es `ASM004` (pic-as la escribe entera en el `.hex`) |
+| `DABS espacio,direccion,bytes[,simbolo]` | ✅ reserva memoria que el enlazador salta; en el espacio 0 la dirección y el tamaño van en bytes (`DABS 0,0x10,4` aparta las palabras 8 y 9); el símbolo vale la dirección dada. Como en pic-as, no se comprueba el choque con un psect `abs` |
+| `MESSG "texto"` | ✅ nota informativa (`note[ASMI001]`; en pic-as «advisory (2066)»), sin código |
+| `DLABS` | error `ASM002`: necesita direccionamiento lineal (PIC16F1xxx, PIC18); pic-as también lo rechaza en el PIC16 clásico |
+| `EXTRN`, `EXITM`, el flag `bit` de `PSECT` | ⏳ error `ASM008` explícito (#104) |
 
 `DB`/`DW` en la memoria de programa escriben **una palabra por valor** (con `delta=2`, el byte alto en cero), como indica la guía.
 
@@ -123,7 +127,7 @@ RADIX hex                        ; dec, hex u oct: base de los numeros sin sufij
 - Faltar argumentos los deja vacíos; pasar de más es un error. El nombre de una macro no puede ser un mnemónico ni una directiva.
 - Un parámetro se sustituye también dentro de comillas (`'char'`), como en la guía.
 - `EXITM` no se admite: la expansión no conoce las condiciones del ensamblado; usa `IF`/`ELSE` en la macro.
-- `DDW`/`DQW`/`DABS` siguen sin implementar: la guía no fija cómo se reparten 32 o 64 bits en palabras de 14 bits ni el relleno del espacio absoluto, y no se inventan (#60).
+- `DDW`/`DQW`/`DABS` se midieron con `pic-as` 4.00 (`tools/probe_as.py`) porque la guía no fija cómo se reparten en palabras de 14 bits.
 - Dentro de una `@asm_function` no hay macros: el cuerpo es una sola función con las reglas de [asm-inline.md](asm-inline.md).
 
 ### `PSECT` y el mini-enlazador

@@ -280,7 +280,6 @@ const IGNORED_DIRECTIVES: &[&str] = &[
     "RADIX_NOP",
 ];
 /// Directivas de pic-as que el ensamblador todavia no implementa.
-const UNSUPPORTED_DIRECTIVES: &[&str] = &["DABS", "DLABS", "DDW", "DQW"];
 /// Directivas de MPASM que PIC-AS no tiene: (nombre, como se escribe en PIC-AS).
 const MPASM_DIRECTIVES: &[(&str, &str)] = &[
     ("__CONFIG", "CONFIG nombre = valor (p. ej. CONFIG WDTE = OFF)"),
@@ -751,13 +750,162 @@ pub fn xc_inc(regs: &[EnvReg]) -> (BTreeMap<String, i64>, BTreeMap<String, Strin
     (syms, macros)
 }
 
+/// Una macro con parametros del preprocesador (`#define ADD(a,b) ((a)+(b))`), como las del preprocesador de C que usa `pic-as`.
+#[derive(Clone, Debug)]
+struct FnMacro {
+    params: Vec<String>,
+    /// el ultimo parametro es `...` (se usa como `__VA_ARGS__`)
+    variadic: bool,
+    body: String,
+}
+
+/// Lee `NOMBRE(a, b) cuerpo` (lo que sigue a `#define`). `None` si el nombre no va seguido de `(` sin espacio (macro sin parametros).
+fn parse_fn_macro(arg: &str) -> Option<Result<(String, FnMacro), String>> {
+    let name_len = arg.find(|c: char| !is_ident_char(c)).unwrap_or(arg.len());
+    let rest = arg[name_len..].strip_prefix('(')?;
+    let name = arg[..name_len].to_string();
+    let Some(close) = rest.find(')') else { return Some(Err(format!("falta ')' en los parametros de la macro '{name}'"))) };
+    let mut params: Vec<String> = rest[..close].split(',').map(|p| p.trim().to_string()).collect();
+    if params.len() == 1 && params[0].is_empty() {
+        params.clear();
+    }
+    let variadic = params.last().is_some_and(|p| p == "...");
+    if variadic {
+        params.pop();
+    }
+    if let Some(bad) = params.iter().find(|p| p.is_empty() || !p.starts_with(is_ident_start) || !p.chars().all(is_ident_char)) {
+        return Some(Err(format!("parametro '{bad}' no valido en la macro '{name}'")));
+    }
+    Some(Ok((name, FnMacro { params, variadic, body: rest[close + 1..].trim().to_string() })))
+}
+
+/// Los argumentos de una llamada a macro que empieza en `chars[open]` (`(`): separados por comas de primer nivel, respetando parentesis y
+/// comillas. Devuelve los argumentos y la posicion tras el `)`.
+fn macro_args(chars: &[char], open: usize) -> Option<(Vec<String>, usize)> {
+    let (mut depth, mut quote, mut cur, mut args) = (0usize, None::<char>, String::new(), Vec::new());
+    let mut i = open + 1;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            cur.push(c);
+        } else {
+            match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    cur.push(c);
+                }
+                '(' => {
+                    depth += 1;
+                    cur.push(c);
+                }
+                ')' if depth == 0 => {
+                    args.push(cur.trim().to_string());
+                    return Some((args, i + 1));
+                }
+                ')' => {
+                    depth -= 1;
+                    cur.push(c);
+                }
+                ',' if depth == 0 => args.push(std::mem::take(&mut cur).trim().to_string()),
+                _ => cur.push(c),
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// El cuerpo de `m` con los parametros sustituidos: `#p` da la cadena `"arg"` y `a ## b` pega los dos lados.
+fn instantiate_fn_macro(m: &FnMacro, args: &[String]) -> String {
+    let value = |name: &str| -> Option<String> {
+        if let Some(k) = m.params.iter().position(|p| p == name) {
+            return Some(args.get(k).cloned().unwrap_or_default());
+        }
+        (m.variadic && name == "__VA_ARGS__").then(|| args.get(m.params.len()..).map(|r| r.join(", ")).unwrap_or_default())
+    };
+    let chars: Vec<char> = m.body.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut quote: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some(q) = quote {
+            out.push(c);
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+        } else if c == '\'' || c == '"' {
+            quote = Some(c);
+            out.push(c);
+            i += 1;
+        } else if c == '#' && chars.get(i + 1) == Some(&'#') {
+            // pegado: se quitan los espacios a los dos lados
+            while out.ends_with(char::is_whitespace) {
+                out.pop();
+            }
+            i += 2;
+            while chars.get(i).is_some_and(|c| c.is_whitespace()) {
+                i += 1;
+            }
+        } else if c == '#' {
+            let mut j = i + 1;
+            while chars.get(j).is_some_and(|c| c.is_whitespace()) {
+                j += 1;
+            }
+            let s = j;
+            while chars.get(j).is_some_and(|&c| is_ident_char(c)) {
+                j += 1;
+            }
+            let w: String = chars[s..j].iter().collect();
+            match value(&w) {
+                Some(v) => {
+                    out.push('"');
+                    out.push_str(&v.replace('\\', "\\\\").replace('"', "\\\""));
+                    out.push('"');
+                    i = j;
+                }
+                None => {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+        } else if is_ident_start(c) {
+            let s = i;
+            while i < chars.len() && is_ident_char(chars[i]) {
+                i += 1;
+            }
+            let w: String = chars[s..i].iter().collect();
+            out.push_str(&value(&w).unwrap_or(w));
+        } else if c.is_ascii_digit() {
+            while i < chars.len() && chars[i].is_ascii_alphanumeric() {
+                out.push(chars[i]);
+                i += 1;
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Sustituye las macros en una linea (no dentro de comillas).
 fn expand_macros(macros: &BTreeMap<String, String>, line: &str) -> String {
-    if macros.is_empty() {
+    expand_all_macros(macros, &BTreeMap::new(), line)
+}
+
+/// Sustituye las macros sin parametros (`macros`) y con parametros (`fmacros`) en una linea, fuera de las comillas. Una macro con
+/// parametros solo se expande si la sigue `(`; los argumentos se vuelven a examinar en la pasada siguiente (macros anidadas).
+fn expand_all_macros(macros: &BTreeMap<String, String>, fmacros: &BTreeMap<String, FnMacro>, line: &str) -> String {
+    if macros.is_empty() && fmacros.is_empty() {
         return line.to_string();
     }
     let mut cur = line.to_string();
-    for _ in 0..4 {
+    for _ in 0..16 {
         let chars: Vec<char> = cur.chars().collect();
         let mut out = String::new();
         let mut i = 0;
@@ -781,6 +929,22 @@ fn expand_macros(macros: &BTreeMap<String, String>, line: &str) -> String {
                     i += 1;
                 }
                 let w: String = chars[s..i].iter().collect();
+                if let Some(m) = fmacros.get(&w) {
+                    let mut j = i;
+                    while chars.get(j).is_some_and(|c| c.is_whitespace()) {
+                        j += 1;
+                    }
+                    if chars.get(j) == Some(&'(') {
+                        if let Some((args, end)) = macro_args(&chars, j) {
+                            out.push_str(&instantiate_fn_macro(m, &args));
+                            changed = true;
+                            i = end;
+                            continue;
+                        }
+                    }
+                    out.push_str(&w);
+                    continue;
+                }
                 match macros.get(&w) {
                     Some(r) if *r != w => {
                         out.push_str(r);
@@ -809,6 +973,7 @@ fn expand_macros(macros: &BTreeMap<String, String>, line: &str) -> String {
 struct Pre<'a> {
     env: &'a AsmEnv,
     macros: BTreeMap<String, String>,
+    fmacros: BTreeMap<String, FnMacro>,
     defined: BTreeSet<String>,
     xc_included: bool,
     errors: Vec<AsmError>,
@@ -830,7 +995,7 @@ impl Pre<'_> {
 
     /// Sustituye las macros en una linea (no dentro de comillas).
     fn expand(&self, line: &str) -> String {
-        expand_macros(&self.macros, line)
+        expand_all_macros(&self.macros, &self.fmacros, line)
     }
 
     fn run(&mut self, src: &str) -> Vec<(usize, String)> {
@@ -878,10 +1043,22 @@ impl Pre<'_> {
                         }
                     }
                     "define" if active => {
+                        if let Some(parsed) = parse_fn_macro(arg) {
+                            match parsed {
+                                Ok((name, m)) => {
+                                    self.defined.insert(name.clone());
+                                    self.macros.remove(&name);
+                                    self.fmacros.insert(name, m);
+                                }
+                                Err(message) => self.errors.push(AsmError { line, col: 1, code: "ASM008", message }),
+                            }
+                            continue;
+                        }
                         let (name, repl) = arg.split_once(char::is_whitespace).map_or((arg, ""), |(a, b)| (a, b.trim()));
-                        if name.is_empty() || name.contains('(') {
-                            self.errors.push(AsmError { line, col: 1, code: "ASM008", message: "solo se admite #define NOMBRE [valor] (sin parametros)".into() });
+                        if name.is_empty() || !name.starts_with(is_ident_start) || !name.chars().all(is_ident_char) {
+                            self.errors.push(AsmError { line, col: 1, code: "ASM008", message: format!("#define: '{name}' no es un nombre de macro") });
                         } else {
+                            self.fmacros.remove(name);
                             self.defined.insert(name.to_string());
                             if !repl.is_empty() {
                                 self.macros.insert(name.to_string(), self.expand(repl));
@@ -893,6 +1070,7 @@ impl Pre<'_> {
                     "undef" if active => {
                         self.defined.remove(arg);
                         self.macros.remove(arg);
+                        self.fmacros.remove(arg);
                     }
                     "include" if active => self.include(arg, line),
                     "define" | "undef" | "include" => {}
@@ -1017,10 +1195,11 @@ fn predefined_psect(name: &str, env: &AsmEnv) -> Option<Psect> {
 
 enum Kind {
     Inst(String, Vec<Vec<T>>),
-    /// DB (`bytes`) o DW: una palabra por valor y por caracter de cada cadena.
+    /// DB (`bytes`), DW, DDW o DQW: `width` palabras (1, 2 o 4) por valor y por caracter de cada cadena.
     Data {
         ops: Vec<Vec<T>>,
         bytes: bool,
+        width: u32,
     },
     /// BANKSEL, BANKISEL, PAGESEL, FCALL, LJMP.
     Special(String, Vec<Vec<T>>),
@@ -1077,6 +1256,10 @@ struct Asm1<'a> {
     configs: Vec<ConfigSet>,
     /// (activa, ya_tomada, padre_activo) de los IF anidados
     cond: Vec<(bool, bool, bool)>,
+    /// DABS: (espacio 0 o 1, primera y ultima unidad reservadas) que el enlazador no usa para los psects
+    reserved: Vec<(usize, u32, u32)>,
+    /// mensajes de MESSG (avisos informativos de pic-as, «advisory»)
+    notes: Vec<AsmError>,
 }
 
 impl Asm1<'_> {
@@ -1278,6 +1461,39 @@ impl Asm1<'_> {
         }
     }
 
+    /// `DABS espacio, direccion, bytes [, simbolo]`: reserva memoria en una direccion fija. En el espacio 0 (programa, delta=2) la direccion y
+    /// el tamaño van en bytes, como en pic-as (`DABS 0,0x10,4` reserva las palabras 8 y 9). El simbolo vale la direccion tal cual.
+    fn dabs(&mut self, ops: &[Vec<T>], line: usize, col: usize) {
+        if !(3..=4).contains(&ops.len()) {
+            return self.e(line, col, "ASM003", "DABS recibe espacio, direccion, bytes y un simbolo opcional (DABS 1,0x20,4,nombre)");
+        }
+        let (Some(space), Some(addr), Some(bytes)) = (self.const_eval(&ops[0], line, col, "DABS"), self.const_eval(&ops[1], line, col, "DABS"), self.const_eval(&ops[2], line, col, "DABS")) else {
+            return;
+        };
+        if !(0..=1).contains(&space) {
+            return self.e(line, col, "ASM004", format!("DABS: el espacio {space} no existe aqui (0 = memoria de programa, 1 = RAM)"));
+        }
+        if addr < 0 || bytes <= 0 {
+            return self.e(line, col, "ASM004", "DABS necesita una direccion no negativa y al menos un byte");
+        }
+        let (lo, hi) = if space == 0 { (addr as u32 / 2, (addr + bytes - 1) as u32 / 2) } else { (addr as u32, (addr + bytes - 1) as u32) };
+        self.reserved.push((space as usize, lo, hi));
+        if let Some(sym) = ops.get(3) {
+            match sym.as_slice() {
+                [(Tok::Ident(name), c)] => {
+                    if is_reserved(name) {
+                        self.e(line, *c, "ASM005", format!("'{name}' es una palabra reservada y no puede ser un simbolo"));
+                    } else if self.labels.contains_key(name) || self.consts.get(name).is_some_and(|v| *v != addr) {
+                        self.e(line, *c, "ASM005", format!("el simbolo '{name}' ya esta definido"));
+                    } else {
+                        self.consts.insert(name.clone(), addr);
+                    }
+                }
+                _ => self.e(line, col, "ASM003", "DABS: el cuarto operando es el nombre del simbolo"),
+            }
+        }
+    }
+
     fn statement(&mut self, line: usize, toks: Vec<T>) {
         let mut i = 0;
         // etiquetas (PIC-AS admite varias seguidas: `a: b: nop`)
@@ -1390,12 +1606,18 @@ impl Asm1<'_> {
                     self.psects[p].loc += v as u32;
                 }
             }
-            "DB" | "DW" => {
+            "DB" | "DW" | "DDW" | "DQW" => {
                 if ops.is_empty() {
                     return self.e(line, *hcol, "ASM003", format!("{upper} necesita al menos un valor"));
                 }
-                let n = data_words(&ops);
-                self.put(line, *hcol, n, Kind::Data { ops, bytes: upper == "DB" });
+                // DDW y DQW: 4 u 8 bytes por valor, es decir 2 o 4 palabras de programa (de 16 bits, la menos significativa primero)
+                let width = match upper.as_str() {
+                    "DDW" => 2,
+                    "DQW" => 4,
+                    _ => 1,
+                };
+                let n = data_words(&ops) * width;
+                self.put(line, *hcol, n, Kind::Data { ops, bytes: upper == "DB", width });
             }
             "CONFIG" => self.config(&ops, line, *hcol),
             "BANKSEL" | "BANKISEL" | "PAGESEL" | "FCALL" | "LJMP" => {
@@ -1408,8 +1630,23 @@ impl Asm1<'_> {
             "LOCAL" => self.e(line, *hcol, "ASM008", "LOCAL solo se usa dentro de un MACRO (define simbolos unicos en cada expansion)"),
             "EXITM" => self.e(line, *hcol, "ASM008", "EXITM no esta soportado: la expansion de macros es textual y no conoce las condiciones del ensamblado; usa IF/ELSE dentro de la macro"),
             m if IGNORED_DIRECTIVES.contains(&m) => {}
-            m if UNSUPPORTED_DIRECTIVES.contains(&m) => self.e(line, *hcol, "ASM008", format!("la directiva {m} de pic-as no esta implementada: la guia no fija como se reparten 32 o 64 bits en palabras de 14 bits ni como se rellena el espacio absoluto (ver docs/asm-pic14.md)")),
-            "ERROR" => self.e(line, *hcol, "ASM012", format!("ERROR: {}", ops.iter().flatten().filter_map(|t| if let Tok::Str(s) = &t.0 { Some(s.as_str()) } else { None }).collect::<Vec<_>>().join(" "))),
+            "DABS" => self.dabs(&ops, line, *hcol),
+            "DLABS" => self.e(
+                line,
+                *hcol,
+                "ASM002",
+                "DLABS reserva memoria con direccion lineal, que este dispositivo no tiene (es de PIC16F1xxx y PIC18); pic-as da 'illegal instruction for this processor': usa DABS",
+            ),
+            "MESSG" => match ops.as_slice() {
+                [op] if matches!(op.as_slice(), [(Tok::Str(_), _)]) => {
+                    let Tok::Str(text) = &op[0].0 else { unreachable!() };
+                    self.notes.push(AsmError { line, col: *hcol, code: "ASMI001", message: text.clone() });
+                }
+                _ => self.e(line, *hcol, "ASM003", "MESSG recibe un solo texto entre comillas (MESSG \"mensaje\")"),
+            },
+            "ERROR" => {
+                self.e(line, *hcol, "ASM012", format!("ERROR: {}", ops.iter().flatten().filter_map(|t| if let Tok::Str(s) = &t.0 { Some(s.as_str()) } else { None }).collect::<Vec<_>>().join(" ")))
+            }
             m if ENHANCED_ONLY.contains(&m) => self.e(
                 line,
                 *hcol,
@@ -1729,9 +1966,13 @@ fn code_hole(used: &[(u32, u32)], pages: &[(u32, u32)], len: u32, reloc: u32) ->
 
 /// Coloca los psects como PIC-AS: `abs` en 0, los de `-p` donde se pida y el resto por clase. Sin `-p` los de `CODE` van desde el final de la
 /// memoria y los de datos desde el principio, siempre el mayor primero (a igual tamaño, el primero del fuente).
-fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> {
+fn link(psects: &[Psect], reserved: &[(usize, u32, u32)], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> {
     let mut base: Vec<Option<u32>> = vec![None; psects.len()];
     let mut used: [Vec<(u32, u32)>; 2] = [Vec::new(), Vec::new()];
+    // DABS: pic-as no comprueba que choquen con un psect abs o colocado con -p, solo los aparta de los que coloca el enlazador
+    for &(sp, lo, hi) in reserved {
+        used[sp].push((lo, hi));
+    }
     let err_at = |errors: &mut Vec<AsmError>, m: String| errors.push(AsmError { line: 1, col: 1, code: "ASM006", message: m });
     let size_of = |p: &Psect| p.loc;
     let claim = |used: &mut [Vec<(u32, u32)>; 2], errors: &mut Vec<AsmError>, p: &Psect, at: u32| {
@@ -1816,7 +2057,7 @@ fn link(psects: &[Psect], env: &AsmEnv, errors: &mut Vec<AsmError>) -> Vec<u32> 
 
 /// Ensambla `src` con la informacion del dispositivo y las opciones del enlazador de `env`.
 pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>> {
-    let mut pre = Pre { env, macros: BTreeMap::new(), defined: BTreeSet::new(), xc_included: false, errors: Vec::new() };
+    let mut pre = Pre { env, macros: BTreeMap::new(), fmacros: BTreeMap::new(), defined: BTreeSet::new(), xc_included: false, errors: Vec::new() };
     let lines = pre.run(src);
     let mut macro_errors = Vec::new();
     let lines = expand_macro_stage(lines, &mut macro_errors);
@@ -1835,6 +2076,8 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
         deferred: Vec::new(),
         configs: Vec::new(),
         cond: Vec::new(),
+        reserved: Vec::new(),
+        notes: Vec::new(),
     };
     // xc.inc: los registros valen su direccion y cada campo tiene REG_CAMPO_POSN/POSITION/SIZE/LENGTH/MASK
     if xc {
@@ -1903,7 +2146,7 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
 
     // ---- enlace ----------------------------------------------------------------------------------
     let mut errors = std::mem::take(&mut a.errors);
-    let base = link(&a.psects, env, &mut errors);
+    let base = link(&a.psects, &a.reserved, env, &mut errors);
     let mut syms: BTreeMap<String, i64> = a.consts.clone();
     for (name, (p, off)) in &a.labels {
         syms.insert(name.clone(), (base[*p] + *off) as i64);
@@ -1974,7 +2217,42 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
                     Err(e) => errors.push(e),
                 }
             }
-            Kind::Data { ops, bytes } => {
+            Kind::Data { ops, width, .. } if *width > 1 => {
+                // DDW/DQW: cada valor (o caracter) son 4 u 8 bytes, la palabra menos significativa primero; cada palabra de 16 bits debe caber
+                // en los 14 de la memoria de programa (pic-as la escribe entera en el .hex, pero el PIC solo guarda 14 bits)
+                let name = if *width == 2 { "DDW" } else { "DQW" };
+                for op in ops {
+                    let at = op.first().map_or(it.col, |t| t.1);
+                    let values: Vec<i64> = match op.as_slice() {
+                        [(Tok::Str(s), _)] => s.chars().map(|c| c as i64).collect(),
+                        _ => {
+                            let ctx = Ctx { syms: &syms, pc: Some(addr0 + words.len() as u32), line: it.line };
+                            match eval(op, &ctx, it.col) {
+                                Ok(v) => vec![v],
+                                Err(e) => {
+                                    errors.push(e);
+                                    continue;
+                                }
+                            }
+                        }
+                    };
+                    for v in values {
+                        let parts: Vec<u16> = (0..*width).map(|k| (v >> (16 * k)) as u16).collect();
+                        match parts.iter().find(|&&w| w > 0x3FFF) {
+                            Some(w) => errors.push(AsmError {
+                                line: it.line,
+                                col: at,
+                                code: "ASM004",
+                                message: format!(
+                                    "{name} {v:#x}: la palabra {w:#06x} no cabe en los 14 bits de la memoria de programa (pic-as la escribe entera en el .hex, pero el PIC solo guarda 14 bits)"
+                                ),
+                            }),
+                            None => words.extend(parts),
+                        }
+                    }
+                }
+            }
+            Kind::Data { ops, bytes, .. } => {
                 for (k, op) in ops.iter().enumerate() {
                     if let [(Tok::Str(s), _)] = op.as_slice() {
                         words.extend(s.chars().map(|c| c as u16 & if *bytes { 0xFF } else { 0x3FFF }));
@@ -2048,6 +2326,7 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
         }
     }
     apply_config(&a.configs, env, &syms, &mut image, &mut errors, &mut warnings);
+    warnings.append(&mut a.notes);
 
     if !errors.is_empty() {
         errors.sort_by_key(|e| (e.line, e.col));
