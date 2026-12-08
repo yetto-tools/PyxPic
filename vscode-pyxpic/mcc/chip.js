@@ -139,7 +139,8 @@ function oscBlock(name, config, a, pyxpic = {}) {
   const fosc = word?.fields.find(isOsc);
   const sources = (fosc?.values || []).map((v) => {
     const n = v.name.toUpperCase();
-    const kind = /INT(RC|OSC|IO)|^INT$/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
+    // IRC/IRCIO/IRCIO67: el bloque interno en algunos PIC18 (18F2331, 18F4580: "Internal oscillator block")
+    const kind = /INT(RC|OSC|IO)|^INT$|^IRC/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
     const source = { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
     if (pyxpic.pic18) {
       // PIC18: CLKO en RA6 según la descripción del EDC ("CLKO function on RA6", "divide-by-4 clock output"); RC y EC

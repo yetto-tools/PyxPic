@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS30009631F registro 2-2 OSCCON (p.27): IRCF<2:0> 111 = 8 MHz … 001 = 125 kHz, 000 = 31 kHz (INTOSC/256 o INTRC)"
+  ],
+  "modes": [],
+  "internal": {
+    "fosc": "INTIO67",
+    "reset_hz": 31000,
+    "reset_ircf": 0,
+    "frequencies": [
+      {
+        "hz": 31000,
+        "ircf": 0
+      },
+      {
+        "hz": 125000,
+        "ircf": 1
+      },
+      {
+        "hz": 250000,
+        "ircf": 2
+      },
+      {
+        "hz": 500000,
+        "ircf": 3
+      },
+      {
+        "hz": 1000000,
+        "ircf": 4
+      },
+      {
+        "hz": 2000000,
+        "ircf": 5
+      },
+      {
+        "hz": 4000000,
+        "ircf": 6
+      },
+      {
+        "hz": 8000000,
+        "ircf": 7
+      }
+    ]
+  }
+}
