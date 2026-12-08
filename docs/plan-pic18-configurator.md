@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: fases A y B hechas; C a F pendientes.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A, B y C hechas; D y E pendientes; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -40,9 +40,19 @@ diferencia con lo que leyó. Estas carpetas no tienen `device.json`: el compilad
 Los límites del oscilador y la alimentación de PIC18 pasan a la fase E (el PLL cambia el esquema de `oscillator.json`, y
 el datasheet del 4550 se contradice: XT hasta 1 MHz en la tabla 28-8 y cristales de 4 MHz en la tabla 2-2).
 
-**C · Capa de datos PIC18** (`chip.js`, deducida de registros): GPIO con LATx, ADC con ADCON2 (ACQT), TMR0 con T0CON
-(8/16 bits), TMR1/TMR3, interrupciones con prioridad (IPEN, IPRx, GIEH/GIEL, INT0/1/2), EUSART con BAUDCON y varias
-EUSART (TXSTA1/2), MSSP con SSPCON1, ECCP, EEPROM con CFGS.
+**C · Capa de datos PIC18** (hecha; `chip.js`, todo deducido de los registros del EDC). Los 216 PIC18 del pack se
+cargan sin errores:
+- GPIO con LATx (TYPE_D); pull-ups de PORTB en INTCON2.nRBPU.
+- TMR0 en T0CON (8/16 bits), TMR1/TMR3 con RD16, y T3CCPx (qué timer usan los CCP).
+- ADC con ADCON2 (ADCS, ACQT, ADFM) y VCFG de 2 bits. Tablas PCFG de 4 bits leídas de 19 datasheets (13, 11, 12 y 16 canales,
+  más la del 87x, que comparten el 18F452, el 18F248 y el 18FXX39) y PCFG de un bit por pata en el 18F1220/1320: el ADC es
+  configurable en 196 de 216. Quedan sin tabla el 18F1230/1330, el 18F2331/4431 (ADC de alta velocidad) y el 18F6310/8410
+  (tabla ilegible en el PDF).
+- Interrupciones con prioridad (RCON.IPEN, GIEH/GIEL, bit IP de cada fuente; INT0 siempre alta) e INT0/INT1/INT2 con flanco.
+- EUSART con BAUDCON o BAUDCTL y varias EUSART (68 PIC tienen dos); ECCP con apagado automático (ECCPxAS) y banda muerta
+  (PWMxCON); EEPROM con CFGS y EEADRH.
+- Oscilador: el fusible se llama OSC en los PIC18 antiguos; INTIO1/INTIO2; PLL; CLKO en RA6 según la descripción del EDC; y
+  qué oscilador usa el USB en el 18F4550 (INTOSC_HS).
 
 **D · Generadores C para XC8** con la API de MCC Classic: `INTERRUPT_InterruptManagerHigh/Low`
 (`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados

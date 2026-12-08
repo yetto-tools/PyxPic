@@ -214,3 +214,65 @@ test("encapsulados: solo los válidos; el selector ofrece únicamente esos y el 
   assert.deepEqual(V.packageLayout("PLCC44", 44), { kind: "quad", side: 11, offset: 6 });
   assert.equal(V.packageLayout("SSOP20", 20).kind, "dip");
 });
+
+test("PIC18 (18F4550): bloques deducidos de los registros del .atpack", () => {
+  const { deviceResources } = require("../mcc/chip");
+  const c = chip("pic18f4550");
+  const b = c.blocks;
+  assert.equal(c.arch, "pic18");
+  assert.equal(b.gpio.type, "TYPE_D");
+  assert.equal(b.gpio.ports.find((p) => p.id === "B").lat, "LATB");
+  assert.deepEqual({ kind: b.gpio.pullup.kind, globalReg: b.gpio.pullup.globalReg }, { kind: "port", globalReg: "INTCON2" });
+  assert.deepEqual(b.tmr0, { kind: "t0con", con: "T0CON", bits16: true });
+  assert.equal(b.tmr1.rd16, true);
+  assert.deepEqual(b.tmr3.ccpSelect, ["T3CCP1", "T3CCP2"]);
+  // ADC: reloj y adquisición en ADCON2, referencias con VCFG de 2 bits, tabla PCFG de 13 canales
+  assert.deepEqual(b.adc.adcs.map((x) => x.reg), ["ADCON2"]);
+  assert.deepEqual(b.adc.acqt, { reg: "ADCON2", width: 3 });
+  assert.equal(b.adc.adfm, "ADCON2");
+  assert.deepEqual(b.adc.vref, { kind: "vcfg2", reg: "ADCON1" });
+  assert.equal(b.adc.select.kind, "pcfg");
+  assert.deepEqual(b.adc.select.table.find((v) => v.pcfg === 14).analog, [0]);
+  assert.deepEqual(b.adc.select.table.find((v) => v.pcfg === 3).analog, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.ok(b.adc.supported);
+  // EUSART con BAUDCON (no BAUDCTL) y BRG16
+  assert.deepEqual(b.uarts.map((u) => [u.txsta, u.baud, u.brg16]), [["TXSTA", "BAUDCON", true]]);
+  assert.equal(b.uart.kind, "EUSART");
+  // ECCP con apagado automático; CCP2 normal
+  assert.deepEqual(b.ccp.map((x) => [x.n, x.eccp, x.autoShutdown]), [[1, true, "ECCP1AS"], [2, false, undefined]]);
+  // oscilador: PLL del USB y qué oscilador usa el USB
+  const src = (v) => b.osc.sources.find((s) => s.value === v);
+  assert.deepEqual([src("HSPLL_HS").kind, src("HSPLL_HS").pll, src("HSPLL_HS").crystal], ["crystal", true, "HS"]);
+  assert.deepEqual([src("INTOSC_HS").kind, src("INTOSC_HS").usb, src("INTOSC_HS").crystal], ["internal", "HS", "HS"]);
+  assert.equal(src("EC_EC").clkout, true);
+  assert.equal(src("ECIO_EC").clkout, false);
+  // interrupciones: prioridad por fuente; INT0 sin bit de prioridad (siempre alta)
+  const irq = (id) => c.interrupts.list.find((i) => i.id === id);
+  assert.deepEqual(irq("TMR1").priority, { reg: "IPR1", bit: "TMR1IP" });
+  assert.deepEqual(irq("TMR0").priority, { reg: "INTCON2", bit: "TMR0IP" });
+  assert.equal(irq("INT0").priority, undefined);
+  assert.deepEqual(c.interrupts.priority.enable, { reg: "RCON", bit: "IPEN" });
+  assert.deepEqual(b.extInt.list.map((x) => [x.n, x.pin, x.edge.bit, x.priority?.bit]), [[0, "RB0", "INTEDG0", undefined], [1, "RB1", "INTEDG1", "INT1IP"], [2, "RB2", "INTEDG2", "INT2IP"]]);
+  assert.equal(b.eeprom.cfgs, true);
+  const res = deviceResources(c).map((r) => r.id);
+  for (const id of ["TMR0", "TMR1", "TMR2", "TMR3", "ADC", "EUSART", "PWM1", "PWM2", "I2C", "SPI", "CMP", "VREF", "MEMORY", "EXT_INT"]) assert.ok(res.includes(id), id);
+});
+
+test("PIC18 antiguos: 18F452 (tabla PCFG del 87x, OSC sin F) y 18F1220 (PCFG de un bit por pata)", () => {
+  const c452 = chip("pic18f452");
+  assert.deepEqual(c452.blocks.osc.sources.map((s) => s.value).sort(), ["EC", "ECIO", "HS", "HSPLL", "LP", "RC", "RCIO", "XT"]);
+  assert.equal(c452.blocks.osc.sources.find((s) => s.value === "RC").clkout, true);
+  assert.equal(c452.blocks.osc.sources.find((s) => s.value === "RCIO").clkout, false);
+  assert.match(c452.blocks.adc.select.source, /DS39564C/);
+  assert.deepEqual(c452.blocks.adc.adcs.map((x) => `${x.reg}.${x.field}`), ["ADCON0.ADCS", "ADCON1.ADCS2"]);
+  assert.equal(c452.blocks.uart.kind, "USART");
+  assert.equal(c452.blocks.adc.acqt, undefined);
+  const c1220 = chip("pic18f1220");
+  assert.deepEqual(c1220.blocks.adc.select.kind, "pcfg-mask");
+  assert.deepEqual(c1220.blocks.adc.vref, { kind: "vcfg2", reg: "ADCON0" });
+  assert.equal(c1220.blocks.uarts[0].baud, "BAUDCTL");
+  assert.equal(c1220.blocks.osc.sources.find((s) => s.value === "INTIO1").kind, "internal");
+  assert.equal(c1220.blocks.osc.sources.find((s) => s.value === "INTIO1").clkout, true);
+  assert.equal(c1220.blocks.osc.sources.find((s) => s.value === "INTIO2").clkout, false);
+  assert.equal(c1220.blocks.ccp[0].deadBand, "PWM1CON");
+});

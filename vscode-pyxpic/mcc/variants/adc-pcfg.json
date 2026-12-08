@@ -3,25 +3,1117 @@
   "tables": [
     {
       "id": "pcfg4-87x",
-      "devices": "^PIC16L?F87[03-7]A?$",
-      "source": "DS39582C (PIC16F87XA) Registro 11-2, p.128; DS30292D (PIC16F87X) Registro 11-2",
+      "devices": "^PIC16L?F87[03-7]A?$|^PIC18L?F([24][45]2|[24][45]8|[24][45]39)$",
+      "source": "DS39582C (PIC16F87XA) Registro 11-2, p.128; DS30292D (PIC16F87X) Registro 11-2; DS39564C (PIC18FXX2) Registro 17-2, p.182 (misma tabla; 011x = todo digital); DS41159E (PIC18F248/258/448/458) Registro 20-2, p.242; DS30485B (PIC18FXX39) Registro 18-2, p.182",
       "width": 4,
       "values": [
-        { "pcfg": 0,  "analog": [0, 1, 2, 3, 4, 5, 6, 7], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 1,  "analog": [0, 1, 2, 4, 5, 6, 7], "vref_plus": 3, "vref_minus": null },
-        { "pcfg": 2,  "analog": [0, 1, 2, 3, 4], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 3,  "analog": [0, 1, 2, 4], "vref_plus": 3, "vref_minus": null },
-        { "pcfg": 4,  "analog": [0, 1, 3], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 5,  "analog": [0, 1], "vref_plus": 3, "vref_minus": null },
-        { "pcfg": 6,  "analog": [], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 8,  "analog": [0, 1, 4, 5, 6, 7], "vref_plus": 3, "vref_minus": 2 },
-        { "pcfg": 9,  "analog": [0, 1, 2, 3, 4, 5], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 10, "analog": [0, 1, 2, 4, 5], "vref_plus": 3, "vref_minus": null },
-        { "pcfg": 11, "analog": [0, 1, 4, 5], "vref_plus": 3, "vref_minus": 2 },
-        { "pcfg": 12, "analog": [0, 1, 4], "vref_plus": 3, "vref_minus": 2 },
-        { "pcfg": 13, "analog": [0, 1], "vref_plus": 3, "vref_minus": 2 },
-        { "pcfg": 14, "analog": [0], "vref_plus": null, "vref_minus": null },
-        { "pcfg": 15, "analog": [0], "vref_plus": 3, "vref_minus": 2 }
+        {
+          "pcfg": 0,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 1,
+          "analog": [
+            0,
+            1,
+            2,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": 3,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 2,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 3,
+          "analog": [
+            0,
+            1,
+            2,
+            4
+          ],
+          "vref_plus": 3,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 4,
+          "analog": [
+            0,
+            1,
+            3
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 5,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": 3,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 6,
+          "analog": [],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 8,
+          "analog": [
+            0,
+            1,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": 3,
+          "vref_minus": 2
+        },
+        {
+          "pcfg": 9,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 10,
+          "analog": [
+            0,
+            1,
+            2,
+            4,
+            5
+          ],
+          "vref_plus": 3,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 11,
+          "analog": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "vref_plus": 3,
+          "vref_minus": 2
+        },
+        {
+          "pcfg": 12,
+          "analog": [
+            0,
+            1,
+            4
+          ],
+          "vref_plus": 3,
+          "vref_minus": 2
+        },
+        {
+          "pcfg": 13,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": 3,
+          "vref_minus": 2
+        },
+        {
+          "pcfg": 14,
+          "analog": [
+            0
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 15,
+          "analog": [
+            0
+          ],
+          "vref_plus": 3,
+          "vref_minus": 2
+        }
+      ]
+    },
+    {
+      "id": "pcfg-mask-18f1x20",
+      "devices": "^PIC18L?F1[23]20$",
+      "kind": "mask",
+      "digital": 1,
+      "source": "DS30009605G (PIC18F1220/1320) Registro 17-2, p.151: PCFGn = 1 pata ANn digital, 0 analógica",
+      "width": 7
+    },
+    {
+      "id": "pcfg4-18f-13ch",
+      "devices": "^PIC18L?F(2220|2221|2321|4221|4321|2320|2410|2420|2423|2450|2455|2458|2510|2515|2520|2523|2525|2550|2553|2610|2620|4220|4320|4410|4420|4423|4450|4455|4458|4510|4515|4520|4523|4525|4550|4553|4610|4620)$",
+      "source": "DS39599G Registro 19-2, p.212; DS30009631F Registro 19-2, p.215; DS39755C Registro 2-2, p.26; DS39760D Registro 16-2, p.176; DS39632E Registro 21-2, p.266; DS39887C Registro 2-2, p.22; DS39626E Registro 19-2, p.224; DS39636D Registro 18-2, p.214; DS39689F Registro 20-2, p.234 (pdftotext corre una línea las filas desde 1000; comprobada a mano). Leída del datasheet (tabla PCFG<3:0> de ADCON1); las referencias van aparte en ADCON1.VCFG",
+      "width": 4,
+      "values": [
+        {
+          "pcfg": 0,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 1,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 2,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 3,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 4,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 5,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 6,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 7,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 8,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 9,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 10,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 11,
+          "analog": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 12,
+          "analog": [
+            0,
+            1,
+            2
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 13,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 14,
+          "analog": [
+            0
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 15,
+          "analog": [],
+          "vref_plus": null,
+          "vref_minus": null
+        }
+      ]
+    },
+    {
+      "id": "pcfg4-18f-11ch",
+      "devices": "^PIC18L?F(2480|2580|2585|2680|2682|2685|4480|4580|4585|4680|4682|4685)$",
+      "source": "DS39637D Registro 20-2, p.254; DS30009625D Registro 19-2, p.239; DS39761C Registro 19-2, p.250. Leída del datasheet (tabla PCFG<3:0> de ADCON1); las referencias van aparte en ADCON1.VCFG",
+      "width": 4,
+      "values": [
+        {
+          "pcfg": 0,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 1,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 2,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 3,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 4,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 5,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 6,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 7,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 8,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 9,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 10,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 11,
+          "analog": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 12,
+          "analog": [
+            0,
+            1,
+            2
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 13,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 14,
+          "analog": [
+            0
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 15,
+          "analog": [],
+          "vref_plus": null,
+          "vref_minus": null
+        }
+      ]
+    },
+    {
+      "id": "pcfg4-18f-12ch",
+      "devices": "^PIC18L?F(6390|6393|6490|6493|8390|8393|8490|8493)$",
+      "source": "DS39629C Registro 18-2, p.232; DS39896C Registro 2-2, p.32. Leída del datasheet (tabla PCFG<3:0> de ADCON1); las referencias van aparte en ADCON1.VCFG",
+      "width": 4,
+      "values": [
+        {
+          "pcfg": 0,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 1,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 2,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 3,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 4,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 5,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 6,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 7,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 8,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 9,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 10,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 11,
+          "analog": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 12,
+          "analog": [
+            0,
+            1,
+            2
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 13,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 14,
+          "analog": [
+            0
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 15,
+          "analog": [],
+          "vref_plus": null,
+          "vref_minus": null
+        }
+      ]
+    },
+    {
+      "id": "pcfg4-18f-16ch",
+      "devices": "^PIC18L?F(6520|6525|6527|6585|6620|6621|6622|6627|6628|6680|6720|6722|6723|8520|8525|8527|8585|8620|8621|8622|8627|8628|8680|8720|8722|8723)$",
+      "source": "DS39609C Registro 19-2, p.214; DS39612C Registro 20-2, p.234; DS30491D Registro 19-2, p.250; DS39646C Registro 21-2, p.272. Leída del datasheet (tabla PCFG<3:0> de ADCON1); las referencias van aparte en ADCON1.VCFG",
+      "width": 4,
+      "values": [
+        {
+          "pcfg": 0,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 1,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 2,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 3,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 4,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 5,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 6,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 7,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 8,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 9,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 10,
+          "analog": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 11,
+          "analog": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 12,
+          "analog": [
+            0,
+            1,
+            2
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 13,
+          "analog": [
+            0,
+            1
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 14,
+          "analog": [
+            0
+          ],
+          "vref_plus": null,
+          "vref_minus": null
+        },
+        {
+          "pcfg": 15,
+          "analog": [],
+          "vref_plus": null,
+          "vref_minus": null
+        }
       ]
     }
   ]

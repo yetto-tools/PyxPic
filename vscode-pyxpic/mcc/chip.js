@@ -92,9 +92,11 @@ function gpioBlock(pins, a) {
 
   // pull-ups: WPUB/WPU por pata, o el bit nRBPU/nGPPU global de OPTION_REG
   let pullup = { kind: "none" };
-  if (a.has("WPUB")) pullup = { kind: "per-pin", reg: "WPUB", port: "B", global: a.field("OPTION_REG", "nRBPU") ? "nRBPU" : undefined };
-  else if (a.has("WPU")) pullup = { kind: "per-pin", reg: "WPU", port: "IO", global: a.field("OPTION_REG", "nGPPU") ? "nGPPU" : undefined, bits: Object.keys(a.reg("WPU").fields) };
-  else if (a.field("OPTION_REG", "nRBPU")) pullup = { kind: "port", port: "B", global: "nRBPU" };
+  // `globalReg`: dónde está el bit global (OPTION_REG en la gama media, INTCON2 en PIC18)
+  if (a.has("WPUB")) pullup = { kind: "per-pin", reg: "WPUB", port: "B", global: a.field("OPTION_REG", "nRBPU") ? "nRBPU" : undefined, globalReg: "OPTION_REG" };
+  else if (a.has("WPU")) pullup = { kind: "per-pin", reg: "WPU", port: "IO", global: a.field("OPTION_REG", "nGPPU") ? "nGPPU" : undefined, globalReg: "OPTION_REG", bits: Object.keys(a.reg("WPU").fields) };
+  else if (a.field("OPTION_REG", "nRBPU")) pullup = { kind: "port", port: "B", global: "nRBPU", globalReg: "OPTION_REG" };
+  else if (a.field("INTCON2", "nRBPU")) pullup = { kind: "port", port: "B", global: "nRBPU", globalReg: "INTCON2" };
 
   // interrupción por cambio: IOCB/IOC por pata, o RB4-RB7 fijas (RBIE)
   let ioc = { kind: "none" };
@@ -130,14 +132,26 @@ function oscLimits(pyxpicOsc, pyxpicDevice) {
  * (del oscillator.json del Device Pack: el EDC solo dice que IRCF existe y su ancho, no qué frecuencia da cada valor).
  */
 function oscBlock(name, config, a, pyxpic = {}) {
-  // el campo del oscilador: FOSC en casi todos, FOSC0 en el 12F752 (EC/INT)
-  const isOsc = (f) => /^FOSC\d*$/.test(f.name);
+  // el campo del oscilador: FOSC en casi todos, FOSC0 en el 12F752 (EC/INT), OSC en los PIC18 antiguos (18F452, 18F1220)
+  const isOsc = (f) => /^F?OSC\d*$/.test(f.name);
   const word = config.find((w) => w.fields.some(isOsc));
   const fosc = word?.fields.find(isOsc);
   const sources = (fosc?.values || []).map((v) => {
     const n = v.name.toUpperCase();
-    const kind = /INT(RC|OSC)|^INT$/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
-    return { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
+    const kind = /INT(RC|OSC|IO)|^INT$/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC/.test(n) ? "rc" : "other";
+    const source = { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
+    if (pyxpic.pic18) {
+      // PIC18: CLKO en RA6 según la descripción del EDC ("CLKO function on RA6", "divide-by-4 clock output"); RC y EC
+      // sin "IO" también lo sacan. PLL: el x4 (HSPLL) o el de 96 MHz del USB (XTPLL_XT, ECPLL_EC...)
+      const d = v.desc || "";
+      source.clkout = /CLKO|clock output/i.test(d) || (/^(RC|EC)$/.test(n) && !/port function|as RA6/i.test(d));
+      source.pll = /PLL/.test(n);
+      // 18F4550: el sufijo dice qué oscilador usa el USB (INTOSC_HS: interno para la CPU y cristal HS para el USB)
+      const usb = /_(HS|XT|EC)$/.exec(n);
+      if (usb) source.usb = usb[1];
+      if (kind === "internal" && usb && usb[1] !== "EC") source.crystal = usb[1];
+    }
+    return source;
   });
   let internal;
   if (sources.some((s) => s.kind === "internal")) {
@@ -165,7 +179,7 @@ function adcBlock(name, pins, gpio, a) {
   channels.sort((x, y) => x.n - y.n);
   // ADCS puede estar en ADCON0 (2 bits) + ADCON1.ADCS2, o en ANSEL (12F675) o en ADCON1 (16F88x no)
   const adcs = [];
-  for (const reg of ["ADCON0", "ADCON1", "ANSEL"]) {
+  for (const reg of ["ADCON0", "ADCON1", "ADCON2", "ANSEL"]) {
     const r = a.reg(reg);
     if (!r) continue;
     if (r.fields.ADCS) adcs.push({ reg, field: "ADCS", pos: r.fields.ADCS.pos, width: r.fields.ADCS.width });
@@ -177,10 +191,16 @@ function adcBlock(name, pins, gpio, a) {
   let select = { kind: gpio.analog };
   if (gpio.analog === "pcfg") {
     const table = PCFG.tables.find((t) => t.width === a.field("ADCON1", "PCFG").width && new RegExp(t.devices, "i").test(name));
-    select = table ? { kind: "pcfg", table: table.values, source: table.source } : { kind: "pcfg", unsupported: `No hay tabla PCFG para ${name} en variants/adc-pcfg.json` };
+    // "mask" (18F1220): un bit por pata ANn, sin tabla; el resto: tabla PCFG → patas analógicas y referencias
+    if (table?.kind === "mask") select = { kind: "pcfg-mask", digital: table.digital, source: table.source };
+    else select = table ? { kind: "pcfg", table: table.values, source: table.source } : { kind: "pcfg", unsupported: `No hay tabla PCFG para ${name} en variants/adc-pcfg.json` };
   }
-  const vref = a.has("ADCON1", "VCFG0") ? { kind: "vcfg01", reg: "ADCON1" } : a.has("ADCON0", "VCFG") ? { kind: "vcfg", reg: "ADCON0" } : select.kind === "pcfg" ? { kind: "pcfg" } : { kind: "vdd" };
-  const adfm = a.has("ADCON1", "ADFM") ? "ADCON1" : a.has("ADCON0", "ADFM") ? "ADCON0" : undefined;
+  // referencias: VCFG de 2 bits (PIC18: bit 0 = VREF+ en su pata, bit 1 = VREF- en su pata), VCFG1:VCFG0, VCFG de 1 bit o la tabla PCFG
+  const vcfg2 = ["ADCON1", "ADCON0"].find((r) => a.field(r, "VCFG")?.width === 2);
+  const vref = vcfg2 ? { kind: "vcfg2", reg: vcfg2 } : a.has("ADCON1", "VCFG0") ? { kind: "vcfg01", reg: "ADCON1" } : a.has("ADCON0", "VCFG") ? { kind: "vcfg", reg: "ADCON0" } : select.kind === "pcfg" ? { kind: "pcfg" } : { kind: "vdd" };
+  const adfm = ["ADCON2", "ADCON1", "ADCON0"].find((r) => a.has(r, "ADFM"));
+  // tiempo de adquisición automático (ADCON2.ACQT en PIC18): sin él, el programa espera antes de poner GO
+  const acqt = a.field("ADCON2", "ACQT") ? { reg: "ADCON2", width: a.field("ADCON2", "ACQT").width } : undefined;
   const chs = a.field("ADCON0", "CHS");
   return {
     channels,
@@ -190,6 +210,7 @@ function adcBlock(name, pins, gpio, a) {
     select,
     vref,
     adfm,
+    acqt,
     bits: a.has("ADRESL") ? 10 : 8,
     supported: !select.unsupported && chs && adcsWidth >= 2,
   };
@@ -228,10 +249,73 @@ function interrupts(a, registers) {
       const flag = /^INT\d?E$/.test(enable) ? enable.replace(/E$/, "F") : enable.replace(/IE$/, "IF");
       const flagReg = flagRegs.find((r) => registers[r].fields[flag]) || (registers[enableReg].fields[flag] ? enableReg : undefined);
       if (!flagReg) continue;
-      list.push({ id: flag.replace(/I?F$/, ""), enable: { reg: enableReg, bit: enable }, flag: { reg: flagReg, bit: flag }, peripheral: /^PIE/.test(enableReg) });
+      // PIC18: el bit de prioridad (TMR1IP en IPR1, TMR0IP en INTCON2, INT1IP en INTCON3); INT0 siempre es de alta
+      const ipBit = flag.replace(/F$/, "P");
+      const ipReg = Object.keys(registers).find((r) => /^(IPR\d+|INTCON\d)$/.test(r) && registers[r].fields[ipBit]);
+      list.push({ id: flag.replace(/I?F$/, ""), enable: { reg: enableReg, bit: enable }, flag: { reg: flagReg, bit: flag }, peripheral: /^PIE/.test(enableReg), priority: ipReg ? { reg: ipReg, bit: ipBit } : undefined });
     }
   }
-  return { list, peie: !!a.field("INTCON", "PEIE") };
+  // prioridades (PIC18): RCON.IPEN las activa; GIEH/GIEL reemplazan a GIE/PEIE
+  const priority = a.field("RCON", "IPEN") ? { enable: { reg: "RCON", bit: "IPEN" }, high: { reg: "INTCON", bit: "GIEH" }, low: { reg: "INTCON", bit: "GIEL" } } : undefined;
+  return { list, peie: !!a.field("INTCON", "PEIE"), priority };
+}
+
+/** INT0/INT1/INT2 de PIC18: habilitación, bandera, flanco (INTCON2.INTEDGn) y prioridad (INT0 siempre alta). */
+function extIntPic18(a, pins) {
+  const list = [];
+  for (let n = 0; n <= 3; n++) {
+    const enable = [`INT${n}IE`, `INT${n}E`].find((b) => a.field("INTCON", b) || a.field("INTCON3", b));
+    if (!enable) continue;
+    const enableReg = a.field("INTCON", enable) ? "INTCON" : "INTCON3";
+    const flagReg = a.field("INTCON", `INT${n}IF`) ? "INTCON" : "INTCON3";
+    const pin = pins.find((p) => p.keys.includes(`INT${n}`));
+    list.push({
+      n,
+      pin: pin?.name,
+      enable: { reg: enableReg, bit: `INT${n}IE` },
+      flag: { reg: flagReg, bit: `INT${n}IF` },
+      edge: a.field("INTCON2", `INTEDG${n}`) ? { reg: "INTCON2", bit: `INTEDG${n}` } : undefined,
+      priority: a.field("INTCON3", `INT${n}IP`) ? { reg: "INTCON3", bit: `INT${n}IP` } : undefined,
+    });
+  }
+  return list.length ? { kind: "pic18", list } : undefined;
+}
+
+/** Timer1/Timer3 de PIC18 o Timer1 de la gama media: oscilador, sincronía y lectura de 16 bits (RD16). */
+function timer16(a, con, n) {
+  if (!a.has(con)) return undefined;
+  return {
+    con,
+    gate: a.has(con, `TMR${n}GE`),
+    osc: a.has(con, "T1OSCEN"),
+    sync: a.field(con, `nT${n}SYNC`) ? `nT${n}SYNC` : `T${n}SYNC`,
+    rd16: a.has(con, "RD16"),
+    // T3CON.T3CCP1/T3CCP2: qué timer usan CCP1/CCP2 para captura y comparación
+    ccpSelect: n === 3 && a.has(con, "T3CCP1") ? ["T3CCP1", "T3CCP2"].filter((b) => a.has(con, b)) : undefined,
+  };
+}
+
+/** Las EUSART/USART: una o varias (TXSTA1/TXSTA2 en algunos PIC18), con BAUDCTL o BAUDCON y SPBRGH (BRG16). */
+function uartUnits(a) {
+  const units = [];
+  for (const n of ["", "1", "2"]) {
+    const txsta = a.has(`TXSTA${n}`) ? `TXSTA${n}` : undefined;
+    // TXSTA y TXSTA1 pueden ser el mismo registro (alias): solo cuenta una vez
+    if (!txsta || units.some((u) => a.reg(u.txsta).address === a.reg(txsta).address)) continue;
+    const baud = [`BAUDCTL${n}`, `BAUDCON${n}`, n === "1" ? "BAUDCON" : undefined].filter(Boolean).find((r) => a.has(r));
+    const spbrgh = [`SPBRGH${n}`, n === "1" ? "SPBRGH" : undefined].filter(Boolean).find((r) => a.has(r));
+    units.push({
+      n: n || "1",
+      txsta,
+      rcsta: [`RCSTA${n}`, "RCSTA"].find((r) => a.has(r)),
+      spbrg: [`SPBRG${n}`, "SPBRG"].find((r) => a.has(r)),
+      spbrgh,
+      baud,
+      kind: baud ? "EUSART" : "USART",
+      brg16: !!(baud && a.has(baud, "BRG16") && spbrgh),
+    });
+  }
+  return units;
 }
 
 /** El chip listo para el configurador: registros, pines, bloques y fusibles. */
@@ -240,27 +324,46 @@ function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice, pyxpicDatasheet }
   const pkgs = packages(edc, pyxpicPins);
   const pins = pkgs[0]?.pins || [];
   const gpio = gpioBlock(pins, a);
-  const osc = oscBlock(edc.device, edc.config, a, { osc: pyxpicOsc, device: pyxpicDevice, edcOscillator: edc.oscillator });
+  const pic18 = edc.arch === "pic18";
+  const osc = oscBlock(edc.device, edc.config, a, { osc: pyxpicOsc, device: pyxpicDevice, edcOscillator: edc.oscillator, pic18 });
+  const uarts = uartUnits(a);
   const ccp = Object.keys(edc.registers)
     .map((r) => /^CCP(\d)CON$/.exec(r))
     .filter(Boolean)
-    .map((m) => ({ n: Number(m[1]), reg: m[0], eccp: !!a.field(m[0], `P${m[1]}M`), dcb: a.field(m[0], `DC${m[1]}B`) ? `DC${m[1]}B` : `CCP${m[1]}X` }));
+    .map((m) => ({
+      n: Number(m[1]),
+      reg: m[0],
+      eccp: !!a.field(m[0], `P${m[1]}M`),
+      dcb: a.field(m[0], `DC${m[1]}B`) ? `DC${m[1]}B` : `CCP${m[1]}X`,
+      // ECCP de PIC18: apagado automático (ECCPxAS) y banda muerta (PWMxCON)
+      autoShutdown: a.first(`ECCP${m[1]}AS`, m[1] === "1" ? "ECCPAS" : undefined),
+      deadBand: a.first(`PWM${m[1]}CON`, m[1] === "1" ? "PWMCON" : undefined),
+    }))
+    .sort((x, y) => x.n - y.n);
   const sspcon = a.first("SSPCON", "SSPCON1");
   const blocks = {
     gpio,
     osc,
-    tmr0: a.has("OPTION_REG", "T0CS") || a.has("OPTION_REG", "PSA") ? { option: "OPTION_REG", rbpu: gpio.pullup.global } : undefined,
-    tmr1: a.has("T1CON") ? { gate: a.has("T1CON", "TMR1GE"), osc: a.has("T1CON", "T1OSCEN"), sync: a.field("T1CON", "nT1SYNC") ? "nT1SYNC" : "T1SYNC" } : undefined,
+    // TMR0: en OPTION_REG (gama media, 8 bits) o en T0CON (PIC18, 8 o 16 bits con T08BIT)
+    tmr0: a.has("T0CON")
+      ? { kind: "t0con", con: "T0CON", bits16: a.has("T0CON", "T08BIT") }
+      : a.has("OPTION_REG", "T0CS") || a.has("OPTION_REG", "PSA") ? { kind: "option", option: "OPTION_REG", rbpu: gpio.pullup.global } : undefined,
+    tmr1: timer16(a, "T1CON", 1),
     tmr2: a.has("T2CON") && a.has("PR2") ? {} : undefined,
+    tmr3: timer16(a, "T3CON", 3),
     adc: adcBlock(edc.device, pins, gpio, a),
-    uart: a.has("TXSTA") ? { kind: a.has("BAUDCTL") ? "EUSART" : "USART", brg16: a.has("BAUDCTL", "BRG16") && a.has("SPBRGH") } : undefined,
+    uart: uarts.length ? { kind: uarts[0].kind, brg16: uarts[0].brg16 } : undefined,
+    uarts,
     ccp,
     mssp: sspcon ? { kind: a.has("SSPCON2") ? "MSSP" : "SSP", con: sspcon, i2cMaster: a.has("SSPCON2", "SEN") } : undefined,
     comparator: a.first("CMCON", "CMCON0") ? { kind: "cmcon", reg: a.first("CMCON", "CMCON0") } : a.has("CM1CON0") ? { kind: "cmxcon0", regs: ["CM1CON0", "CM2CON0"].filter((r) => a.has(r)) } : undefined,
     vref: a.first("VRCON", "CVRCON") ? { reg: a.first("VRCON", "CVRCON") } : undefined,
     dac: dacBlock(a),
-    eeprom: edc.memory?.eeprom_bytes && a.has("EECON1") ? { bytes: edc.memory.eeprom_bytes, data: a.first("EEDATA", "EEDAT"), addr: "EEADR" } : undefined,
-    extInt: a.has("INTCON", "INTE") ? { edge: a.has("OPTION_REG", "INTEDG") } : undefined,
+    // EEPROM: en PIC18 EECON1.CFGS elige entre configuración y datos/Flash, y con más de 256 bytes hay EEADRH
+    eeprom: edc.memory?.eeprom_bytes && a.has("EECON1") ? { bytes: edc.memory.eeprom_bytes, data: a.first("EEDATA", "EEDAT"), addr: "EEADR", addrHigh: a.has("EEADRH") ? "EEADRH" : undefined, cfgs: a.has("EECON1", "CFGS") } : undefined,
+    // INT: una pata (INTE, gama media) o INT0/INT1/INT2 con flanco y prioridad (PIC18). En PIC18 el EDC trae INTE como
+    // alias de INT0IE, por eso se mira la arquitectura y no solo el campo
+    extInt: pic18 ? extIntPic18(a, pins) : a.has("INTCON", "INTE") ? { kind: "single", edge: a.has("OPTION_REG", "INTEDG") } : undefined,
     wdt: { wdtcon: a.has("WDTCON") },
   };
   return {
@@ -294,6 +397,7 @@ function deviceResources(chip) {
   if (b.tmr0) add("Timer", "TMR0", "TMR0");
   if (b.tmr1) add("Timer", "TMR1", "TMR1");
   if (b.tmr2) add("Timer", "TMR2", "TMR2");
+  if (b.tmr3) add("Timer", "TMR3", "TMR3");
   if (b.adc) add("ADC", "ADC", "ADC", b.adc.supported ? {} : { unsupported: b.adc.select.unsupported || "ADC sin datos suficientes" });
   if (b.uart) add("EUSART", "EUSART", b.uart.kind);
   for (const c of b.ccp) {
@@ -308,7 +412,7 @@ function deviceResources(chip) {
   if (b.vref) add("Comparador", "VREF", "Referencia de voltaje (CVREF)");
   if (b.dac) add("Comparador", "DAC", `DAC (${b.dac.bits ? `${b.dac.bits} bits` : "convertidor D/A"})`, b.dac.supported ? {} : { unsupported: b.dac.unsupported });
   if (b.eeprom) add("Memoria", "MEMORY", `EEPROM (${b.eeprom.bytes} bytes)`);
-  if (b.extInt) add("Interrupción", "EXT_INT", "INT (interrupción externa)");
+  if (b.extInt) add("Interrupción", "EXT_INT", b.extInt.kind === "pic18" ? `${b.extInt.list.map((x) => `INT${x.n}`).join("/")} (interrupciones externas)` : "INT (interrupción externa)");
   return list;
 }
 
