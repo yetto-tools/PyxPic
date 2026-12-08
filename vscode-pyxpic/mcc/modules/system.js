@@ -6,8 +6,47 @@
 const calc = require("../calc");
 const { opt, header, banner, regWrite } = require("./util");
 
-/** Rangos de frecuencia de los modos de cristal en gama media (DS39582 tabla 17-3, DS41291 tabla 17-2). */
-const CRYSTAL = { LP: [5e3, 200e3], XT: [100e3, 4e6], HS: [4e6, 20e6] };
+/** El modo de la tabla de límites para una fuente de FOSC: el cristal (LP/XT/HS), EC o RC. */
+const modeOf = (source) => (source?.kind === "crystal" ? source.crystal : source?.kind === "external" ? "EC" : source?.kind === "rc" ? "RC" : undefined);
+
+/**
+ * El rango seguro de frecuencia de una fuente según el datasheet del PIC (`chip.blocks.osc.limits`), recortado al máximo
+ * del dispositivo: `{ min, max, mode, source, confirmed }`. `undefined` para el oscilador interno (tiene su lista) y cuando
+ * el Device Pack no trae ese modo: no se inventa un rango.
+ */
+function rangeFor(chip, source) {
+  const limits = chip.blocks.osc.limits;
+  const mode = modeOf(source);
+  if (!mode || !limits) return undefined;
+  if (!limits.modes[mode]) return undefined;
+  const [min, max] = limits.modes[mode];
+  return { min, max: Math.min(max, limits.max), mode, source: limits.source, confirmed: limits.confirmed };
+}
+
+/** Las frecuencias habituales de cristal/reloj que caben en un rango (para sugerirlas). */
+const fitting = (range) => COMMON_HZ.filter((h) => h >= range.min && h <= range.max);
+
+/**
+ * Deja la frecuencia en un valor seguro para la fuente elegida: al pasar de HS 20 MHz a XT queda en 4 MHz, al elegir el
+ * oscilador interno en una de sus frecuencias. Devuelve el texto de lo que cambió o `undefined`.
+ */
+function fitClock(chip, cfg) {
+  const source = chip.blocks.osc.sources.find((s) => s.value === cfg.clock.source);
+  const hz = Number(cfg.clock.hz);
+  if (source?.kind === "internal") {
+    const values = chip.blocks.osc.internal?.values?.map((v) => v.hz);
+    if (values?.length && !values.includes(hz)) {
+      cfg.clock.hz = values.includes(4e6) ? 4e6 : Math.max(...values);
+      return `${calc.formatHz(cfg.clock.hz)}`;
+    }
+    return undefined;
+  }
+  const range = rangeFor(chip, source);
+  if (!range || (hz >= range.min && hz <= range.max)) return undefined;
+  const options = fitting(range);
+  cfg.clock.hz = options.length ? options.reduce((best, h) => (Math.abs(h - hz) < Math.abs(best - hz) ? h : best)) : Math.min(Math.max(hz, range.min), range.max);
+  return calc.formatHz(cfg.clock.hz);
+}
 
 /** El valor (nombre) por omisión de un campo de configuración: el que da la palabra por omisión, con WDT y LVP apagados. */
 function defaultValue(word, field) {
@@ -53,9 +92,24 @@ function resolve(chip, cfg) {
   const writes = [];
   if (!source) messages.push({ level: "error", text: `La fuente de reloj ${cfg.clock.source} no existe en ${chip.device}.` });
   else {
+    // la frecuencia tiene que estar en el rango del modo según el datasheet; si no, se dice qué modo sí la admite
+    const range = rangeFor(chip, source);
+    if (range && !(hz >= range.min && hz <= range.max)) {
+      const other = osc.sources.filter((s) => s.kind === source.kind && s.value !== source.value).map((s) => ({ s, r: rangeFor(chip, s) })).find(({ r }) => r && hz >= r.min && hz <= r.max);
+      const limits = chip.blocks.osc.limits;
+      const over = limits && hz > limits.max ? ` ${chip.device} funciona hasta ${calc.formatHz(limits.max)}.` : "";
+      messages.push({
+        level: "error",
+        text: `${calc.formatHz(hz)} está fuera del rango seguro del modo ${range.mode}: de ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} (${range.source}).${over}${other ? ` Usa ${other.s.value} (${calc.formatHz(other.r.min)} a ${calc.formatHz(other.r.max)}).` : ""}`,
+      });
+    }
+    // lo que el .atpack no trae y el Device Pack tampoco: se dice, no se inventa
+    const DATA = "Entorno → Generar Device Pack desde un DFP / Editar Device Pack (oscillator.json)";
+    if (!chip.blocks.osc.limits && source.kind !== "internal") messages.push({ level: "warning", text: `Sin límites de frecuencia para ${chip.device}: el .atpack no los trae (están en la tabla de características AC del datasheet). Créalos en su Device Pack: ${DATA}.` });
+    else if (range && !range.confirmed) messages.push({ level: "warning", text: `Los límites del modo ${range.mode} de ${chip.device} están marcados en su Device Pack como típicos, sin confirmar con el datasheet: revísalos (${DATA}).` });
+    else if (chip.blocks.osc.limits && !range && source.kind !== "internal") messages.push({ level: "warning", text: `El Device Pack de ${chip.device} no trae el rango del modo ${modeOf(source)}: agrégalo (${DATA}).` });
+    if (source.kind === "internal" && chip.blocks.osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están en el .atpack (el EDC solo dice que existe IRCF): créalas en su Device Pack (${DATA}).` });
     if (source.kind === "crystal") {
-      const [min, max] = CRYSTAL[source.crystal] || [0, Infinity];
-      if (hz < min || hz > max) messages.push({ level: "error", text: `El modo ${source.crystal} admite de ${calc.formatHz(min)} a ${calc.formatHz(max)}; elegiste ${calc.formatHz(hz)}.` });
       claims.push({ fn: "OSC1", dir: "in", label: "cristal" }, { fn: "OSC2", dir: "out", label: "cristal" });
     } else if (source.kind === "external" || source.kind === "rc") {
       claims.push({ fn: "OSC1", dir: "in", label: source.kind === "rc" ? "RC" : "reloj externo" });
@@ -105,7 +159,7 @@ const GROUPS = [
 ];
 
 /** Frecuencias habituales de cristal y de reloj externo para el selector editable. */
-const COMMON_HZ = [32768, 1e6, 2e6, 3.579545e6, 4e6, 4.194304e6, 6e6, 8e6, 10e6, 11.0592e6, 12e6, 16e6, 20e6];
+const COMMON_HZ = [32768, 100e3, 200e3, 455e3, 1e6, 2e6, 4e6, 4.194304e6, 6e6, 8e6, 10e6, 11.0592e6, 12e6, 16e6, 20e6];
 
 const cleanDesc = (text) => String(text || "").replace(/\s+bits?$/i, "").trim();
 
@@ -115,7 +169,13 @@ function form(chip, cfg) {
   const hz = Number(cfg.clock.hz);
   const freq = source?.kind === "internal" && osc.internal?.values
     ? { key: "clock.hz", label: "Internal Clock", type: "select", options: osc.internal.values.map((v) => opt(v.hz, calc.formatHz(v.hz))) }
-    : { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : "External Clock", type: "hz", value: calc.formatHz(hz).replace(" ", ""), options: COMMON_HZ.map((h) => opt(calc.formatHz(h).replace(" ", ""), calc.formatHz(h))) };
+    : (() => {
+        // solo se sugieren frecuencias dentro del rango seguro del modo, y el rango se muestra con su fuente
+        const range = rangeFor(chip, source);
+        const options = (range ? fitting(range) : COMMON_HZ).map((h) => opt(calc.formatHz(h).replace(" ", ""), calc.formatHz(h)));
+        const hint = range ? `Rango seguro ${range.mode}: ${calc.formatHz(range.min)} a ${calc.formatHz(range.max)} · ${range.confirmed ? range.source : `sin confirmar · ${range.source}`}` : undefined;
+        return { key: "clock.hz", label: source?.kind === "crystal" ? "Frecuencia del cristal" : source?.kind === "rc" ? "Frecuencia de la red RC" : source?.kind === "internal" ? "Internal Clock" : "External Clock", type: "hz", value: calc.formatHz(hz).replace(" ", ""), options, hint, min: range?.min, max: range?.max };
+      })();
   const fields = [
     { section: "Oscilador" },
     { label: "Current System clock", type: "readonly", value: `${calc.formatHz(hz)} · ciclo de instrucción ${calc.formatTime(calc.tcy(hz))}` },
@@ -156,4 +216,4 @@ function c(chip, cfg, ctx, r) {
   };
 }
 
-module.exports = { id: "SYSTEM", title: "System Module", group: "Sistema", fixed: true, available: () => true, defaults, resolve, form, c, configWords };
+module.exports = { id: "SYSTEM", title: "System Module", group: "Sistema", fixed: true, available: () => true, defaults, resolve, form, c, configWords, fitClock, rangeFor };

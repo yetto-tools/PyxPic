@@ -7,7 +7,6 @@
 // interno) sale de `variants/*.json`. Sin VS Code: se prueba con `node --test`.
 
 const PCFG = require("./variants/adc-pcfg.json");
-const OSC = require("./variants/oscillator.json");
 
 /** `nMCLR` -> `MCLR`, `Vref` -> `VREF`: los nombres de función del EDC y de pins.json escritos igual. */
 const fnKey = (name) => String(name).replace(/^n(?=[A-Z])/, "").toUpperCase();
@@ -95,8 +94,31 @@ function gpioBlock(pins, a) {
   return { type, ports: Object.values(ports).sort((x, y) => x.id.localeCompare(y.id)), analog, comparatorOff, pullup, ioc };
 }
 
-/** Las fuentes de reloj según los valores de FOSC, y las frecuencias del oscilador interno. */
-function oscBlock(name, config, a) {
+/**
+ * Los límites de frecuencia de cada modo (LP, XT, HS, EC, RC) y el máximo del PIC. El .atpack no los trae (están en las
+ * tablas de características AC del datasheet), así que salen solo del Device Pack de PyxPic: oscillator.json y
+ * device.json, que citan la tabla. Sin ese archivo no hay límites (`undefined`) y el configurador lo dice en vez de
+ * inventarlos. `confirmed: false` cuando el propio pack avisa que son valores típicos sin revisar contra el datasheet.
+ */
+function oscLimits(pyxpicOsc, pyxpicDevice) {
+  if (!pyxpicOsc?.modes?.length) return undefined;
+  const modes = {};
+  for (const m of pyxpicOsc.modes) modes[m.mode] = [m.min_hz, m.max_hz];
+  const sources = pyxpicOsc.sources || [];
+  return {
+    max: pyxpicDevice?.cpu?.max_clock_hz || Math.max(...pyxpicOsc.modes.map((m) => m.max_hz)),
+    modes,
+    source: sources.filter((t) => /tabla|table/i.test(t)).join("; ") || sources[0] || "Device Pack de PyxPic",
+    confirmed: !sources.some((t) => /t[ií]pic|conf[ií]rmal/i.test(t)),
+    vdd: pyxpicDevice?.cpu?.vdd_min_uv ? [pyxpicDevice.cpu.vdd_min_uv / 1e6, pyxpicDevice.cpu.vdd_max_uv / 1e6] : undefined,
+  };
+}
+
+/**
+ * Las fuentes de reloj según los valores de FOSC (del EDC) y las frecuencias del oscilador interno con su valor de IRCF
+ * (del oscillator.json del Device Pack: el EDC solo dice que IRCF existe y su ancho, no qué frecuencia da cada valor).
+ */
+function oscBlock(name, config, a, pyxpic = {}) {
   const word = config.find((w) => w.fields.some((f) => f.name === "FOSC"));
   const fosc = word?.fields.find((f) => f.name === "FOSC");
   const sources = (fosc?.values || []).map((v) => {
@@ -105,15 +127,14 @@ function oscBlock(name, config, a) {
     return { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
   });
   let internal;
-  const ircf = a.field("OSCCON", "IRCF");
-  if (ircf) {
-    const table = OSC.ircf.find((t) => t.width === ircf.width && new RegExp(t.devices, "i").test(name));
-    internal = table ? { kind: "ircf", reg: "OSCCON", values: table.values, source: table.source, scs: !!a.field("OSCCON", "SCS") } : { kind: "unknown" };
-  } else if (sources.some((s) => s.kind === "internal")) {
-    const table = OSC.fixed.find((t) => new RegExp(t.devices, "i").test(name));
-    internal = { kind: "fixed", values: table.hz.map((hz) => ({ hz })), calibration: a.has("OSCCAL") ? "OSCCAL" : undefined };
+  if (sources.some((s) => s.kind === "internal")) {
+    const freqs = pyxpic.osc?.internal?.frequencies;
+    const ircf = a.field("OSCCON", "IRCF");
+    if (!freqs?.length) internal = { kind: "unknown" };
+    else if (ircf) internal = { kind: "ircf", reg: "OSCCON", values: freqs.map((f) => ({ hz: f.hz, ircf: f.ircf })), scs: !!a.field("OSCCON", "SCS") };
+    else internal = { kind: "fixed", values: freqs.map((f) => ({ hz: f.hz })), calibration: a.has("OSCCAL") ? "OSCCAL" : undefined };
   }
-  return { word: word?.name, field: fosc, sources, internal };
+  return { word: word?.name, field: fosc, sources, internal, limits: oscLimits(pyxpic.osc, pyxpic.device) };
 }
 
 /** El ADC: cómo se eligen las entradas analógicas, el reloj (ADCS repartido entre registros), canales y referencias. */
@@ -177,12 +198,12 @@ function interrupts(a, registers) {
 }
 
 /** El chip listo para el configurador: registros, pines, bloques y fusibles. */
-function buildChip(edc, { pyxpicPins } = {}) {
+function buildChip(edc, { pyxpicPins, pyxpicOsc, pyxpicDevice } = {}) {
   const a = makeAccess(edc.registers);
   const pkgs = packages(edc, pyxpicPins);
   const pins = pkgs[0]?.pins || [];
   const gpio = gpioBlock(pins, a);
-  const osc = oscBlock(edc.device, edc.config, a);
+  const osc = oscBlock(edc.device, edc.config, a, { osc: pyxpicOsc, device: pyxpicDevice });
   const ccp = Object.keys(edc.registers)
     .map((r) => /^CCP(\d)CON$/.exec(r))
     .filter(Boolean)

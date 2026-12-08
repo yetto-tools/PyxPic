@@ -304,3 +304,13 @@ legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
 .legend-row span { display: inline-flex; }
 h3.word { margin: var(--s3) 0 var(--s1); font-size: 12px; }
 h3.word:first-child { margin-top: 0; }
+.packs-line { margin-bottom: var(--s2); }
+button.link { padding: 0; border: 0; background: none; color: var(--vscode-textLink-foreground, var(--info)); text-decoration: underline; cursor: pointer; }
+
+/* origen de los datos (.atpack), datasheet, erratas y el "?" de cada módulo */
+.pack-button, .link-button { appearance: none; min-height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.pack-button::before { content: "📦 "; }
+.pack-button:hover, .link-button:hover { border-color: var(--focus); color: var(--text); }
+.link-button { color: var(--vscode-textLink-foreground, var(--info)); }
+.composer > header .help { appearance: none; align-self: center; width: 22px; height: 22px; margin-left: auto; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--raised); color: var(--vscode-textLink-foreground, var(--info)); font-weight: 700; cursor: pointer; }
+.composer > header .help:hover { border-color: var(--focus); }

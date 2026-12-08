@@ -42,6 +42,7 @@
       <div class="device-pick">
         <div class="filters"><input data-field="filter" value="${esc(s.filter)}" placeholder="Buscar: 16F876A, 12F675…" aria-label="Buscar PIC" spellcheck="false">
         <select data-field="family" aria-label="Familia"><option value="">Todas las familias (${s.devices.length})</option>${families.map((f) => `<option${s.family === f ? " selected" : ""}>${esc(f)}</option>`).join("")}</select></div>
+        <p class="hint packs-line">PIC de ${s.packs?.length ? s.packs.map((p) => esc(p.name)).join(", ") : "ningún .atpack"} · <button class="link" data-action="packs" title="${esc((s.packs || []).map((p) => p.path).join(" · ") || (s.folders || []).join(" · "))}">Descargar o elegir .atpack…</button></p>
         <ul class="device-list" role="listbox" aria-label="PIC">${list.map((d) => `<li role="option" aria-selected="${s.device === d.name}"><button data-device="${esc(d.name)}" class="${s.device === d.name ? "selected" : ""}"><span>${esc(d.name)}</span><small class="${d.pyxpic ? "ok" : "xc8"}">${d.pyxpic ? "PyxPic + XC8" : "XC8"}</small></button></li>`).join("") || '<li class="empty">Ningún PIC coincide.</li>'}</ul>
       </div>
       <aside class="device-info">${sum ? `<h2>${esc(s.device)}</h2><dl class="info">
@@ -132,6 +133,10 @@
     else if (t.dataset.action === "browse") post({ type: "browse", current: s.parent });
     else if (t.dataset.action === "browseMplab") post({ type: "browseMplab" });
     else if (t.dataset.action === "browseHex") post({ type: "browseHex" });
+    else if (t.dataset.action === "packs") {
+      post({ type: "packs" });
+      return;
+    }
     else if (t.dataset.action === "create") {
       s.error = undefined;
       post({ type: "create", kind: s.kind, device: s.device, language: s.language, compiler: s.compiler, clock: s.clock && { source: s.clock.source, hz: Number(s.clock.hz) }, name: s.name, parent: s.parent, openConfigurator: s.openConfigurator, mplabFolder: s.mplab?.folder, info: s.mplab?.info, hexPath: s.hexPath });
@@ -164,7 +169,7 @@
 
   window.addEventListener("message", (e) => {
     const m = e.data;
-    if (m.type === "init") Object.assign(s, { devices: m.devices, parent: m.parent, languages: m.languages });
+    if (m.type === "init") Object.assign(s, { devices: m.devices, parent: s.parent || m.parent, languages: m.languages, packs: m.packs, folders: m.folders });
     else if (m.type === "device" && m.device === s.device) {
       s.summary = m.summary;
       s.clocks = m.clocks;

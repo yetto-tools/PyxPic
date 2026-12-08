@@ -7,7 +7,7 @@ const path = require("node:path");
 const { buildChip } = require("../mcc/chip");
 const P = require("../mcc/project");
 
-const chip = (name) => buildChip(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "mcc", `${name}.json`), "utf8")));
+const { chip } = require("./mcc-helpers");
 
 test("asistente: proyecto nuevo en C con el configurador listo y XC8 como compilador", () => {
   const files = P.newProjectFiles({ chip: chip("pic16f877a"), name: "mi proyecto", language: "c", compiler: "xc8", clock: { source: "HS", hz: 20e6 } });

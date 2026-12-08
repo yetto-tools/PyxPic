@@ -7,6 +7,7 @@
 const S = require("./state");
 const { deviceResources } = require("./chip");
 const { anOf } = require("./modules/pins");
+const { manualFor } = require("./pdsc");
 
 const get = (obj, key) => key.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
@@ -166,6 +167,12 @@ function resources(chip, state, resolved) {
   return { project, device: [...groups].map(([group, items]) => ({ group, items })) };
 }
 
+/** El "?" de MCC: el manual de referencia de la familia para ese módulo, del .pdsc del pack. */
+function withManual(chip, c) {
+  const manual = manualFor(chip.docs, c.id);
+  return manual ? { ...c, manual } : c;
+}
+
 /** Todo lo que necesita el webview. `meta` aporta datos del entorno (si PyxPic compila el chip, la carpeta...). */
 function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
   return {
@@ -176,12 +183,16 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
       pack: chip.source?.pack ? `${chip.source.pack} ${chip.source.version}` : undefined,
       gpio: chip.blocks.gpio.type,
       pyxpic: !!meta.pyxpic,
+      // de dónde salen los datos: el .atpack (EDC y .pdsc) y, para el oscilador, el Device Pack de PyxPic
+      source: meta.pack ? { pack: `${meta.pack.pack} ${meta.pack.version}`, path: meta.pack.dfp } : undefined,
+      docs: chip.docs ? { datasheet: chip.docs.datasheet, errata: chip.docs.errata, product: chip.docs.product } : undefined,
+      oscillator: chip.blocks.osc.limits ? (chip.blocks.osc.limits.confirmed ? "datasheet" : "sin confirmar") : "sin datos",
     },
     language: state.language,
     folder: meta.folder,
     resources: resources(chip, state, resolved),
     selected,
-    composer: composer(chip, state, resolved, selected) || composer(chip, state, resolved, "SYSTEM"),
+    composer: withManual(chip, composer(chip, state, resolved, selected) || composer(chip, state, resolved, "SYSTEM")),
     grid: grid(chip, state, resolved),
     package: packageView(chip, resolved),
     pinTable: pinTable(chip, state, resolved),

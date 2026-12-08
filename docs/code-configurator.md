@@ -104,7 +104,20 @@ El configurador **no tiene registros escritos a mano**. Funciona en cuatro capas
    GPIO tipo A (TRIS/PORT), B (+ comparadores que apagar o tabla PCFG), C (+ ANSEL) o D (+ LAT); ADC por ANSEL o PCFG y
    ADCS repartido en uno o dos registros; USART o EUSART (BRG16); CCP o ECCP; SSP o MSSP (I2C maestro); oscilador interno
    con IRCF; pares de interrupción INTCON/PIEn/PIRn. Lo que el EDC no dice está en `mcc/variants/*.json`, por familia y
-   con la fuente del datasheet: la tabla PCFG de los 16F87x/87xA y las frecuencias del oscilador interno.
+   con la fuente del datasheet: la tabla PCFG de los 16F87x/87xA.
+   Del **`.pdsc`** del mismo pack salen el datasheet, las erratas y los manuales de referencia de cada periférico: los
+   botones **Datasheet** y **Erratas** y el **?** de cada módulo (como en MCC) abren esos documentos de Microchip.
+   **Sin valores fijos en el código**: lo que el `.atpack` no trae (los límites de frecuencia de cada modo del oscilador
+   y las frecuencias del oscilador interno, que están en las tablas de características AC del datasheet) sale solo del
+   Device Pack de PyxPic de ese PIC (`devices/<pic>/oscillator.json` y `device.json`, que citan la tabla). Con esos datos
+   el configurador sugiere solo frecuencias válidas, muestra el rango con su fuente (ej. «XT: 100 kHz a 4 MHz · DS39582C
+   tabla 17-3»), ajusta la frecuencia al cambiar de modo y marca un error que dice qué modo sí la admite. Si el PIC no tiene
+   Device Pack, o el suyo dice que sus límites son típicos, el configurador **lo avisa** en vez de inventarlos y lleva a
+   *Generar Device Pack desde un DFP* / *Editar Device Pack*.
+   **Dónde están los `.atpack`**: comando `PyxPic: Device Family Packs de Microchip (.atpack)…` (también en Entorno y en el
+   botón 📦 del configurador): lista los packs en uso con su ruta y cuántos PIC traen, y permite descargarlos, elegir otro
+   `.atpack` o carpeta (se guarda en `pyxpic.dfpPath`) o volver a leerlos. Sin ningún pack, el configurador y el asistente
+   lo dicen y ofrecen lo mismo.
    El encapsulado DIP verificado de PyxPic (`devices/<pic>/pins.json`) manda sobre el orden de patas del EDC.
 2. **Modelo** (`state.js`, `calc.js`): `pyxpic.mcc.json`, los cálculos y la combinación de registros compartidos
    (`OPTION_REG` lo tocan TMR0 y las pull-ups; `ADCON1` el ADC y el Pin Module), con detección de choques.

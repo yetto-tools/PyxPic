@@ -12,7 +12,7 @@ const pyxpicPins = (name) => {
   const file = path.join(__dirname, "..", "..", "devices", name, "pins.json");
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
 };
-const chip = (name) => buildChip(fixture(name), { pyxpicPins: pyxpicPins(name) });
+const { chip } = require("./mcc-helpers");
 
 const MINI = `<?xml version="1.0"?>
 <edc:PIC xmlns:edc="http://crownking/edc" edc:arch="16xxxx" edc:name="PIC16FTEST">

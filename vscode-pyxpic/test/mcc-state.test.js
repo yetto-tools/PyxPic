@@ -11,10 +11,7 @@ const { buildChip } = require("../mcc/chip");
 const S = require("../mcc/state");
 const G = require("../mcc/gen/c");
 
-const chip = (name) => {
-  const pins = path.join(__dirname, "..", "..", "devices", name, "pins.json");
-  return buildChip(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "mcc", `${name}.json`), "utf8")), { pyxpicPins: fs.existsSync(pins) ? JSON.parse(fs.readFileSync(pins, "utf8")) : undefined });
-};
+const { chip } = require("./mcc-helpers");
 const close = (actual, expected, tolerance) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} no está cerca de ${expected}`);
 
 test("calc: baudios como en las tablas del datasheet", () => {
@@ -239,4 +236,33 @@ test("generadores Python y BASIC: PyxPic compila lo generado", { skip: !fs.exist
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }
+});
+
+test("reloj: los límites salen del Device Pack (datasheet), no se inventan", () => {
+  // 16F876A: DS39582C tabla 17-3, XT de 100 kHz a 4 MHz y el PIC hasta 20 MHz
+  const c876 = chip("pic16f876a");
+  const s = S.newState(c876);
+  S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+  const err = S.resolve(c876, s).messages.find((m) => m.level === "error");
+  assert.match(err.text, /fuera del rango seguro del modo XT: de 100 kHz a 4 MHz \(DS39582C tabla 17-3/);
+  assert.match(err.text, /Usa HS/);
+  S.setValue(s, "SYSTEM", "clock.source", "HS");
+  assert.equal(S.SYSTEM.fitClock(c876, s.system), undefined, "20 MHz cabe en HS");
+  S.setValue(s, "SYSTEM", "clock.source", "XT");
+  assert.equal(S.SYSTEM.fitClock(c876, s.system), "4 MHz");
+  const hz = S.SYSTEM.form(c876, s.system).find((f) => f.key === "clock.hz");
+  assert.ok(hz.options.every((o) => !/20MHz|8MHz/.test(o.value)), "solo se sugieren frecuencias de XT");
+  assert.match(hz.hint, /Rango seguro XT: 100 kHz a 4 MHz/);
+  // 16F877A sin Device Pack de PyxPic: el .atpack no trae límites y se dice
+  const c877 = chip("pic16f877a", { withPack: false });
+  assert.equal(c877.blocks.osc.limits, undefined);
+  const s877 = S.newState(c877);
+  assert.ok(S.resolve(c877, s877).messages.some((m) => /Sin límites de frecuencia para PIC16F877A: el \.atpack no los trae/.test(m.text)));
+  // 12F675: su Device Pack generado avisa que son valores típicos
+  const c675 = chip("pic12f675");
+  const s675 = S.newState(c675);
+  S.setValue(s675, "SYSTEM", "clock.source", "XT");
+  assert.ok(S.resolve(c675, s675).messages.some((m) => /típicos, sin confirmar/.test(m.text)));
+  // sin Device Pack tampoco se inventan las frecuencias del oscilador interno
+  assert.equal(chip("pic16f887", { withPack: false }).blocks.osc.internal.kind, "unknown");
 });

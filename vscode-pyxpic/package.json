@@ -94,6 +94,7 @@
       { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" },
       { "command": "pyxpic.mcc.open", "title": "PyxPic: Abrir Code Configurator (tipo MCC)", "icon": "$(circuit-board)" },
       { "command": "pyxpic.mcc.newProject", "title": "PyxPic: Nuevo proyecto (asistente tipo MPLAB)", "icon": "$(new-folder)" },
+      { "command": "pyxpic.mcc.packs", "title": "PyxPic: Device Family Packs de Microchip (.atpack)…", "icon": "$(package)" },
       { "command": "pyxpic.mcc.refreshPacks", "title": "PyxPic: Code Configurator: volver a leer los DFP de Microchip" }
     ],
     "menus": { "commandPalette": [

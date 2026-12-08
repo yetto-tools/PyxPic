@@ -23,7 +23,10 @@
     const warnings = v.messages.filter((m) => m.level === "warning").length;
     return `<header class="topbar">
       <div class="brand"><strong>PyxPic Code Configurator</strong><span>${esc(v.folder || "")}</span></div>
-      <button class="chip-button" data-action="changeDevice" title="Cambiar de PIC">${esc(v.device.name)}<small>${esc(v.device.arch)} · ${v.device.memory?.program_words || "?"} palabras · ${esc(v.device.pack || "")}</small></button>
+      <button class="chip-button" data-action="changeDevice" title="Cambiar de PIC">${esc(v.device.name)}<small>${esc(v.device.arch)} · ${v.device.memory?.program_words || "?"} palabras</small></button>
+      <button class="pack-button" data-action="packs" title="De este .atpack salen registros, patas, fusibles y periféricos${v.device.source ? `: ${esc(v.device.source.path)}` : ""}. Oscilador: ${esc(v.device.oscillator)}">${esc(v.device.source?.pack || "Device Family Packs")}</button>
+      ${v.device.docs?.datasheet ? `<button class="link-button" data-url="${esc(v.device.docs.datasheet.url)}" title="${esc(v.device.docs.datasheet.title)}">Datasheet</button>` : ""}
+      ${v.device.docs?.errata?.length ? `<button class="link-button" data-url="${esc(v.device.docs.errata[0].url)}" title="${esc(v.device.docs.errata.map((e) => e.title).join(" · "))}">Erratas (${v.device.docs.errata.length})</button>` : ""}
       <span class="badge ${v.device.pyxpic ? "ok" : "xc8"}" title="${v.device.pyxpic ? "PyxPic tiene Device Pack de este PIC" : "PyxPic todavía no compila este PIC; el código es para XC8"}">${v.device.pyxpic ? "PyxPic + XC8" : "solo XC8"}</span>
       <label class="lang">Lenguaje <select data-action="language">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
       <span class="status ${errors ? "error" : warnings ? "warning" : "ok"}" role="status">${errors ? `${errors} error(es)` : warnings ? `${warnings} aviso(s)` : "Configuración válida"}</span>
@@ -126,7 +129,7 @@
       body = `<form class="form" onsubmit="return false">${sections(c.fields).map((g) => (g.title ? `<details class="group"${closed.has(`${c.id}:${g.title}`) ? "" : " open"} data-group="${esc(`${c.id}:${g.title}`)}"><summary>${esc(g.title)}</summary><div class="group-body">${g.fields.map((f) => field(f, c.id)).join("")}</div></details>` : g.fields.map((f) => field(f, c.id)).join(""))).join("")}</form>`;
     }
     const tabs = c.kind === "form" ? `<div class="tabs" role="tablist"><button role="tab" aria-selected="${composerTab === "easy"}" data-ctab="easy">Easy Setup</button><button role="tab" aria-selected="${composerTab === "registers"}" data-ctab="registers">Registers</button></div>` : "";
-    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${body}${info(c.info)}</div></section>`;
+    return `<section class="composer"><header><h1>${esc(c.title)}</h1>${tabs}${c.manual ? `<button class="help" data-url="${esc(c.manual.url)}" title="Manual de referencia: ${esc(c.manual.title)}" aria-label="Ayuda: ${esc(c.manual.title)}">?</button>` : ""}</header><div class="scroll" id="composer-scroll">${messages(c.messages)}${body}${info(c.info)}</div></section>`;
   }
 
   function pinModule(v) {
@@ -298,7 +301,8 @@
       closePopover();
       return;
     }
-    if (t.dataset.action === "generate" || t.dataset.action === "changeDevice") post({ type: t.dataset.action });
+    if (t.dataset.action === "generate" || t.dataset.action === "changeDevice" || t.dataset.action === "packs") post({ type: t.dataset.action });
+    else if (t.dataset.url) post({ type: "openUrl", url: t.dataset.url });
     else if (t.dataset.select) {
       post({ type: "select", id: t.dataset.select });
       composerTab = "easy";

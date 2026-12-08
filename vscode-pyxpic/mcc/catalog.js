@@ -10,6 +10,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const edc = require("./edc");
 const { buildChip } = require("./chip");
+const { pdscFile, pdscInfo } = require("./pdsc");
 
 function runTool(executable, args, cwd) {
   return new Promise((resolve) => {
@@ -59,14 +60,17 @@ function defaultFolders(configured, home = os.homedir()) {
 async function extractEdc(pack, store, run = runTool) {
   if (pack.kind === "dir") return pack.dir;
   const target = path.join(store, "dfp", `${pack.pack}.${pack.version}`);
-  if (fs.existsSync(path.join(target, "edc"))) return target;
+  // edc/ y el .pdsc (enlaces al datasheet, erratas y manuales de cada PIC); una extracción vieja sin .pdsc se repite
+  if (fs.existsSync(path.join(target, "edc")) && pdscFile(target)) return target;
+  fs.rmSync(target, { recursive: true, force: true });
   const partial = `${target}.partial`;
   fs.rmSync(partial, { recursive: true, force: true });
   fs.mkdirSync(partial, { recursive: true });
+  const pdsc = `Microchip.${pack.pack}.pdsc`;
   // en Windows el tar del sistema (bsdtar) lee ZIP; el de Git, que puede estar antes en el PATH, no
   const [tool, args] = process.platform === "win32"
-    ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack.file, "-C", partial, "edc"]]
-    : process.platform === "darwin" ? ["tar", ["-xf", pack.file, "-C", partial, "edc"]] : ["unzip", ["-q", pack.file, "edc/*", "-d", partial]];
+    ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack.file, "-C", partial, "edc", pdsc]]
+    : process.platform === "darwin" ? ["tar", ["-xf", pack.file, "-C", partial, "edc", pdsc]] : ["unzip", ["-q", pack.file, "edc/*", pdsc, "-d", partial]];
   const result = await run(tool, args, partial);
   if (result.error) throw new Error(`no se pudo extraer ${pack.file}: ${result.stderr || result.error.message}`);
   fs.renameSync(partial, target);
@@ -122,16 +126,20 @@ function loadEdc(entry, store) {
 
 /** El chip del configurador; `devicesDir` (los Device Packs de PyxPic) aporta el encapsulado DIP verificado si existe. */
 function loadChip(entry, { store, devicesDir } = {}) {
-  let pyxpicPins;
-  if (devicesDir) {
-    const file = path.join(devicesDir, entry.name.toLowerCase(), "pins.json");
+  // del Device Pack de PyxPic (si existe): el encapsulado DIP verificado y los límites del oscilador del datasheet
+  const pack = (file) => {
+    if (!devicesDir) return undefined;
     try {
-      if (fs.existsSync(file)) pyxpicPins = JSON.parse(fs.readFileSync(file, "utf8"));
+      const full = path.join(devicesDir, entry.name.toLowerCase(), file);
+      return fs.existsSync(full) ? JSON.parse(fs.readFileSync(full, "utf8")) : undefined;
     } catch {
-      pyxpicPins = undefined;
+      return undefined;
     }
-  }
-  return buildChip(loadEdc(entry, store), { pyxpicPins });
+  };
+  const chip = buildChip(loadEdc(entry, store), { pyxpicPins: pack("pins.json"), pyxpicOsc: pack("oscillator.json"), pyxpicDevice: pack("device.json") });
+  // del .pdsc del mismo pack: datasheet, erratas y manuales de referencia de este PIC
+  chip.docs = entry.dfp ? pdscInfo(entry.dfp, entry.name) : undefined;
+  return chip;
 }
 
 /** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */

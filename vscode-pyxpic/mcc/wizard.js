@@ -19,7 +19,7 @@ function register(vscode, context, deps) {
       panel.reveal();
       return;
     }
-    const { devices } = await deps.loadCatalog();
+    let { devices, packs } = await deps.loadCatalog();
     panel = vscode.window.createWebviewPanel("pyxpic.newProject", "PyxPic: Nuevo proyecto", vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
@@ -29,13 +29,21 @@ function register(vscode, context, deps) {
     panel.onDidDispose(() => (panel = undefined));
     panel.webview.html = html(panel.webview, context.extensionUri);
     const devicesDir = deps.devicesDir?.();
-    const list = devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: catalog.pyxpicSupports(d.name, devicesDir) }));
+    const list = () => devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: catalog.pyxpicSupports(d.name, devicesDir) }));
+    // de dónde salen los PIC: los .atpack encontrados y las carpetas donde se buscaron
+    const packInfo = () => ({ packs: packs.map((p) => ({ name: `${p.pack} ${p.version}`, path: p.file || p.dir, error: p.error })), folders: deps.packFolders?.() || [] });
     const parent = vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : require("node:os").homedir();
     const post = (m) => panel?.webview.postMessage(m);
 
     panel.webview.onDidReceiveMessage(async (m) => {
       try {
-        if (m.type === "ready") post({ type: "init", devices: list, parent, languages: P.LANGUAGES });
+        if (m.type === "ready") post({ type: "init", devices: list(), parent, languages: P.LANGUAGES, ...packInfo() });
+        else if (m.type === "packs") {
+          // descargar, elegir otra carpeta/.atpack o volver a leer: después se recarga la lista de PIC
+          await deps.managePacks?.();
+          ({ devices, packs } = await deps.loadCatalog());
+          post({ type: "init", devices: list(), parent, languages: P.LANGUAGES, ...packInfo() });
+        }
         else if (m.type === "device") {
           const entry = devices.find((d) => d.name === m.device);
           const chip = catalog.loadChip(entry, { store: storeDir(), devicesDir });

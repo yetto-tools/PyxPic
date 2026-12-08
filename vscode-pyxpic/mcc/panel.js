@@ -23,21 +23,74 @@ function register(vscode, context, deps = {}) {
   // la caché de DFP extraídos y chips leídos (fuera de VS Code, en las pruebas, una carpeta temporal)
   const storeDir = () => context.globalStorageUri?.fsPath || path.join(require("node:os").tmpdir(), "pyxpic-mcc");
 
+  // dónde se buscan los .atpack: pyxpic.dfpPath (un .atpack o una carpeta), ~/.mchp_packs y los packs de MPLAB X
+  const packFolders = () => catalog.defaultFolders(vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined);
+
   const loadCatalog = (force) => {
     if (!catalogPromise || force) {
-      const configured = vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined;
-      const folders = catalog.defaultFolders(configured && fs.existsSync(configured) && fs.statSync(configured).isFile() ? path.dirname(configured) : configured);
-      catalogPromise = vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "PyxPic: leyendo los Device Family Packs de Microchip…" }, () => catalog.catalog({ folders, store: storeDir() }));
+      const folders = packFolders();
+      catalogPromise = vscode.window
+        .withProgress({ location: vscode.ProgressLocation.Notification, title: "PyxPic: leyendo los Device Family Packs de Microchip…" }, () => catalog.catalog({ folders, store: storeDir() }))
+        .then(async (result) => {
+          // sin .atpack el configurador no tiene datos: se dice cómo conseguirlos en vez de un error seco
+          if (!result.devices.length) {
+            const error = result.packs.find((p) => p.error)?.error;
+            const choice = await vscode.window.showWarningMessage(
+              `PyxPic necesita los Device Family Packs de Microchip (.atpack): de ahí salen los registros, las patas, los fusibles y los periféricos de cada PIC. Se buscaron en: ${folders.join("; ")}.${error ? ` Error: ${error}` : ""}`,
+              "Descargar DFP",
+              "Elegir .atpack o carpeta…",
+            );
+            if (choice === "Descargar DFP") void vscode.commands.executeCommand("pyxpic.downloadDfp");
+            else if (choice) await choosePacks();
+          }
+          return result;
+        });
     }
     return catalogPromise;
   };
 
-  async function pickDevice(suggested) {
+  /** Pide un .atpack o la carpeta que los tiene y lo guarda en pyxpic.dfpPath; después vuelve a leer los packs. */
+  async function choosePacks() {
+    const picked = await vscode.window.showOpenDialog({
+      canSelectFiles: true,
+      canSelectFolders: true,
+      canSelectMany: false,
+      filters: { "Device Family Pack de Microchip": ["atpack"] },
+      openLabel: "Usar estos packs",
+      title: "Un archivo .atpack, o la carpeta que los contiene (~/.mchp_packs, MPLAB X/packs)",
+    });
+    if (!picked?.[0]) return false;
+    await vscode.workspace.getConfiguration("pyxpic").update("dfpPath", picked[0].fsPath, vscode.ConfigurationTarget.Global);
+    const { devices } = await loadCatalog(true);
+    void vscode.window.showInformationMessage(`PyxPic: ${devices.length} PIC disponibles con los packs de ${picked[0].fsPath}.`);
+    return true;
+  }
+
+  /** «Device Family Packs de Microchip…»: qué packs se usan, de dónde y qué hacer para cambiarlos. */
+  async function managePacks() {
     const { devices, packs } = await loadCatalog();
-    if (!devices.length) {
-      void vscode.window.showErrorMessage(`PyxPic no encontró Device Family Packs de Microchip (*.atpack). Descárgalos en ${path.join(require("node:os").homedir(), ".mchp_packs")} o indica pyxpic.dfpPath.${packs.some((p) => p.error) ? ` Error: ${packs.find((p) => p.error).error}` : ""}`);
-      return undefined;
+    const count = (pack) => devices.filter((d) => d.pack === pack.pack && d.version === pack.version).length;
+    const items = [
+      { label: "Packs en uso", kind: vscode.QuickPickItemKind.Separator },
+      ...packs.map((p) => ({ label: `$(package) ${p.pack} ${p.version}`, description: p.error ? `error: ${p.error}` : `${count(p)} PIC`, detail: p.file || p.dir })),
+      ...(packs.length ? [] : [{ label: "$(warning) No hay ningún .atpack", detail: `Se buscó en: ${packFolders().join("; ")}` }]),
+      { label: "Acciones", kind: vscode.QuickPickItemKind.Separator },
+      { label: "$(cloud-download) Descargar DFP de Microchip", detail: "packs.download.microchip.com: guarda el .atpack en ~/.mchp_packs o en la carpeta que elijas", action: "download" },
+      { label: "$(folder-opened) Elegir .atpack o carpeta…", detail: `Ahora: ${vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || "~/.mchp_packs y los packs de MPLAB X"}`, action: "choose" },
+      { label: "$(refresh) Volver a leer los packs", action: "refresh" },
+    ];
+    const pick = await vscode.window.showQuickPick(items, { title: "PyxPic: Device Family Packs de Microchip", placeHolder: "De estos .atpack salen los PIC, sus registros, patas, fusibles y periféricos" });
+    if (pick?.action === "download") void vscode.commands.executeCommand("pyxpic.downloadDfp");
+    else if (pick?.action === "choose") await choosePacks();
+    else if (pick?.action === "refresh") {
+      const result = await loadCatalog(true);
+      void vscode.window.showInformationMessage(`PyxPic: ${result.devices.length} PIC disponibles en ${result.packs.length} pack(s).`);
     }
+  }
+
+  async function pickDevice(suggested) {
+    const { devices } = await loadCatalog();
+    if (!devices.length) return undefined;
     const devicesDir = deps.devicesDir?.();
     const items = [];
     let family;
@@ -161,7 +214,7 @@ function register(vscode, context, deps = {}) {
   function render(session) {
     const resolved = S.resolve(session.chip, session.state);
     session.resolved = resolved;
-    void session.panel.webview.postMessage({ type: "view", view: buildView(session.chip, session.state, resolved, session.selected, { pyxpic: session.pyxpic, folder: path.basename(session.folder) }) });
+    void session.panel.webview.postMessage({ type: "view", view: buildView(session.chip, session.state, resolved, session.selected, { pyxpic: session.pyxpic, folder: path.basename(session.folder), pack: session.entry }) });
   }
 
   let saveTimer;
@@ -194,6 +247,11 @@ function register(vscode, context, deps = {}) {
         // "20MHz" o "32.768kHz" en un campo de frecuencia se guarda en Hz
         const value = m.valueType === "hz" && typeof m.value === "string" ? calc.parseHz(m.value) ?? m.value : m.value;
         S.setValue(state, m.target, m.key, value);
+        // al cambiar la fuente de reloj, la frecuencia se lleva a un valor seguro para ese modo (XT no pasa de 4 MHz...)
+        if (m.target === "SYSTEM" && m.key === "clock.source") {
+          const fixed = S.SYSTEM.fitClock(chip, state.system);
+          if (fixed) void vscode.window.showInformationMessage(`Frecuencia ajustada a ${fixed}: es el valor seguro más cercano para ${state.system.clock.source}.`);
+        }
         save(session);
         break;
       }
@@ -231,6 +289,13 @@ function register(vscode, context, deps = {}) {
         save(session);
         break;
       }
+      case "openUrl":
+        // solo documentos de Microchip que trae el .pdsc del pack (datasheet, erratas, manuales)
+        if (/^https:\/\/(ww1|www)\.microchip\.com\//.test(m.url || "")) await vscode.env.openExternal(vscode.Uri.parse(m.url));
+        break;
+      case "packs":
+        await managePacks();
+        break;
       case "openFile":
         if (m.file) await vscode.window.showTextDocument(vscode.Uri.file(path.join(session.folder, m.file)));
         break;
@@ -342,9 +407,14 @@ function register(vscode, context, deps = {}) {
       await loadCatalog(true);
       void vscode.window.showInformationMessage(`PyxPic: ${(await catalogPromise).devices.length} PIC disponibles en los DFP.`);
     }),
+    vscode.commands.registerCommand("pyxpic.mcc.packs", managePacks),
+    // otra carpeta o .atpack en la configuración: el catálogo se vuelve a leer la próxima vez
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("pyxpic.dfpPath")) catalogPromise = undefined;
+    }),
   );
   // asistente de proyecto tipo MPLAB X: comparte el catálogo de DFP y al terminar puede abrir el configurador
-  require("./wizard").register(vscode, context, { loadCatalog, devicesDir: deps.devicesDir, openConfigurator: open });
+  require("./wizard").register(vscode, context, { loadCatalog, devicesDir: deps.devicesDir, openConfigurator: open, managePacks, packFolders });
   return { open };
 }
 

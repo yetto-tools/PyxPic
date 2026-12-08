@@ -44,6 +44,7 @@ const sections = [
     { label: "Generar Device Pack desde un DFP…", command: "pyxpic.generateDevicePack", icon: "add" },
     { label: "Editar Device Pack…", command: "pyxpic.editDevicePack", icon: "json" },
     { label: "Descargar DFP de Microchip", command: "pyxpic.downloadDfp", icon: "cloud-download" },
+    { label: "Device Family Packs (.atpack)…", command: "pyxpic.mcc.packs", icon: "package" },
     { label: "Seleccionar PIC-AS (opcional)", command: "pyxpic.selectPicAs", icon: "file-code" },
     { label: "Configurar PyxPic", command: "pyxpic.settings", icon: "settings-gear" },
     ],
