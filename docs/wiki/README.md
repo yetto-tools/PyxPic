@@ -163,9 +163,9 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
 | [PIC18F242](pic/pic18f242.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F248](pic/pic18f248.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F248](pic/pic18f248.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F252](pic/pic18f252.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F258](pic/pic18f258.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F258](pic/pic18f258.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 
 ## PIC18F2xxx
 
@@ -206,9 +206,9 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | PIC | Encapsulados | Osc. modos | Osc. interno | ADC | Eléctricos | Probado | Estado |
 |---|---|---|---|---|---|---|---|
 | [PIC18F442](pic/pic18f442.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F448](pic/pic18f448.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F448](pic/pic18f448.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F452](pic/pic18f452.md) | ✅ | ✅ | — | ✅ | ❌ | xc8, unitarias | incompleto |
-| [PIC18F458](pic/pic18f458.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F458](pic/pic18f458.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 
 ## PIC18F4xxx
 
@@ -254,19 +254,19 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC18F6410](pic/pic18f6410.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F6490](pic/pic18f6490.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F6493](pic/pic18f6493.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F6520](pic/pic18f6520.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F6525](pic/pic18f6525.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6520](pic/pic18f6520.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6525](pic/pic18f6525.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F6527](pic/pic18f6527.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F6585](pic/pic18f6585.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F6620](pic/pic18f6620.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F6621](pic/pic18f6621.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6585](pic/pic18f6585.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6620](pic/pic18f6620.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6621](pic/pic18f6621.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F6622](pic/pic18f6622.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F6627](pic/pic18f6627.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F6628](pic/pic18f6628.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F6680](pic/pic18f6680.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F6720](pic/pic18f6720.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6628](pic/pic18f6628.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F6680](pic/pic18f6680.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F6720](pic/pic18f6720.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F6722](pic/pic18f6722.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F6723](pic/pic18f6723.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F6723](pic/pic18f6723.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 
 ## PIC18F8xxx
 
@@ -278,16 +278,16 @@ Leyenda: ✅ verificado · 🟡 sin verificar · ❌ falta · — no aplica
 | [PIC18F8410](pic/pic18f8410.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F8490](pic/pic18f8490.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F8493](pic/pic18f8493.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F8520](pic/pic18f8520.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F8525](pic/pic18f8525.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8520](pic/pic18f8520.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8525](pic/pic18f8525.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F8527](pic/pic18f8527.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F8585](pic/pic18f8585.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F8620](pic/pic18f8620.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F8621](pic/pic18f8621.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8585](pic/pic18f8585.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8620](pic/pic18f8620.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8621](pic/pic18f8621.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F8622](pic/pic18f8622.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
 | [PIC18F8627](pic/pic18f8627.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F8628](pic/pic18f8628.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
-| [PIC18F8680](pic/pic18f8680.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
-| [PIC18F8720](pic/pic18f8720.md) | ❌ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8628](pic/pic18f8628.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F8680](pic/pic18f8680.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
+| [PIC18F8720](pic/pic18f8720.md) | ✅ | ✅ | — | ✅ | ❌ | — | incompleto |
 | [PIC18F8722](pic/pic18f8722.md) | ✅ | ✅ | ✅ | ✅ | ❌ | xc8 | incompleto |
-| [PIC18F8723](pic/pic18f8723.md) | ❌ | ✅ | ✅ | ✅ | ❌ | — | incompleto |
+| [PIC18F8723](pic/pic18f8723.md) | ✅ | ✅ | ✅ | ✅ | ❌ | — | incompleto |

@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: fases A a E hechas; F en parte.** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A, B, C, D y F hechas; E en parte (faltan los límites eléctricos de PIC18).** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -63,7 +63,7 @@ para PIC18.
 datasheets; Fosc con PLLDIV/96 MHz/CPUDIV en el 18F4550 y HSPLL ×4 en el resto; los datos eléctricos de PIC18 quedan pendientes) (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
 PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
 
-**F · Package View con varios encapsulados** (selector y dibujo hechos; falta TQFP/QFN de PIC16): solo se ofrecen los encapsulados con datos válidos (cada pata de 1 a N una vez); si el PIC tiene uno, no hay selector; un proyecto con un encapsulado que ya no existe vuelve al primero. selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo
+**F · Package View con varios encapsulados** (hecha: todos los PIC18F del pack tienen sus encapsulados del datasheet, y PIC16 sus TQFP/QFN/SOIC/SSOP; las versiones LF comparten los de la F. Las tablas de 64/80 patas con varias columnas (18FXX20, 6525-8621, 6585-8680) llevan la alimentación escrita y comprobada contra su fila; 6628/6723/8628/8723 salen de DS39894B y 18FXX8 de DS41159E con las filas escritas en el orden de -raw): solo se ofrecen los encapsulados con datos válidos (cada pata de 1 a N una vez); si el PIC tiene uno, no hay selector; un proyecto con un encapsulado que ya no existe vuelve al primero. selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo
 cuadrado de 4 lados para QFP/QFN con patas NC, número de pata por encapsulado. También TQFP44/QFN44 del 16F887 y 16F877A.
 Sin datos del encapsulado no se inventa: se muestra solo el orden del EDC.
 

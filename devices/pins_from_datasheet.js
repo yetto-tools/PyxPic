@@ -32,6 +32,9 @@ const Q28 = { VDD: [17], VSS: [5, 16] };
 const P40 = { VDD: [11, 32], VSS: [12, 31] };
 const Q44 = { VDD: [7, 8, 28, 29], VSS: [6, 30, 31], NC: [13] };
 const T44 = { VDD: [7, 28], VSS: [6, 29], NC: [12, 13, 33, 34] };
+// TQFP64/TQFP80 de las familias 18FXX20, 6525-8621 y 6585-8680 (filas VSS/VDD/AVSS/AVDD de su tabla 1-2)
+const X64 = { VSS: [9, 25, 41, 56], VDD: [10, 26, 38, 57], AVSS: [20], AVDD: [19] };
+const X80 = { VSS: [11, 31, 51, 70], VDD: [12, 32, 48, 71], AVSS: [26], AVDD: [25] };
 const T28 = (title, chips, columns, same) => ({ title, chips, columns, same, checkPower: true, power: Object.fromEntries(columns.map((c) => [c, /QFN/.test(c) ? Q28 : P28])) });
 const T40 = (title, chips, columns) => ({ title, chips, columns, checkPower: true, power: Object.fromEntries(columns.map((c) => [c, /QFN/.test(c) ? Q44 : /TQFP/.test(c) ? T44 : P40])) });
 
@@ -241,17 +244,42 @@ const FAMILIES = {
     { title: "TABLE 1-3: PIC18F6527/6622/6627/6722 PINOUT", chips: ["PIC18F6527", "PIC18F6622", "PIC18F6627", "PIC18F6722"], columns: ["TQFP64"], autoPower: true },
     { title: "TABLE 1-4: PIC18F8527/8622/8627/8722 PINOUT", chips: ["PIC18F8527", "PIC18F8622", "PIC18F8627", "PIC18F8722"], columns: ["TQFP80"], autoPower: true },
   ] },
-  // 64 y 80 patas en una misma tabla: grupos de PIC por columna, alimentación por las patas libres
+  // 248/258 en SPDIP28 (y SOIC28, misma columna); 448/458 en PDIP40, TQFP44 y PLCC44. Con -layout los números se
+  // corren de fila (RA4 sale en la 5): filas escritas a mano en el orden de -raw de la tabla 1-2
+  "18f458": { pdf: "PIC18F248-458.pdf", ds: "DS41159E", tables: [
+    { title: "TABLE 1-2: PIC18FXX8 PINOUT", columns: ["SPDIP28", "PDIP40", "TQFP44", "PLCC44"], checkPower: true, same: { SOIC28: "SPDIP28" },
+      rows: [
+        ["MCLR/VPP", 1, 1, 18, 2], ["OSC1/CLKI", 9, 13, 30, 14], ["OSC2/CLKO/RA6", 10, 14, 31, 15], ["RA0/AN0/CVREF", 2, 2, 19, 3],
+        ["RA1/AN1", 3, 3, 20, 4], ["RA2/AN2/VREF-", 4, 4, 21, 5], ["RA3/AN3/VREF+", 5, 5, 22, 6], ["RA4/T0CKI", 6, 6, 23, 7],
+        ["RA5/AN4/SS/LVDIN", 7, 7, 24, 8], ["RB0/INT0", 21, 33, 8, 36], ["RB1/INT1", 22, 34, 9, 37], ["RB2/CANTX/INT2", 23, 35, 10, 38],
+        ["RB3/CANRX", 24, 36, 11, 39], ["RB4", 25, 37, 14, 41], ["RB5/PGM", 26, 38, 15, 42], ["RB6/PGC", 27, 39, 16, 43],
+        ["RB7/PGD", 28, 40, 17, 44], ["RC0/T1OSO/T1CKI", 11, 15, 32, 16], ["RC1/T1OSI", 12, 16, 35, 18], ["RC2/CCP1", 13, 17, 36, 19],
+        ["RC3/SCK/SCL", 14, 18, 37, 20], ["RC4/SDI/SDA", 15, 23, 42, 25], ["RC5/SDO", 16, 24, 43, 26], ["RC6/TX/CK", 17, 25, 44, 27],
+        ["RC7/RX/DT", 18, 26, 1, 29], ["RD0/PSP0/C1IN+", null, 19, 38, 21], ["RD1/PSP1/C1IN-", null, 20, 39, 22],
+        ["RD2/PSP2/C2IN+", null, 21, 40, 23], ["RD3/PSP3/C2IN-", null, 22, 41, 24], ["RD4/PSP4/ECCP1/P1A", null, 27, 2, 30],
+        ["RD5/PSP5/P1B", null, 28, 3, 31], ["RD6/PSP6/P1C", null, 29, 4, 32], ["RD7/PSP7/P1D", null, 30, 5, 33],
+        ["RE0/AN5/RD", null, 8, 25, 9], ["RE1/AN6/WR/C1OUT", null, 9, 26, 10], ["RE2/AN7/CS/C2OUT", null, 10, 27, 11],
+      ],
+      power: { SPDIP28: P28, PDIP40: P40, TQFP44: T44, PLCC44: { VDD: [12, 35], VSS: [13, 34], NC: [1, 17, 28, 40] } },
+      groups: [{ chips: ["PIC18F248", "PIC18F258"], columns: [0] }, { chips: ["PIC18F448", "PIC18F458"], columns: [1, 2, 3] }] },
+  ] },
+  "18f8723": { pdf: "PIC18F8723-familia.pdf", ds: "DS39894B", tables: [
+    { title: "TABLE 1-2: PIC18F6628/6723 (64-PIN) PINOUT", chips: ["PIC18F6628", "PIC18F6723"], columns: ["TQFP64"], autoPower: true },
+    { title: "TABLE 1-3: PIC18F8628/8723 (80-PIN) PINOUT", chips: ["PIC18F8628", "PIC18F8723"], columns: ["TQFP80"], autoPower: true },
+  ] },
+  // 64 y 80 patas en una misma tabla: grupos de PIC por columna. Las filas VSS/VDD mezclan los números de todas las
+  // columnas, así que la alimentación de cada encapsulado va escrita aquí (de la tabla 1-2) y se comprueba contra su fila
   "18f8720": { pdf: "PIC18F6520-8720.pdf", ds: "DS39609C", tables: [
-    { title: "TABLE 1-2: PIC18FXX20 PINOUT", columns: ["TQFP64", "TQFP80"], powerFromLeftover: true, power: {},
+    { title: "TABLE 1-2: PIC18FXX20 PINOUT", columns: ["TQFP64", "TQFP80"], checkPower: true, power: { TQFP64: X64, TQFP80: X80 },
       groups: [{ chips: ["PIC18F6520", "PIC18F6620", "PIC18F6720"], columns: [0] }, { chips: ["PIC18F8520", "PIC18F8620", "PIC18F8720"], columns: [1] }] },
   ] },
   "18f8621": { pdf: "PIC18F6525-8621.pdf", ds: "DS39612C", tables: [
-    { title: "TABLE 1-2: PIC18F6525/6621/8525/8621 PINOUT", columns: ["TQFP64", "TQFP80"], powerFromLeftover: true, power: {},
+    { title: "TABLE 1-2: PIC18F6525/6621/8525/8621 PINOUT", columns: ["TQFP64", "TQFP80"], checkPower: true, power: { TQFP64: X64, TQFP80: X80 },
       groups: [{ chips: ["PIC18F6525", "PIC18F6621"], columns: [0] }, { chips: ["PIC18F8525", "PIC18F8621"], columns: [1] }] },
   ] },
   "18f8680": { pdf: "PIC18F6585-8680.pdf", ds: "DS30491D", tables: [
-    { title: "TABLE 1-2: PIC18F6585/8585/6680/8680 PINOUT", columns: ["TQFP64", "PLCC68", "TQFP80"], powerFromLeftover: true, power: {},
+    { title: "TABLE 1-2: PIC18F6585/8585/6680/8680 PINOUT", columns: ["TQFP64", "PLCC68", "TQFP80"], checkPower: true,
+      power: { TQFP64: X64, PLCC68: { VSS: [19, 36, 53, 68], VDD: [2, 20, 37, 49], AVSS: [30], AVDD: [29], NC: [1, 18, 35, 52] }, TQFP80: X80 },
       groups: [{ chips: ["PIC18F6585", "PIC18F6680"], columns: [0, 1] }, { chips: ["PIC18F8585", "PIC18F8680"], columns: [2] }] },
   ] },
   "18f1330": { pdf: "PIC18F1230-1330.pdf", ds: "DS39758D", tables: [
@@ -380,7 +408,12 @@ function allocationRows(raw, title) {
  * solo traen números y comas ("31", "28, 29", "12,13,").
  */
 function powerTokens(raw, title) {
-  const lines = raw.split(/\r?\n/);
+  // "AVSS" sola y su nota en la línea siguiente ("(6) 20 26 P -- …", 18FXX20): se juntan en una fila
+  const lines = raw.split(/\r?\n/).reduce((acc, l) => {
+    if (/^\(\d\)\s/.test(l) && /^(AVSS|AVDD|VSS|VDD)$/.test(acc[acc.length - 1] || "")) acc[acc.length - 1] += l;
+    else acc.push(l);
+    return acc;
+  }, []);
   const out = {};
   let inside = false;
   for (let i = 0; i < lines.length; i++) {
@@ -487,19 +520,7 @@ function build(family, spec, dfpDir) {
           const fns = [...fnsOf(name), ...extra].filter((f) => !seen.has(f.toUpperCase()) && seen.add(f.toUpperCase()));
           put(n, { number: n, name, ...(port ? { port: port[1], bit: Number(port[2]) } : {}), ...(name === "RE3" ? { input_only: true } : {}), functions: fns });
         }
-        if (table.powerFromLeftover) {
-          // tablas con varias columnas (TQFP64 y TQFP80 juntos): las patas que quedan libres tras las E/S toman el nombre de
-          // la única fila de alimentación (-raw) que las contiene; un número en dos filas o en ninguna detiene todo
-          const tokens = powerTokens(rawText(), table.title);
-          const count = Number(/\d+$/.exec(pkg)[0]);
-          if (process.env.PINS_LEFTOVER) console.error(`${chip} ${pkg} libres: ${Array.from({ length: count }, (_, i) => i + 1).filter((n) => !pins.has(n)).join(", ")}`);
-          for (let n = 1; n <= count; n++) {
-            if (pins.has(n)) continue;
-            const names = Object.keys(tokens).filter((k) => tokens[k].includes(n));
-            if (names.length !== 1) throw new Error(`${chip} ${pkg}: la pata ${n} queda libre y está en ${names.length ? names.join(" y ") : "ninguna fila de alimentación"}`);
-            put(n, { number: n, name: names[0], power: names[0] !== "NC" || undefined });
-          }
-        } else for (const [name, list] of Object.entries(table.power[pkg] || {})) for (const n of list) put(n, { number: n, name, power: name !== "NC" || undefined });
+        for (const [name, list] of Object.entries(table.power[pkg] || {})) for (const n of list) put(n, { number: n, name, power: name !== "NC" || undefined });
         const count = Number(/\d+$/.exec(pkg)[0]);
         const missing = [];
         for (let i = 1; i <= count; i++) if (!pins.has(i)) missing.push(i);
@@ -528,6 +549,8 @@ function build(family, spec, dfpDir) {
       // encapsulados con la misma numeración que otro de la tabla (la columna "PDIP, SOIC" vale para los dos)
       for (const [copy, of] of Object.entries(table.same || {})) {
         const base = packages.find((x) => x.name === of);
+        // con grupos, solo el grupo que tiene ese encapsulado (18FXX8: el SOIC28 es del 248/258, no del 448/458)
+        if (!base) continue;
         packages.push({ ...base, name: copy, source: `${base.source} (misma numeración que ${of})` });
       }
       // varias tablas por PIC (16F887: PDIP, QFN y TQFP en tablas separadas): se juntan
