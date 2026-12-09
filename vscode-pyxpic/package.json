@@ -1,17 +1,17 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.62 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.62",
+  "description": "v0.1.66 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.66",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/yetto-tools/PyxPic.git" },
-  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "packs.js", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
+  "files": ["extension.js", "native.js", "fuses.js", "language.js", "pinout.js", "resources.js", "variables.js", "serial.js", "project.js", "projectmode.js", "sidebar.js", "k150.js", "configure.js", "packs.js", "mcc", "asmfile.js", "xc8.js", "regs.js", "welcome.js", "spelling.js", "cspell", "README.md", "LICENSE", "media", "syntaxes", "snippets", "language-configuration-basic.json"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
-  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js test/configure.test.js test/asmfile.test.js test/xc8.test.js test/regs.test.js test/fuses.test.js test/native.test.js", "test:vscode": "node test/vscode/run.js" },
+  "scripts": { "test": "node --test test/commands.test.js test/projectmode.test.js test/pinout.test.js test/resources.test.js test/variables.test.js test/snippets.test.js test/diagnostics.test.js test/serial.test.js test/spelling.test.js test/k150.test.js test/configure.test.js test/asmfile.test.js test/xc8.test.js test/regs.test.js test/fuses.test.js test/native.test.js test/mcc-chip.test.js test/mcc-state.test.js test/mcc-project.test.js", "test:vscode": "node test/vscode/run.js", "test:visual": "node test/visual/snapshot.js", "preview": "node test/visual/preview.js" },
   "activationEvents": ["onStartupFinished", "onView:pyxpic.actions", "onView:pyxpic.resources", "onView:pyxpic.pinout", "onView:pyxpic.variables", "onView:pyxpic.serial", "onLanguage:python", "onLanguage:pyxpic", "onLanguage:pyxpic-basic", "workspaceContains:pyxpic.toml"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
@@ -91,7 +91,11 @@
       { "command": "pyxpic.editDevicePack", "title": "PyxPic: Editar Device Pack" },
       { "command": "pyxpic.generateDevicePack", "title": "PyxPic: Generar Device Pack desde un DFP" },
       { "command": "pyxpic.downloadDfp", "title": "PyxPic: Descargar DFP de Microchip (.atpack)" },
-      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" }
+      { "command": "pyxpic.selectPicAs", "title": "PyxPic: Seleccionar PIC-AS (XC8)" },
+      { "command": "pyxpic.mcc.open", "title": "PyxPic: Abrir Code Configurator (tipo MCC)", "icon": "$(circuit-board)" },
+      { "command": "pyxpic.mcc.newProject", "title": "PyxPic: Nuevo proyecto (asistente tipo MPLAB)", "icon": "$(new-folder)" },
+      { "command": "pyxpic.mcc.packs", "title": "PyxPic: Device Family Packs de Microchip (.atpack)…", "icon": "$(package)" },
+      { "command": "pyxpic.mcc.refreshPacks", "title": "PyxPic: Code Configurator: volver a leer los DFP de Microchip" }
     ],
     "menus": { "commandPalette": [
       { "command": "pyxpic.revealLine", "when": "false" }
@@ -111,6 +115,7 @@
       { "command": "pyxpic.clean", "when": "view == pyxpic.actions", "group": "navigation@3" },
       { "command": "pyxpic.buildAndFlash", "when": "view == pyxpic.actions", "group": "navigation@4" },
       { "command": "pyxpic.retarget", "when": "view == pyxpic.actions", "group": "navigation@5" },
+      { "command": "pyxpic.mcc.open", "when": "view == pyxpic.actions", "group": "navigation@6" },
       { "command": "pyxpic.refreshResources", "when": "view == pyxpic.resources", "group": "navigation" }
     ] },
     "configuration": {

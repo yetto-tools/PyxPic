@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "description": "Valores del datasheet que el .atpack de Microchip no trae (características eléctricas y del oscilador). Los usa el Code Configurator; el compilador no lee este archivo. Cada dato cita el parámetro, la tabla o la figura y la página.",
+  "document": "DS39887C (PIC18F2458-4553)",
+  "supply": [
+    {
+      "figure": "4-1",
+      "page": 34,
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 48000000,
+      "conditions": "PIC18F industrial, de -40 °C a +85 °C: hasta 48 MHz (figura 4-1, p.34)"
+    }
+  ],
+  "notes": [
+    "El suplemento DS39887C no trae la tabla de VBOR (remite al datasheet de la familia PIC18F2455/2550/4455/4550)."
+  ]
+}

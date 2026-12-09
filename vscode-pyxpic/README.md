@@ -13,6 +13,14 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 6. Abre un archivo `.py` y usa **Verificar código** o **Compilar a HEX**. Compilar deja el `.hex` y, a su lado, un `.S` en sintaxis PIC-AS: es el desensamblado de ese `.hex` (direcciones y registros numéricos, sin los nombres del programa) y al ensamblarlo (con PIC-AS o con `pyxpic asm`) sale el mismo `.hex`. Un `.S` escrito a mano no se sobrescribe y **Limpiar** solo borra los generados. Ambos botones aparecen juntos en el editor; los mensajes se muestran en Salida → PyxPic y los diagnósticos en Problemas.
 7. **PyxPic: Abrir ejemplo** busca archivos Python bajo carpetas `examples` del espacio de trabajo abierto.
 
+## Code Configurator (tipo MCC) y asistente de proyecto
+
+`PyxPic: Abrir Code Configurator` configura el reloj, los fusibles, las patas y los periféricos de forma visual (como el
+MPLAB Code Configurator, también para los PIC clásicos que MCC no reconoce) y genera `mcc_generated_files/` con la API
+de MCC Classic en C, o el bloque de inicio en Python/BASIC de PyxPic. `PyxPic: Nuevo proyecto (asistente tipo MPLAB)`
+crea un proyecto (PIC, lenguaje, compilador y reloj), importa uno de MPLAB X o parte de un `.hex`. Los PIC salen de los
+Device Family Packs de Microchip (`~/.mchp_packs/*.atpack`). Detalle en `docs/code-configurator.md`.
+
 ## Grabar con un K150
 
 La barra de estado tiene siempre **Verificar**, **Compilar**, **Grabar**, **COM** (puerto del K150), **Serial** y **Limpiar**. Atajos: `Ctrl+Alt+P` y después `V`, `B`, `F`, `K`, `S` o `C`, en ese orden.

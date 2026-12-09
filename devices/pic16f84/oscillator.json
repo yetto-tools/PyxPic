@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS30430D tabla 10-3 (p.82 del PDF): XT 100 kHz–4 MHz, RC DC–4 MHz, LP DC–200 kHz, HS (-10) 1 MHz–10 MHz. XT/RC/LP en las filas del -04 y HS de 1 a 10 MHz en el -10. Leída a mano del datasheet"
+  ],
+  "internal": null,
+  "modes": [
+    {
+      "mode": "XT",
+      "fosc": "XT",
+      "fosc_all": [
+        "XT"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 100000,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "RC",
+      "fosc": "EXTRC",
+      "fosc_all": [
+        "EXTRC"
+      ],
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "LP",
+      "fosc": "LP",
+      "fosc_all": [
+        "LP"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 200000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "fosc_all": [
+        "HS"
+      ],
+      "grade": "-10",
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1000000,
+      "max_hz": 10000000,
+      "pins": []
+    }
+  ],
+  "grades": [
+    "-04",
+    "-10"
+  ]
+}

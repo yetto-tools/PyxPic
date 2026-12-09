@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "description": "Valores del datasheet que el .atpack de Microchip no trae (características eléctricas y del oscilador). Los usa el Code Configurator; el compilador no lee este archivo. Cada dato cita el parámetro, la tabla o la figura y la página.",
+  "document": "DS41159E (PIC18F248-458)",
+  "supply": [
+    {
+      "param": "D001",
+      "page": 332,
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 40000000,
+      "conditions": "PIC18F industrial, de -40 °C a +85 °C: hasta 40 MHz (figura 27-1, p.330)"
+    }
+  ],
+  "vbor": [
+    {
+      "param": "D005",
+      "page": 332,
+      "when": {
+        "BORV": "25"
+      },
+      "reserved": true,
+      "conditions": "BORV<1:0> = 11: reservado (N/A) en PIC18F"
+    },
+    {
+      "param": "D005",
+      "page": 332,
+      "when": {
+        "BORV": "27"
+      },
+      "reserved": true,
+      "conditions": "BORV<1:0> = 10: reservado (N/A) en PIC18F"
+    },
+    {
+      "param": "D005",
+      "page": 332,
+      "when": {
+        "BORV": "42"
+      },
+      "min": 4.07,
+      "max": 4.59,
+      "conditions": "BORV<1:0> = 01"
+    },
+    {
+      "param": "D005",
+      "page": 332,
+      "when": {
+        "BORV": "45"
+      },
+      "min": 4.36,
+      "max": 4.92,
+      "conditions": "BORV<1:0> = 00"
+    }
+  ]
+}

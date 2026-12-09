@@ -1,0 +1,10 @@
+{
+  "description": "Frecuencias comerciales habituales de cristales y resonadores (Hz). No es un dato del PIC: el configurador muestra de esta lista solo las que caben en el rango del modo según el datasheet (oscillator.json del Device Pack), y siempre deja escribir otra.",
+  "hz": [
+    32768, 100000, 200000, 455000,
+    1000000, 1843200, 2000000, 2457600, 3276800, 3579545, 3686400,
+    4000000, 4096000, 4194304, 4915200, 5000000, 6000000, 6144000, 7372800,
+    8000000, 9830400, 10000000, 11059200, 12000000, 14318180, 14745600,
+    16000000, 18432000, 19660800, 20000000
+  ]
+}

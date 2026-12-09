@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "description": "Valores del datasheet que el .atpack de Microchip no trae (características eléctricas y del oscilador). Los usa el Code Configurator; el compilador no lee este archivo. Cada dato cita el parámetro, la tabla o la figura y la página.",
+  "document": "DS39635C (PIC18F6310-8410)",
+  "supply": [
+    {
+      "param": "D001",
+      "page": 354,
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 40000000,
+      "conditions": "PIC18F industrial, de -40 °C a +85 °C: hasta 40 MHz (figura 27-1, p.352)"
+    },
+    {
+      "figure": "27-1",
+      "page": 352,
+      "when": {
+        "PM": "MP",
+        "BW": "8"
+      },
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 20000000,
+      "conditions": "modo de memoria externa de 8 bits: hasta 20 MHz"
+    },
+    {
+      "figure": "27-1",
+      "page": 352,
+      "when": {
+        "PM": "MPB",
+        "BW": "8"
+      },
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 20000000,
+      "conditions": "modo de memoria externa de 8 bits: hasta 20 MHz"
+    },
+    {
+      "figure": "27-1",
+      "page": 352,
+      "when": {
+        "PM": "EM",
+        "BW": "8"
+      },
+      "vdd_min": 4.2,
+      "vdd_max": 5.5,
+      "fmax_hz": 20000000,
+      "conditions": "modo de memoria externa de 8 bits: hasta 20 MHz"
+    }
+  ],
+  "vbor": [
+    {
+      "param": "D005",
+      "page": 354,
+      "when": {
+        "BORV": "3"
+      },
+      "min": 1.96,
+      "typ": 2.06,
+      "max": 2.16,
+      "conditions": "BORV<1:0> = 11"
+    },
+    {
+      "param": "D005",
+      "page": 354,
+      "when": {
+        "BORV": "2"
+      },
+      "min": 2.64,
+      "typ": 2.78,
+      "max": 2.92,
+      "conditions": "BORV<1:0> = 10"
+    },
+    {
+      "param": "D005",
+      "page": 354,
+      "when": {
+        "BORV": "1"
+      },
+      "min": 4.11,
+      "typ": 4.33,
+      "max": 4.55,
+      "conditions": "BORV<1:0> = 01"
+    },
+    {
+      "param": "D005",
+      "page": 354,
+      "when": {
+        "BORV": "0"
+      },
+      "min": 4.41,
+      "typ": 4.64,
+      "max": 4.87,
+      "conditions": "BORV<1:0> = 00"
+    }
+  ]
+}

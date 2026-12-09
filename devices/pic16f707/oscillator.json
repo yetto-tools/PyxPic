@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS40001418C tabla 25-1 (p.202): LP DC–37 kHz, XT 100 kHz–4 MHz, HS 1 MHz–20 MHz, EC DC–20 MHz, RC DC–4 MHz. HS hasta 20 MHz con VDD de 2,7 V o más (hasta 4 MHz por debajo). Leída a mano del datasheet"
+  ],
+  "internal": null,
+  "modes": [
+    {
+      "mode": "LP",
+      "fosc": "LP_OSC",
+      "fosc_all": [
+        "LP_OSC"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1,
+      "max_hz": 37000,
+      "pins": []
+    },
+    {
+      "mode": "XT",
+      "fosc": "XT_OSC",
+      "fosc_all": [
+        "XT_OSC"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 100000,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS_OSC",
+      "fosc_all": [
+        "HS_OSC"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 1000000,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "EC",
+      "fosc": "EC_OSC",
+      "fosc_all": [
+        "EC_OSC"
+      ],
+      "sources": [
+        "External"
+      ],
+      "min_hz": 1,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "RC",
+      "fosc": "EXTRC",
+      "fosc_all": [
+        "EXTRC",
+        "EXTRCIO"
+      ],
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    }
+  ]
+}

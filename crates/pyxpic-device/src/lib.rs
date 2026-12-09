@@ -357,7 +357,8 @@ impl Config {
                 self.words.iter().map(|w| w.name.as_str()).collect::<Vec<_>>().join(", ")
             ));
         };
-        let v = match f.names.get(value) {
+        // los alias son los nombres de XC8 cuando el pack usa otros (FOSC = INTOSCIO en el 16F628A)
+        let v = match f.names.get(value).or_else(|| f.aliases.get(value)) {
             Some(n) => n.parse::<u64>().map_err(|_| format!("{setting}: valor del pack invalido"))?,
             None => match num(value) {
                 Some(v) if v < (1 << f.bit_count()) => v,

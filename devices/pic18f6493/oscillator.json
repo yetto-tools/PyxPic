@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "DS39629C registro 2-2 OSCCON (p.38): IRCF<2:0> 111 = 8 MHz … 001 = 125 kHz, 000 = 31 kHz (INTOSC/256 o INTRC). DS39896C (complemento) remite al DS39629 para el oscilador",
+    "DS39629C tabla 26-6 (p.370), parámetro 1A: XT 100 kHz–4 MHz, RC DC–4 MHz, HS 4 MHz–20 MHz, LP 5 kHz–200 kHz (el complemento remite a PIC18F6390-8490)"
+  ],
+  "modes": [
+    {
+      "mode": "XT",
+      "fosc": "XT",
+      "fosc_all": [
+        "XT"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 100000,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "RC",
+      "fosc": "RCIO",
+      "fosc_all": [
+        "RCIO",
+        "RC"
+      ],
+      "sources": [
+        "RC"
+      ],
+      "min_hz": 1,
+      "max_hz": 4000000,
+      "pins": []
+    },
+    {
+      "mode": "HS",
+      "fosc": "HS",
+      "fosc_all": [
+        "HS"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 4000000,
+      "max_hz": 20000000,
+      "pins": []
+    },
+    {
+      "mode": "LP",
+      "fosc": "LP",
+      "fosc_all": [
+        "LP"
+      ],
+      "sources": [
+        "Crystal",
+        "Resonator"
+      ],
+      "min_hz": 5000,
+      "max_hz": 200000,
+      "pins": []
+    }
+  ],
+  "internal": {
+    "fosc": "INTIO67",
+    "reset_hz": 1000000,
+    "reset_ircf": 4,
+    "frequencies": [
+      {
+        "hz": 31000,
+        "ircf": 0
+      },
+      {
+        "hz": 125000,
+        "ircf": 1
+      },
+      {
+        "hz": 250000,
+        "ircf": 2
+      },
+      {
+        "hz": 500000,
+        "ircf": 3
+      },
+      {
+        "hz": 1000000,
+        "ircf": 4
+      },
+      {
+        "hz": 2000000,
+        "ircf": 5
+      },
+      {
+        "hz": 4000000,
+        "ircf": 6
+      },
+      {
+        "hz": 8000000,
+        "ircf": 7
+      }
+    ]
+  }
+}
