@@ -1,0 +1,720 @@
+{
+  "schema_version": 1,
+  "source": "EDC del DFP (PIC12F683.PIC); `page` no viene en el EDC y vale 1",
+  "unimplemented": [
+    "0x006",
+    "0x007",
+    "0x008",
+    "0x009",
+    "0x00D",
+    "0x016",
+    "0x017",
+    "0x01B",
+    "0x01C",
+    "0x01D",
+    "0x086",
+    "0x087",
+    "0x088",
+    "0x089",
+    "0x08D",
+    "0x091",
+    "0x093",
+    "0x094",
+    "0x097",
+    "0x098"
+  ],
+  "registers": [
+    {
+      "name": "INDF",
+      "addresses": [
+        "0x000",
+        "0x080"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- ----",
+      "page": 1,
+      "physical": false
+    },
+    {
+      "name": "TMR0",
+      "addresses": [
+        "0x001"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "PCL",
+      "addresses": [
+        "0x002",
+        "0x082"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "STATUS",
+      "addresses": [
+        "0x003",
+        "0x083"
+      ],
+      "bits": [
+        "C",
+        "DC",
+        "Z",
+        "PD",
+        "TO",
+        "RP0",
+        "RP1",
+        "IRP"
+      ],
+      "por": "0001 1xxx",
+      "page": 1
+    },
+    {
+      "name": "FSR",
+      "addresses": [
+        "0x004",
+        "0x084"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "GPIO",
+      "addresses": [
+        "0x005"
+      ],
+      "bits": [
+        "GP0",
+        "GP1",
+        "GP2",
+        "GP3",
+        "GP4",
+        "GP5",
+        null,
+        null
+      ],
+      "por": "--xx xxxx",
+      "page": 1
+    },
+    {
+      "name": "PCLATH",
+      "addresses": [
+        "0x00A",
+        "0x08A"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---0 0000",
+      "page": 1
+    },
+    {
+      "name": "INTCON",
+      "addresses": [
+        "0x00B",
+        "0x08B"
+      ],
+      "bits": [
+        "GPIF",
+        "INTF",
+        "T0IF",
+        "GPIE",
+        "INTE",
+        "T0IE",
+        "PEIE",
+        "GIE"
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "PIR1",
+      "addresses": [
+        "0x00C"
+      ],
+      "bits": [
+        "TMR1IF",
+        "TMR2IF",
+        "OSFIF",
+        "CMIF",
+        null,
+        "CCP1IF",
+        "ADIF",
+        "EEIF"
+      ],
+      "por": "000- 0000",
+      "page": 1
+    },
+    {
+      "name": "T1CON",
+      "addresses": [
+        "0x010"
+      ],
+      "bits": [
+        "TMR1ON",
+        "TMR1CS",
+        "T1SYNC",
+        "T1OSCEN",
+        "T1CKPS0",
+        "T1CKPS1",
+        "TMR1GE",
+        "T1GINV"
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "TMR2",
+      "addresses": [
+        "0x011"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "T2CON",
+      "addresses": [
+        "0x012"
+      ],
+      "bits": [
+        "T2CKPS0",
+        "T2CKPS1",
+        "TMR2ON",
+        "TOUTPS0",
+        "TOUTPS1",
+        "TOUTPS2",
+        "TOUTPS3",
+        null
+      ],
+      "por": "-000 0000",
+      "page": 1
+    },
+    {
+      "name": "CCP1CON",
+      "addresses": [
+        "0x015"
+      ],
+      "bits": [
+        "CCP1M0",
+        "CCP1M1",
+        "CCP1M2",
+        "CCP1M3",
+        "DC1B0",
+        "DC1B1",
+        null,
+        null
+      ],
+      "por": "--00 0000",
+      "page": 1
+    },
+    {
+      "name": "WDTCON",
+      "addresses": [
+        "0x018"
+      ],
+      "bits": [
+        "SWDTEN",
+        "WDTPS0",
+        "WDTPS1",
+        "WDTPS2",
+        "WDTPS3",
+        null,
+        null,
+        null
+      ],
+      "por": "---0 1000",
+      "page": 1
+    },
+    {
+      "name": "CMCON0",
+      "addresses": [
+        "0x019"
+      ],
+      "bits": [
+        "CM0",
+        "CM1",
+        "CM2",
+        "CIS",
+        "CINV",
+        null,
+        "COUT",
+        null
+      ],
+      "por": "-0-0 0000",
+      "page": 1
+    },
+    {
+      "name": "CMCON1",
+      "addresses": [
+        "0x01A"
+      ],
+      "bits": [
+        "CMSYNC",
+        "T1GSS",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- --10",
+      "page": 1
+    },
+    {
+      "name": "ADRESH",
+      "addresses": [
+        "0x01E"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "ADCON0",
+      "addresses": [
+        "0x01F"
+      ],
+      "bits": [
+        "ADON",
+        "GO_DONE",
+        "CHS0",
+        "CHS1",
+        "CHS2",
+        null,
+        "VCFG",
+        "ADFM"
+      ],
+      "por": "00-- 0000",
+      "page": 1
+    },
+    {
+      "name": "TMR1L",
+      "addresses": [
+        "0x00E"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "TMR1H",
+      "addresses": [
+        "0x00F"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "CCPR1L",
+      "addresses": [
+        "0x013"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "CCPR1H",
+      "addresses": [
+        "0x014"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "OPTION_REG",
+      "addresses": [
+        "0x081"
+      ],
+      "bits": [
+        "PS0",
+        "PS1",
+        "PS2",
+        "PSA",
+        "T0SE",
+        "T0CS",
+        "INTEDG",
+        "GPPU"
+      ],
+      "por": "1111 1111",
+      "page": 1
+    },
+    {
+      "name": "TRISIO",
+      "addresses": [
+        "0x085"
+      ],
+      "bits": [
+        "TRISIO0",
+        "TRISIO1",
+        "TRISIO2",
+        "TRISIO3",
+        "TRISIO4",
+        "TRISIO5",
+        null,
+        null
+      ],
+      "por": "--11 1111",
+      "page": 1
+    },
+    {
+      "name": "PIE1",
+      "addresses": [
+        "0x08C"
+      ],
+      "bits": [
+        "TMR1IE",
+        "TMR2IE",
+        "OSFIE",
+        "CMIE",
+        null,
+        "CCP1IE",
+        "ADIE",
+        "EEIE"
+      ],
+      "por": "000- 0000",
+      "page": 1
+    },
+    {
+      "name": "PCON",
+      "addresses": [
+        "0x08E"
+      ],
+      "bits": [
+        "BOD",
+        "POR",
+        null,
+        null,
+        "SBODEN",
+        "ULPWUE",
+        null,
+        null
+      ],
+      "por": "--01 --qq",
+      "page": 1
+    },
+    {
+      "name": "OSCCON",
+      "addresses": [
+        "0x08F"
+      ],
+      "bits": [
+        "SCS",
+        "LTS",
+        "HTS",
+        "OSTS",
+        "IRCF0",
+        "IRCF1",
+        "IRCF2",
+        null
+      ],
+      "por": "-110 x000",
+      "page": 1
+    },
+    {
+      "name": "OSCTUNE",
+      "addresses": [
+        "0x090"
+      ],
+      "bits": [
+        "TUN0",
+        "TUN1",
+        "TUN2",
+        "TUN3",
+        "TUN4",
+        null,
+        null,
+        null
+      ],
+      "por": "---0 0000",
+      "page": 1
+    },
+    {
+      "name": "PR2",
+      "addresses": [
+        "0x092"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "1111 1111",
+      "page": 1
+    },
+    {
+      "name": "WPU",
+      "addresses": [
+        "0x095"
+      ],
+      "bits": [
+        "WPU0",
+        "WPU1",
+        "WPU2",
+        null,
+        "WPU4",
+        "WPU5",
+        null,
+        null
+      ],
+      "por": "--11 -111",
+      "page": 1
+    },
+    {
+      "name": "IOC",
+      "addresses": [
+        "0x096"
+      ],
+      "bits": [
+        "IOC0",
+        "IOC1",
+        "IOC2",
+        "IOC3",
+        "IOC4",
+        "IOC5",
+        null,
+        null
+      ],
+      "por": "--00 0000",
+      "page": 1
+    },
+    {
+      "name": "VRCON",
+      "addresses": [
+        "0x099"
+      ],
+      "bits": [
+        "VR0",
+        "VR1",
+        "VR2",
+        "VR3",
+        null,
+        "VRR",
+        null,
+        "VREN"
+      ],
+      "por": "0-0- 0000",
+      "page": 1
+    },
+    {
+      "name": "EEDAT",
+      "addresses": [
+        "0x09A"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "EEADR",
+      "addresses": [
+        "0x09B"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "0000 0000",
+      "page": 1
+    },
+    {
+      "name": "EECON1",
+      "addresses": [
+        "0x09C"
+      ],
+      "bits": [
+        "RD",
+        "WR",
+        "WREN",
+        "WRERR",
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- x000",
+      "page": 1
+    },
+    {
+      "name": "EECON2",
+      "addresses": [
+        "0x09D"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- ----",
+      "page": 1,
+      "physical": false
+    },
+    {
+      "name": "ADRESL",
+      "addresses": [
+        "0x09E"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "ANSEL",
+      "addresses": [
+        "0x09F"
+      ],
+      "bits": [
+        "ANS0",
+        "ANS1",
+        "ANS2",
+        "ANS3",
+        "ADCS0",
+        "ADCS1",
+        "ADCS2",
+        null
+      ],
+      "por": "-000 1111",
+      "page": 1
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "name": "PDIP8",
+      "pin_count": 8,
+      "source": "EDC del DFP (PIC12F635.PIC, PinList): numeracion en el orden del EDC; comprueba el encapsulado con el datasheet",
+      "pins": [
+        {
+          "number": 1,
+          "name": "VDD",
+          "power": true
+        },
+        {
+          "number": 2,
+          "name": "GP5",
+          "port": "GP",
+          "bit": 5,
+          "functions": [
+            "T1CKI",
+            "OSC1",
+            "CLKIN"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "GP4",
+          "port": "GP",
+          "bit": 4,
+          "functions": [
+            "T1G",
+            "OSC2",
+            "CLKOUT"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "GP3",
+          "port": "GP",
+          "bit": 3,
+          "input_only": true,
+          "functions": [
+            "MCLR",
+            "VPP"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "GP2",
+          "port": "GP",
+          "bit": 2,
+          "functions": [
+            "T0CKI",
+            "INT",
+            "C1OUT"
+          ]
+        },
+        {
+          "number": 6,
+          "name": "GP1",
+          "port": "GP",
+          "bit": 1,
+          "functions": [
+            "C1IN-",
+            "ICSPCLK"
+          ]
+        },
+        {
+          "number": 7,
+          "name": "GP0",
+          "port": "GP",
+          "bit": 0,
+          "functions": [
+            "C1IN+",
+            "ICSPDAT",
+            "ULPWU"
+          ]
+        },
+        {
+          "number": 8,
+          "name": "VSS",
+          "power": true
+        }
+      ]
+    }
+  ]
+}

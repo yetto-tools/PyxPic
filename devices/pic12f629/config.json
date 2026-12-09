@@ -1,0 +1,144 @@
+{
+  "schema_version": 3,
+  "source": "EDC del DFP (Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack), edc/PIC12F629.PIC",
+  "word_bits": 14,
+  "space": {
+    "start": "0x2000",
+    "end": "0x3FFF",
+    "note": "solo accesible durante la programacion"
+  },
+  "id_locations": [
+    {
+      "name": "IDLOC0",
+      "address": "0x2000",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC1",
+      "address": "0x2001",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC2",
+      "address": "0x2002",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC3",
+      "address": "0x2003",
+      "mask": "0x7F"
+    }
+  ],
+  "words": [
+    {
+      "name": "CONFIG",
+      "address": "0x2007",
+      "default": "0x31FF",
+      "fields": [
+        {
+          "name": "FOSC",
+          "lsb": 0,
+          "width": 3,
+          "names": {
+            "EXTRCCLK": "7",
+            "EXTRCIO": "6",
+            "INTRCCLK": "5",
+            "INTRCIO": "4",
+            "EC": "3",
+            "HS": "2",
+            "XT": "1",
+            "LP": "0"
+          },
+          "values": {
+            "0": "LP oscillator: Low power crystal on GP4/OSC2/CLKOUT and GP5/OSC1/CLKIN",
+            "1": "XT oscillator: Crystal/resonator on GP4/OSC2/CLKOUT and GP5/OSC1/CLKIN",
+            "2": "HS oscillator: High speed crystal/resonator on GP4/OSC2/CLKOUT and GP5/OSC1/CLKIN",
+            "3": "EC: I/O function on GP4/OSC2/CLKOUT pin, CLKIN on GP5/OSC1/CLKIN",
+            "4": "INTOSC oscillator: I/O function on GP4/OSC2/CLKOUT pin, I/O function on GP5/OSC1/CLKIN",
+            "5": "INTOSC oscillator: CLKOUT function on GP4/OSC2/CLKOUT pin, I/O function on GP5/OSC1/CLKIN",
+            "6": "RC oscillator: I/O function on GP4/OSC2/CLKOUT pin, RC on GP5/OSC1/CLKIN",
+            "7": "RC oscillator: CLKOUT function on GP4/OSC2/CLKOUT pin, RC on GP5/OSC1/CLKIN"
+          }
+        },
+        {
+          "name": "WDTE",
+          "lsb": 3,
+          "width": 1,
+          "names": {
+            "ON": "1",
+            "OFF": "0"
+          },
+          "values": {
+            "0": "WDT disabled",
+            "1": "WDT enabled"
+          }
+        },
+        {
+          "name": "PWRTE",
+          "lsb": 4,
+          "width": 1,
+          "names": {
+            "OFF": "1",
+            "ON": "0"
+          },
+          "values": {
+            "0": "PWRT enabled",
+            "1": "PWRT disabled"
+          }
+        },
+        {
+          "name": "MCLRE",
+          "lsb": 5,
+          "width": 1,
+          "names": {
+            "ON": "1",
+            "OFF": "0"
+          },
+          "values": {
+            "0": "GP3/MCLR pin function is digital I/O, MCLR internally tied to VDD",
+            "1": "GP3/MCLR pin function is MCLR"
+          }
+        },
+        {
+          "name": "BOREN",
+          "lsb": 6,
+          "width": 1,
+          "names": {
+            "ON": "1",
+            "OFF": "0"
+          },
+          "values": {
+            "0": "BOD disabled",
+            "1": "BOD enabled"
+          }
+        },
+        {
+          "name": "CP",
+          "lsb": 7,
+          "width": 1,
+          "names": {
+            "OFF": "1",
+            "ON": "0"
+          },
+          "values": {
+            "0": "Program Memory code protection is enabled",
+            "1": "Program Memory code protection is disabled"
+          }
+        },
+        {
+          "name": "CPD",
+          "lsb": 8,
+          "width": 1,
+          "names": {
+            "OFF": "1",
+            "ON": "0"
+          },
+          "values": {
+            "0": "Data memory code protection is enabled",
+            "1": "Data memory code protection is disabled"
+          }
+        }
+      ]
+    }
+  ]
+}

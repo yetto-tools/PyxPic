@@ -1,0 +1,60 @@
+{
+  "schema_version": 2,
+  "program": {
+    "words": 1024,
+    "word_bits": 14,
+    "reset_vector": "0x0000",
+    "interrupt_vector": "0x0004",
+    "stack_levels": 8,
+    "source": "EDC del DFP (PIC12F629.PIC)"
+  },
+  "data": {
+    "banks": 2,
+    "bank_size": 128,
+    "sfr": [
+      {
+        "start": "0x000",
+        "end": "0x01F"
+      },
+      {
+        "start": "0x080",
+        "end": "0x09F"
+      }
+    ],
+    "unimplemented": [
+      {
+        "start": "0x060",
+        "end": "0x07F"
+      },
+      {
+        "start": "0x0E0",
+        "end": "0x0FF"
+      }
+    ],
+    "bank_select": {
+      "register": "STATUS",
+      "bits": [
+        "RP0",
+        "RP1"
+      ]
+    },
+    "gpr": [
+      {
+        "start": "0x020",
+        "end": "0x05F"
+      }
+    ],
+    "common": {
+      "start": "0x020",
+      "end": "0x05F",
+      "mirrors": [
+        "0x0A0"
+      ]
+    },
+    "ram_bytes": 64,
+    "source": "EDC del DFP (PIC12F629.PIC)"
+  },
+  "eeprom": {
+    "bytes": 128
+  }
+}

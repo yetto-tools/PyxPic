@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "source": "deducido de los registros y pines del EDC de PIC12F629 (sin paginas del datasheet)",
+  "peripherals": [
+    {
+      "name": "TIMER0",
+      "kind": "timer",
+      "description": "Temporizador/contador de 8 bits con preescalador",
+      "page": 1,
+      "registers": [
+        "TMR0",
+        "OPTION_REG"
+      ],
+      "bits": 8,
+      "interrupts": [
+        {
+          "flag": "T0IF",
+          "enable": "T0IE"
+        }
+      ],
+      "pins": [
+        {
+          "function": "T0CKI",
+          "direction": "in",
+          "claimed_by": []
+        }
+      ]
+    },
+    {
+      "name": "TIMER1",
+      "kind": "timer",
+      "description": "Temporizador/contador de 16 bits con oscilador propio",
+      "page": 1,
+      "registers": [
+        "TMR1L",
+        "TMR1H",
+        "T1CON"
+      ],
+      "bits": 16,
+      "enable": [
+        "TMR1ON"
+      ],
+      "interrupts": [
+        {
+          "flag": "TMR1IF",
+          "enable": "TMR1IE"
+        }
+      ],
+      "pins": [
+        {
+          "function": "T1CKI",
+          "direction": "in"
+        },
+        {
+          "function": "T1G",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "name": "COMPARATORS",
+      "kind": "analog",
+      "description": "Comparadores analogicos",
+      "page": 1,
+      "registers": [
+        "CMCON"
+      ],
+      "interrupts": [
+        {
+          "flag": "CMIF",
+          "enable": "CMIE"
+        }
+      ],
+      "pins": [
+        {
+          "function": "CIN+",
+          "direction": "analog"
+        },
+        {
+          "function": "CIN-",
+          "direction": "analog"
+        },
+        {
+          "function": "COUT",
+          "direction": "out"
+        }
+      ]
+    },
+    {
+      "name": "VREF",
+      "kind": "analog",
+      "description": "Referencia de tension",
+      "page": 1,
+      "registers": [
+        "VRCON"
+      ],
+      "enable": [
+        "VREN"
+      ]
+    },
+    {
+      "name": "EEPROM",
+      "kind": "memory",
+      "description": "Memoria de datos EEPROM",
+      "page": 1,
+      "registers": [
+        "EEDATA",
+        "EEADR",
+        "EECON1",
+        "EECON2"
+      ],
+      "interrupts": [
+        {
+          "flag": "EEIF",
+          "enable": "EEIE"
+        }
+      ]
+    },
+    {
+      "name": "OSCILLATOR",
+      "kind": "system",
+      "description": "Oscilador y reloj",
+      "page": 1,
+      "registers": [
+        "PCON",
+        "OSCCAL"
+      ],
+      "pins": [
+        {
+          "function": "CLKIN",
+          "direction": "in"
+        },
+        {
+          "function": "CLKOUT",
+          "direction": "out"
+        },
+        {
+          "function": "OSC1",
+          "direction": "in"
+        },
+        {
+          "function": "OSC2",
+          "direction": "out"
+        }
+      ]
+    },
+    {
+      "name": "EXT_INT",
+      "kind": "interrupt",
+      "description": "Interrupcion externa",
+      "page": 1,
+      "registers": [
+        "INTCON",
+        "OPTION_REG"
+      ],
+      "interrupts": [
+        {
+          "flag": "INTF",
+          "enable": "INTE"
+        }
+      ],
+      "pins": [
+        {
+          "function": "INT",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "name": "PORT_CHANGE",
+      "kind": "interrupt",
+      "description": "Interrupcion por cambio en el puerto",
+      "page": 1,
+      "registers": [
+        "INTCON",
+        "IOC",
+        "WPU",
+        "OPTION_REG"
+      ],
+      "interrupts": [
+        {
+          "flag": "GPIF",
+          "enable": "GPIE"
+        }
+      ]
+    },
+    {
+      "name": "WDT",
+      "kind": "system",
+      "description": "Temporizador perro guardian",
+      "page": 1,
+      "registers": [
+        "OPTION_REG"
+      ]
+    },
+    {
+      "name": "PROGRAMMING",
+      "kind": "system",
+      "description": "Programacion serie y reset",
+      "page": 1,
+      "registers": [],
+      "pins": [
+        {
+          "function": "ICSPCLK",
+          "direction": "in"
+        },
+        {
+          "function": "ICSPDAT",
+          "direction": "in"
+        },
+        {
+          "function": "MCLR",
+          "direction": "in"
+        },
+        {
+          "function": "VPP",
+          "direction": "in"
+        }
+      ]
+    }
+  ]
+}
