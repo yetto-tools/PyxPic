@@ -258,7 +258,9 @@ impl Parser<'_> {
                 "signed" => signed = true,
                 "unsigned" => unsigned = true,
                 "float" | "double" => named = Some(CType::Float),
-                "__int24" | "__uint24" => return self.unsupported("los enteros de 24 bits"),
+                // enteros de 24 bits de XC8 (guia de C 5.3.1); `unsigned __int24` tambien vale
+                "__int24" => named = Some(CType::Int { bits: 24, signed: true }),
+                "__uint24" => named = Some(CType::Int { bits: 24, signed: false }),
                 "struct" | "union" => {
                     named = Some(self.struct_specifier()?);
                     continue;

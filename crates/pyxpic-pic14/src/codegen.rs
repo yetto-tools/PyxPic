@@ -348,9 +348,10 @@ fn size(ty: Type) -> Result<usize, CodegenError> {
         Type::Bool => Ok(1),
         Type::Int { bits: 8, .. } => Ok(1),
         Type::Int { bits: 16, .. } => Ok(2),
+        Type::Int { bits: 24, .. } => Ok(3),
         Type::Int { bits: 32, .. } => Ok(4),
         Type::Void => Ok(0),
-        other => unsupported(format!("el tipo {other} (solo 8, 16 y 32 bits y bool)")),
+        other => unsupported(format!("el tipo {other} (solo 8, 16, 24 y 32 bits y bool)")),
     }
 }
 
@@ -365,9 +366,9 @@ struct Alloc {
     delay_ws: u16,
     /// Bloque de trabajo de las rutinas de runtime de cada contexto (main, interrupcion): 0 si no las usa.
     rt: [u16; 2],
-    /// Ancho en bytes del bloque de trabajo de cada contexto (2 o 4): A, B y R miden lo mismo; el bloque ocupa `3 * ancho + 3` bytes.
+    /// Ancho en bytes del bloque de trabajo de cada contexto (2, 3 o 4): A, B y R miden lo mismo; el bloque ocupa `3 * ancho + 3` bytes.
     rt_w: [usize; 2],
-    /// Los bytes 2 y 3 del valor de retorno de 32 bits de cada contexto (el byte 0 sale en W y el 1 en RETV): 0 si ninguna funcion lo devuelve.
+    /// Los bytes 2 y 3 del valor de retorno de 24 o 32 bits de cada contexto (el byte 0 sale en W y el 1 en RETV): 0 si ninguna funcion lo devuelve.
     ret_hi: [u16; 2],
     globals: Vec<u16>,
     /// Direccion del primer elemento de cada arreglo de RAM.
@@ -502,7 +503,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     };
     let rt_w = [rt_width(false), rt_width(true)];
     let rt = rt_w.map(|w| (w > 0).then(|| take(3 * w + 3, true))); // en el banco 0: sus costos no cambian
-    let returns32 = |isr: bool| live.iter().filter(|fi| isr_ctx.contains(fi) == isr).any(|&fi| m.functions[fi].ret.bits() == 32);
+    let returns32 = |isr: bool| live.iter().filter(|fi| isr_ctx.contains(fi) == isr).any(|&fi| m.functions[fi].ret.bits() > 16);
     let ret_hi = [returns32(false), returns32(true)].map(|r| r.then(|| take(2, true)));
 
     // la RAM que dejan libre las variables de direccion fija

@@ -11,7 +11,7 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | C99 (tipos, operadores, `for`/`switch`, `struct`/`union`/`enum`, `typedef`, punteros, funciones por puntero) | Sí |
 | `restrict`, `inline`, `volatile` | Aceptados (XC8 ignora `restrict`) |
 | `__bit` | Sí; las conversiones conservan únicamente el bit menos significativo, como XC8 (`b = 2;` da 0). Como en XC8, solo global o `static`, sin inicializador, arreglos, `sizeof`, parámetros ni miembros de `struct` (`PYC2026`). Pendiente: empaquetar 8 por byte (hoy cada uno ocupa un byte) |
-| `__int24` / `__uint24` | **Falta** (error con su línea) |
+| `__int24` / `__uint24` | Sí (#97): 3 bytes, aritmética, división, desplazamiento con signo, struct, `sizeof` = 3, retorno de funciones; `int24_t`/`uint24_t`, `INT24_MIN`/`INT24_MAX`/`UINT24_MAX` en `<stdint.h>`. Mismos bytes que `xc8-cc` en la batería diferencial |
 | `long long` | Sí, como 32 bits (XC8 lo limita igual fuera de PIC18/gama media mejorada) |
 | `float`/`double` de 32 bits | Sí (software, igual que XC8 con `-mdouble=32`); sin `long double` aparte |
 | `__persistent` | Sí (el arranque no lo borra) |
@@ -44,7 +44,7 @@ XC8 cubre unos 600 PIC de 8 bits (10/12/16/18, baseline, gama media, media mejor
 
 ## Orden de trabajo
 
-1. Dialecto de C: `__at`/`@`, `__eeprom`/`__EEPROM_DATA`, `__IDLOC`/`__CONFIG`, `__int24`, duplicación de funciones, `<stdarg.h>` y funciones variádicas, `asm` con variables de C.
+1. Dialecto de C: `__at`/`@`, `__eeprom`/`__EEPROM_DATA`, `__IDLOC`/`__CONFIG`, duplicación de funciones, `<stdarg.h>` y funciones variádicas, `asm` con variables de C.
 2. Cada elemento con un programa de prueba comparado con `xc8-cc`.
 3. Auditoría de PIC‑AS directiva por directiva contra su guía, con `pic-as` como referencia.
 4. Más dispositivos (PIC12F6xx primero).
