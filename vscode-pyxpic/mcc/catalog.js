@@ -61,7 +61,7 @@ async function extractEdc(pack, store, run = runTool) {
   if (pack.kind === "dir") return pack.dir;
   const target = path.join(store, "dfp", `${pack.pack}.${pack.version}`);
   // edc/ y el .pdsc (enlaces al datasheet, erratas y manuales de cada PIC); una extracción vieja sin .pdsc se repite
-  if (fs.existsSync(path.join(target, "edc")) && pdscFile(target) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "ini"))) return target;
+  if (fs.existsSync(path.join(target, "edc")) && pdscFile(target) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "ini")) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "cfgdata"))) return target;
   fs.rmSync(target, { recursive: true, force: true });
   const partial = `${target}.partial`;
   fs.rmSync(partial, { recursive: true, force: true });
@@ -69,8 +69,8 @@ async function extractEdc(pack, store, run = runTool) {
   const pdsc = `Microchip.${pack.pack}.pdsc`;
   // en Windows el tar del sistema (bsdtar) lee ZIP; el de Git, que puede estar antes en el PATH, no
   const [tool, args] = process.platform === "win32"
-    ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack.file, "-C", partial, "edc", pdsc, "xc8/pic/dat/ini"]]
-    : process.platform === "darwin" ? ["tar", ["-xf", pack.file, "-C", partial, "edc", pdsc, "xc8/pic/dat/ini"]] : ["unzip", ["-q", pack.file, "edc/*", pdsc, "xc8/pic/dat/ini/*", "-d", partial]];
+    ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", pack.file, "-C", partial, "edc", pdsc, "xc8/pic/dat/ini", "xc8/pic/dat/cfgdata"]]
+    : process.platform === "darwin" ? ["tar", ["-xf", pack.file, "-C", partial, "edc", pdsc, "xc8/pic/dat/ini", "xc8/pic/dat/cfgdata"]] : ["unzip", ["-q", pack.file, "edc/*", pdsc, "xc8/pic/dat/ini/*", "xc8/pic/dat/cfgdata/*", "-d", partial]];
   const result = await run(tool, args, partial);
   if (result.error) throw new Error(`no se pudo extraer ${pack.file}: ${result.stderr || result.error.message}`);
   fs.renameSync(partial, target);
@@ -195,11 +195,34 @@ function xc8Ini(dfp, device) {
   if (!fs.existsSync(file)) return undefined;
   const get = (key) => new RegExp(`^${key}=(.*)$`, "m").exec(fs.readFileSync(file, "utf8"))?.[1]?.trim();
   return {
+    settings: xc8Settings(dfp, device),
     arch: get("ARCH"),
     errata: (get("ERRATA") || "").split(",").map((x) => x.trim()).filter(Boolean),
     romWords: get("ROMSIZE") ? parseInt(get("ROMSIZE"), 16) : undefined,
     ramBytes: get("RAMSIZE") ? parseInt(get("RAMSIZE"), 16) : undefined,
   };
+}
+
+/**
+ * Los ajustes de `#pragma config` que XC8 y PIC-AS conocen de este PIC (xc8/pic/dat/cfgdata/<chip>.cfgdata): `{ AJUSTE: [valores] }`, con los
+ * alias de cada nombre. El EDC trae ajustes que el compilador no acepta (DEBUG en el 16F753 y el 12F752): son los únicos que dan
+ * "unknown configuration setting". `undefined` si el pack no trae el archivo.
+ */
+function xc8Settings(dfp, device) {
+  const file = path.join(dfp, "xc8", "pic", "dat", "cfgdata", `${device.replace(/^PIC/, "").toLowerCase()}.cfgdata`);
+  if (!fs.existsSync(file)) return undefined;
+  const settings = {};
+  let current;
+  for (const line of fs.readFileSync(file, "utf8").split(String.fromCharCode(10))) {
+    const [kind, , names] = line.trim().split(":");
+    if (kind !== "CSETTING" && kind !== "CVALUE") continue;
+    const list = (names || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (kind === "CSETTING") {
+      current = [];
+      for (const n of list) settings[n] = current;
+    } else if (current) current.push(...list);
+  }
+  return settings;
 }
 
 /** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */
@@ -213,4 +236,4 @@ function applyPackUse(result, disabled = []) {
   return { ...result, packs: result.packs.map((p) => ({ ...p, disabled: off.has(p.pack) })), devices: result.devices.filter((d) => !off.has(d.pack)) };
 }
 
-module.exports = { applyPackUse, packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
+module.exports = { applyPackUse, packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions, xc8Settings };

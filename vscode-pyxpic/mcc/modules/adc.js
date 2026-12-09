@@ -96,7 +96,8 @@ const ADC = {
       const custom = ctx.state.pins?.[pin]?.name;
       return { n, name: custom ? pinIdent(pin, custom) : `channel_AN${n}` };
     });
-    const result = !chip.has("ADRESL") ? "return ADRESH;" : cfg.format === "left" ? "return (adc_result_t)((ADRESH << 2) + (ADRESL >> 6));" : "return (adc_result_t)((ADRESH << 8) + ADRESL);";
+    // ADC de 8 bits: el resultado está en ADRESH (16F72, 16F818...) o en ADRES (16F707, 16F720...), sin ADRESL
+    const result = !chip.has("ADRESL") ? `return ${chip.has("ADRESH") ? "ADRESH" : "ADRES"};` : cfg.format === "left" ? "return (adc_result_t)((ADRESH << 2) + (ADRESL >> 6));" : "return (adc_result_t)((ADRESH << 8) + ADRESL);";
     return {
       "adc.h": header("adc.h", "API del ADC", ctx, `#define ACQ_US_DELAY ${Number(cfg.acquisition) || 5}
 

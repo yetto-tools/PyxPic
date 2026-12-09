@@ -526,3 +526,73 @@ test("EUSART con STDIO: getch devuelve int y putch recibe char, como los declara
     assert.doesNotMatch(text, /char getch\(void\)/, name);
   }
 });
+
+test("cfgdata de XC8: el EDC puede traer ajustes (DEBUG en el 16F753) que #pragma config no acepta; no se escriben", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  const { xc8Settings } = require("../mcc/catalog");
+  const os = require("node:os");
+  // un cfgdata como el del DFP (xc8/pic/dat/cfgdata/<chip>.cfgdata): sin DEBUG, con alias
+  const dfp = fs.mkdtempSync(path.join(os.tmpdir(), "cfgdata-"));
+  fs.mkdirSync(path.join(dfp, "xc8", "pic", "dat", "cfgdata"), { recursive: true });
+  fs.writeFileSync(path.join(dfp, "xc8", "pic", "dat", "cfgdata", "16f876a.cfgdata"), ["# x", "CWORD:2007:3FFF:3FFF:CONFIG", "CSETTING:3:FOSC:Oscillator", "CVALUE:2:HS:HS", "CVALUE:0:LP,LPOSC:LP", "CSETTING:4:WDTE:Watchdog", "CVALUE:4:ON:on", "CVALUE:0:OFF:off"].join("\r\n"));
+  const settings = xc8Settings(dfp, "PIC16F876A");
+  assert.deepEqual(settings.FOSC, ["HS", "LP", "LPOSC"]);
+  assert.equal(settings.DEBUG, undefined);
+  assert.equal(xc8Settings(dfp, "PIC16F887"), undefined, "sin el archivo no se filtra nada");
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  const text = (xc8) => {
+    c.xc8 = xc8;
+    const r = S.resolve(c, s);
+    return { files: Object.values(generate(c, s, r, {}).files).join("\n"), messages: r.messages };
+  };
+  const without = text({ settings: { FOSC: [], WDTE: [], PWRTE: [], BOREN: [], LVP: [], CPD: [], WRT: [], CP: [] } });
+  assert.doesNotMatch(without.files, /config DEBUG/);
+  assert.match(without.files, /config WDTE/);
+  assert.ok(without.messages.some((m) => /XC8 no tiene el ajuste DEBUG/.test(m.text)));
+  c.xc8 = undefined;
+  assert.match(text(undefined).files, /config DEBUG/, "sin cfgdata se escriben todos, como antes");
+});
+
+test("ADC de 8 bits: el resultado sale de ADRESH o de ADRES, según el PIC", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  for (const [name, reg] of [["pic16f720", "ADRES"], ["pic16f707", "ADRES"], ["pic16f872", "ADRESH"]]) {
+    const c = chip(name);
+    const s = S.newState(c);
+    S.addModule(s, c, "ADC");
+    const adc = generate(c, s, S.resolve(c, s), {}).files["mcc_generated_files/adc.c"] ?? Object.entries(generate(c, s, S.resolve(c, s), {}).files).find(([k]) => k.endsWith("adc.c"))[1];
+    if (c.has("ADRESL")) continue;
+    assert.match(adc, new RegExp(`return ${reg};`), name);
+  }
+});
+
+test("código generado seguro: EUSART por interrupción sin desbordar el buffer y EEPROM con la secuencia comprobada", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  const file = (g, name) => Object.entries(g.files).find(([k]) => k.endsWith(name))[1];
+  const make = (name, modules, tweak) => {
+    const c = chip(name);
+    const s = S.newState(c);
+    for (const m of modules) S.addModule(s, c, m);
+    tweak?.(s);
+    return generate(c, s, S.resolve(c, s), {});
+  };
+  // RX por interrupción: con el buffer lleno el byte nuevo se descarta, y el byte se lee antes de reiniciar el receptor
+  const uart = file(make("pic16f887", ["EUSART"], (s) => (s.modules.EUSART.interrupt = true)), "eusart.c");
+  assert.ok(uart.includes("if (eusartRxCount >= sizeof(eusartRxBuffer))"), "buffer lleno");
+  assert.ok(uart.indexOf("uint8_t received = RCREG;") < uart.indexOf("RCSTAbits.CREN = 0;"), "leer antes de reiniciar");
+  // por sondeo también se lee antes de reiniciar el receptor
+  const polled = file(make("pic16f876a", ["EUSART"]), "eusart.c");
+  assert.ok(polled.indexOf("uint8_t received = RCREG;") < polled.indexOf("RCSTAbits.CREN = 0;"));
+  assert.ok(polled.includes("return received;"));
+  // EEPROM: espera la escritura anterior y comprueba que GIE quedó en 0
+  const mem = file(make("pic16f887", ["MEMORY"]), "memory.c");
+  assert.ok(mem.indexOf("while (EECON1bits.WR)") < mem.indexOf("EEADR = (uint8_t)bAdd;"), "espera la escritura anterior");
+  assert.ok(mem.includes("} while (INTCONbits.GIE);"), "GIE comprobado");
+  assert.ok(!mem.includes("GIELBitValue"), "sin prioridades no hay GIEL");
+  // PIC18 con prioridades de interrupción: GIEL también se guarda, se apaga y se restaura
+  const mem18 = file(make("pic18f4550", ["MEMORY"]), "memory.c");
+  assert.ok(mem18.includes("uint8_t GIELBitValue = INTCONbits.GIEL;") && mem18.includes("INTCONbits.GIEL = 0;") && mem18.includes("INTCONbits.GIEL = GIELBitValue;"));
+});

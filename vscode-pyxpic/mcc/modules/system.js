@@ -119,6 +119,12 @@ function defaults(chip) {
 }
 
 /** El nombre de cada campo -> valor numérico elegido, y la palabra completa. */
+/** ¿Acepta XC8 este ajuste en `#pragma config`? El EDC puede traer ajustes que el compilador no conoce; sin el cfgdata del pack se supone que sí. */
+function knownToXc8(chip, field) {
+  const known = chip.xc8?.settings;
+  return !known || !!known[field];
+}
+
 function configWords(chip, cfg) {
   return chip.config.map((word) => {
     let value = word.default ?? 0x3fff;
@@ -128,7 +134,7 @@ function configWords(chip, cfg) {
       const v = f.values.find((x) => x.name === name) || f.values.find((x) => x.name === defaultValue(word, f));
       if (!v) continue;
       value = (value & ~(f.mask << f.pos)) | ((v.value & f.mask) << f.pos);
-      if (!f.hidden) settings.push({ field: f.name, value: v.name, desc: v.desc });
+      if (!f.hidden && knownToXc8(chip, f.name)) settings.push({ field: f.name, value: v.name, desc: v.desc });
     }
     return { name: word.name, address: word.address, value: value & (word.mask ?? 0x3fff), settings };
   });
@@ -208,6 +214,8 @@ function resolve(chip, cfg) {
   // del .ini de XC8 del .atpack: erratas de silicio que el compilador ya corrige
   if (chip.xc8?.errata?.length) messages.push({ level: "info", text: `XC8 corrige solo estas erratas de silicio de ${chip.device}: ${chip.xc8.errata.join(", ")} (el detalle está en Erratas).` });  messages.push(...electrical.messages);
   const board = boardChecks(chip, cfg, source, hz, fosc, setting);
+  const dropped = chip.config.flatMap((w) => w.fields).filter((f) => !f.hidden && !knownToXc8(chip, f.name)).map((f) => f.name);
+  if (dropped.length) messages.push({ level: "info", text: `XC8 no tiene ${dropped.length > 1 ? "los ajustes" : "el ajuste"} ${dropped.join(", ")} en ${chip.device}: no se escribe${dropped.length > 1 ? "n" : ""} en #pragma config y queda${dropped.length > 1 ? "n" : ""} el valor por defecto del PIC.` });
   messages.push(...board.messages);
   return {
     claims,

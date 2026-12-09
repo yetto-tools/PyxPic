@@ -110,13 +110,15 @@ uint8_t EUSART_Read(void)
     while (!${rc.flag.reg}bits.${rc.flag.bit})
     {
     }
+    // se lee el byte antes de atender el desbordamiento: reiniciar el receptor vacía el FIFO y devolvería un byte que no llegó
+    uint8_t received = ${u.rcreg};
     if (${u.rcsta}bits.OERR)
     {
         // desbordamiento: se reinicia el receptor
         ${u.rcsta}bits.CREN = 0;
         ${u.rcsta}bits.CREN = 1;
     }
-    return ${u.rcreg};
+    return received;
 }
 
 void EUSART_Write(uint8_t txData)
@@ -214,12 +216,18 @@ void EUSART_Transmit_ISR(void)
 
 void EUSART_Receive_ISR(void)
 {
+    uint8_t received = ${u.rcreg};
     if (${u.rcsta}bits.OERR)
     {
         ${u.rcsta}bits.CREN = 0;
         ${u.rcsta}bits.CREN = 1;
     }
-    eusartRxBuffer[eusartRxHead++] = ${u.rcreg};
+    // con el buffer lleno se descarta el byte nuevo: si no, se pisarían bytes sin leer y eusartRxCount pasaría del tamaño del buffer
+    if (eusartRxCount >= sizeof(eusartRxBuffer))
+    {
+        return;
+    }
+    eusartRxBuffer[eusartRxHead++] = received;
     if (sizeof(eusartRxBuffer) <= eusartRxHead)
     {
         eusartRxHead = 0;

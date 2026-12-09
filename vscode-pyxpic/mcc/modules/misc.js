@@ -152,6 +152,7 @@ const MEMORY = {
     // PIC18: CFGS = 0 apunta a la EEPROM de datos (con 1, a los registros de configuración)
     const cfgs = chip.blocks.eeprom.cfgs;
     const wide = chip.blocks.eeprom.bytes > 256;
+    const ipen = !!chip.field("RCON", "IPEN");
     const addr = wide ? "uint16_t" : "uint8_t";
     return {
       "memory.h": header("memory.h", "EEPROM de datos", ctx, `#define DATAEE_SIZE ${chip.blocks.eeprom.bytes}\n\nvoid DATAEE_WriteByte(${addr} bAdd, uint8_t bData);\nuint8_t DATAEE_ReadByte(${addr} bAdd);`),
@@ -161,13 +162,22 @@ const MEMORY = {
 void DATAEE_WriteByte(${addr} bAdd, uint8_t bData)
 {
     uint8_t GIEBitValue = INTCONbits.GIE;
+${ipen ? "    uint8_t GIELBitValue = INTCONbits.GIEL;" + String.fromCharCode(10) : ""}
+    // una escritura anterior tiene que terminar antes de cambiar la dirección y el dato
+    while (EECON1bits.WR)
+    {
+    }
 
     EEADR = (uint8_t)bAdd;${wide ? "\n    EEADRH = (uint8_t)(bAdd >> 8);" : ""}
     ${data} = bData;
 ${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}${cfgs ? "    EECON1bits.CFGS = 0;\n" : ""}    EECON1bits.WREN = 1;
 
-    // secuencia obligatoria: sin interrupciones entre 0x55, 0xAA y WR
-    INTCONbits.GIE = 0;
+    // secuencia obligatoria: sin interrupciones entre 0x55, 0xAA y WR. Se comprueba que GIE quedó en 0: una interrupción pendiente
+    // en la instrucción que lo borra lo deja en 1 y rompería la secuencia${ipen ? "; con prioridades también se apagan las de baja prioridad (GIEL)" : ""}
+${ipen ? "    INTCONbits.GIEL = 0;" + String.fromCharCode(10) : ""}    do
+    {
+        INTCONbits.GIE = 0;
+    } while (INTCONbits.GIE);
     EECON2 = 0x55;
     EECON2 = 0xAA;
     EECON1bits.WR = 1;
@@ -177,7 +187,7 @@ ${eepgd ? "    EECON1bits.EEPGD = 0;\n" : ""}${cfgs ? "    EECON1bits.CFGS = 0;\
 
     EECON1bits.WREN = 0;
     INTCONbits.GIE = GIEBitValue;
-}
+${ipen ? "    INTCONbits.GIEL = GIELBitValue;" + String.fromCharCode(10) : ""}}
 
 uint8_t DATAEE_ReadByte(${addr} bAdd)
 {

@@ -66,6 +66,11 @@ function makeAccess(registers) {
   return { reg, field, has, first };
 }
 
+/** El CMCON clásico (el campo CM elige el modo y CM = 7 apaga los comparadores): CMCON o CMCON0. En el 18F1230 CMCON es otro registro (CMEN por comparador). */
+function cmconWithMode(a) {
+  return ["CMCON", "CMCON0"].find((r) => a.has(r, "CM"));
+}
+
 /** El puerto de cada pata de E/S: registros PORTx/TRISx (o GPIO/TRISIO), LATx si hay. */
 function gpioBlock(pins, a) {
   const ports = {};
@@ -91,7 +96,8 @@ function gpioBlock(pins, a) {
   const ansel = a.has("ANSEL") && Object.keys(a.reg("ANSEL").fields).some((f) => /^ANS\d*$/.test(f));
   const anselPerPort = Object.keys(ports).some((id) => a.has(`ANSEL${id}`));
   const analog = anselPerPort ? "ansel-port" : ansel ? "ansel" : a.has("ADCON1", "PCFG") ? "pcfg" : "none";
-  const comparatorOff = a.first("CMCON", "CMCON0");
+  // CMCON clásico: el campo CM elige el modo de los comparadores (CM = 7 los apaga). En el 18F1230 CMCON es otro registro (CMEN por comparador): no vale
+  const comparatorOff = cmconWithMode(a);
   const type = Object.values(ports).some((p) => p.lat) ? "TYPE_D" : analog.startsWith("ansel") ? "TYPE_C" : comparatorOff || analog === "pcfg" ? "TYPE_B" : "TYPE_A";
 
   // pull-ups: WPUB/WPU por pata, o el bit nRBPU/nGPPU global de OPTION_REG
@@ -380,7 +386,7 @@ function buildChip(edc, { pyxpicPins, pyxpicPackages, pyxpicOsc, pyxpicDevice, p
     uarts,
     ccp,
     mssp: sspcon ? { kind: a.has("SSPCON2") ? "MSSP" : "SSP", con: sspcon, i2cMaster: a.has("SSPCON2", "SEN") } : undefined,
-    comparator: a.first("CMCON", "CMCON0") ? { kind: "cmcon", reg: a.first("CMCON", "CMCON0") } : a.has("CM1CON0") ? { kind: "cmxcon0", regs: ["CM1CON0", "CM2CON0"].filter((r) => a.has(r)) } : undefined,
+    comparator: cmconWithMode(a) ? { kind: "cmcon", reg: cmconWithMode(a) } : a.has("CM1CON0") ? { kind: "cmxcon0", regs: ["CM1CON0", "CM2CON0"].filter((r) => a.has(r)) } : undefined,
     vref: a.first("VRCON", "CVRCON") ? { reg: a.first("VRCON", "CVRCON") } : undefined,
     dac: dacBlock(a),
     // EEPROM: en PIC18 EECON1.CFGS elige entre configuración y datos/Flash, y con más de 256 bytes hay EEADRH
