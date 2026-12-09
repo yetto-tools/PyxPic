@@ -448,3 +448,15 @@ test("analógico: filas de la Grid View para comparadores, CVREF y VREF del ADC;
   assert.match(dac, /void DAC_SetOutput\(uint8_t inputData\)/);
   assert.ok(require("../mcc/chip").deviceResources(chip("pic16f753")).find((x) => x.id === "DAC").unsupported);
 });
+
+test("el panel del configurador no depende de style=\"\" en el HTML: su CSP (style-src sin unsafe-inline) los ignora", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "..", "media", "mcc.js"), "utf8");
+  // --n (patas por lado) y el punto de la pata 1 los aplica applyQuadStyles(); --rows del PDIP funciona sin él
+  const inline = [...js.matchAll(/(?<![\w-])style="([^"]+)"/g)].map((m) => m[1]).filter((s) => !/^--rows:/.test(s));
+  assert.deepEqual(inline, []);
+  assert.match(js, /function applyQuadStyles\(\)/);
+  const panel = fs.readFileSync(path.join(__dirname, "..", "mcc", "panel.js"), "utf8");
+  assert.ok(/style-src \$\{webview\.cspSource\};/.test(panel), "si la CSP cambia, revisa este supuesto");
+});

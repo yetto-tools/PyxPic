@@ -268,10 +268,10 @@
     const dot = first >= 0 ? `left:calc(var(--pad) + (${first} + .5) * var(--q) - 3px);top:14px` : "left:16px;top:calc(var(--pad) + 5px)";
     // con 10 o más patas por lado el paso baja para que los nombres de los lados quepan en el panel; con 15 o más
     // (PLCC68, TQFP64/80) baja otra vez y, si aún no cabe, fitQuad() reduce el dibujo entero
-    return `<div class="quad${n >= 15 ? " dense xdense" : n >= 10 ? " dense" : ""}" style="--n:${n}">
+    return `<div class="quad${n >= 15 ? " dense xdense" : n >= 10 ? " dense" : ""}" data-n="${n}">
         <div class="qside top">${top.map((p) => pin(p, "top")).join("")}</div>
         <div class="qside left">${left.map((p) => pin(p, "left")).join("")}</div>
-        <div class="qbody"><span class="dot" style="${dot}"></span>
+        <div class="qbody"><span class="dot" data-style="${dot}"></span>
           <div class="qnums top">${nums(top, "top")}</div><div class="qnums left">${nums(left, "left")}</div>
           <div class="chip-name quad-name"><strong>PyxPic</strong><span>${esc(v.device.name)}</span></div>
           <div class="qnums right">${nums(right, "right")}</div><div class="qnums bottom">${nums(bottom, "bottom")}</div></div>
@@ -351,7 +351,17 @@
       if (s) [el.scrollTop, el.scrollLeft] = s;
     }
     if (focused) app.querySelector(focused)?.focus();
+    applyQuadStyles();
     fitQuad();
+  }
+
+  /**
+   * La política del panel (style-src sin 'unsafe-inline') ignora los atributos style="" escritos en el HTML: el número de
+   * patas por lado (--n) y el punto de la pata 1 se aplican desde aquí, con la API de estilos, que sí se permite.
+   */
+  function applyQuadStyles() {
+    for (const el of app.querySelectorAll("[data-n]")) el.style.setProperty("--n", el.dataset.n);
+    for (const el of app.querySelectorAll("[data-style]")) el.style.cssText = el.dataset.style;
   }
 
   /**

@@ -210,16 +210,18 @@ function page(url) {
   const id = `${scenario}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   sessions.set(id, newSession(scenario));
   const tab = SCENARIOS[scenario]?.tab;
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss(theme)}</style><link rel="stylesheet" href="/media/mcc.css"><title>MCC · ${scenario} · ${theme}</title></head>
+  // la misma política que el panel real (mcc/panel.js): los style="" escritos en el HTML se ignoran, y así las capturas lo detectan
+  const nonce = Math.random().toString(36).slice(2);
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:"><style nonce="${nonce}">${themeCss(theme)}</style><link rel="stylesheet" href="/media/mcc.css"><title>MCC · ${scenario} · ${theme}</title></head>
 <body${theme === "high-contrast" ? ' class="vscode-high-contrast"' : ""}><div id="app" class="app"></div>
-<script>
+<script nonce="${nonce}">
 ${tab || SCENARIOS[scenario]?.ui ? `sessionStorage.s = ${JSON.stringify(JSON.stringify({ ...(tab ? { bottomTab: tab } : {}), ...SCENARIOS[scenario]?.ui }))};` : "sessionStorage.removeItem('s');"}
 window.acquireVsCodeApi = () => ({
   getState: () => JSON.parse(sessionStorage.s || "{}"),
   setState: (s) => { sessionStorage.s = JSON.stringify(s); },
   postMessage: (m) => fetch("/msg?id=${id}", { method: "POST", body: JSON.stringify(m) }).then((r) => r.json()).then((v) => window.postMessage({ type: "view", view: v }, "*")),
 });
-</script><script src="/media/mcc.js"></script></body></html>`;
+</script><script nonce="${nonce}" src="/media/mcc.js"></script></body></html>`;
 }
 
 function start(port = 5179) {
