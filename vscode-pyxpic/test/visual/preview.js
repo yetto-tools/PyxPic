@@ -27,6 +27,8 @@ const SCENARIOS = {
   // 68 y 80 patas: 17 y 20 por lado
   "18f6680-plcc68": { device: "pic18f6680", setup: (c, s) => { s.package = "PLCC68"; } },
   "18f8720-tqfp80": { device: "pic18f8720", setup: (c, s) => { s.package = "TQFP80"; } },
+  // ventana angosta: la Package View abierta como panel con el botón "Encapsulado" (capturar a 800x600)
+  "18f8720-panel": { device: "pic18f8720", ui: { showPackage: true }, setup: (c, s) => { s.package = "TQFP80"; } },
   // PIC16 con grados de velocidad: el 16F877-04 no llega a 20 MHz en HS
   "877-grados": {
     device: "pic16f877",
@@ -122,7 +124,9 @@ function newSession(name) {
 
 function view(session) {
   const { chip, state } = session;
-  return buildView(chip, state, S.resolve(chip, state), session.selected, { pyxpic: true, folder: "vista-previa", pack: { pack: "PIC16Fxxx_DFP", version: "1.9.176", dfp: "~/.mchp_packs/Microchip.PIC16Fxxx_DFP.1.9.176.atpack" } });
+  // el pack de la familia del chip (como lo muestra la extensión), no siempre el de PIC16
+  const [pack, version] = chip.source?.pack && chip.source?.version ? [chip.source.pack, chip.source.version] : ["PIC16Fxxx_DFP", "1.9.176"];
+  return buildView(chip, state, S.resolve(chip, state), session.selected, { pyxpic: true, folder: "vista-previa", pack: { pack, version, dfp: `~/.mchp_packs/Microchip.${pack}.${version}.atpack` } });
 }
 
 /** Lo mismo que hace mcc/panel.js con cada mensaje del webview (sin diálogos de VS Code). */
@@ -209,7 +213,7 @@ function page(url) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss(theme)}</style><link rel="stylesheet" href="/media/mcc.css"><title>MCC · ${scenario} · ${theme}</title></head>
 <body${theme === "high-contrast" ? ' class="vscode-high-contrast"' : ""}><div id="app" class="app"></div>
 <script>
-${tab ? `sessionStorage.s = JSON.stringify({ bottomTab: ${JSON.stringify(tab)} });` : "sessionStorage.removeItem('s');"}
+${tab || SCENARIOS[scenario]?.ui ? `sessionStorage.s = ${JSON.stringify(JSON.stringify({ ...(tab ? { bottomTab: tab } : {}), ...SCENARIOS[scenario]?.ui }))};` : "sessionStorage.removeItem('s');"}
 window.acquireVsCodeApi = () => ({
   getState: () => JSON.parse(sessionStorage.s || "{}"),
   setState: (s) => { sessionStorage.s = JSON.stringify(s); },

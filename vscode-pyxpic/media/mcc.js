@@ -13,10 +13,12 @@
   // campos de frecuencia en los que el usuario eligió "Otra frecuencia…"
   const customFreq = new Set();
   let popover;
+  // ventanas angostas (< 900 px): la Package View se abre como panel sobre el Composer
+  let showPackage = !!saved.showPackage;
 
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const post = (m) => vscode.postMessage(m);
-  const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed] });
+  const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed], showPackage });
   const level = (l) => (l === "error" ? "error" : l === "warning" ? "warning" : "info");
   // íconos dibujados con el mismo trazo que los candados de la Grid View (no emoji ni glifos Unicode)
   const PATHS = {
@@ -52,6 +54,7 @@
       <div class="actions">
         <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].filter(([value]) => !v.languages || v.languages.includes(value)).map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         <button class="status ${errors ? "error" : warnings ? "warning" : "ok"}" data-btab="notifications" title="Ver Notifications">${errors ? ICON.error : warnings ? ICON.warning : icon("check")}<span role="status">${status}</span></button>
+        <button class="link-button pkg-toggle" data-toggle-package="1" aria-controls="package-view" aria-expanded="${showPackage}" title="Mostrar u ocultar la Package View">${icon("package")}<span class="label">Encapsulado</span></button>
         <button class="link-button reset-all" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">${icon("reset")}<span class="label">Restablecer todo…</span></button>
         <button class="primary" data-action="generate" title="Escribir el código en la carpeta del proyecto">Generate</button>
       </div>
@@ -234,8 +237,8 @@
     const head = `<h2 class="pkg-title"><span>Package View</span>${name}</h2>`;
     const legend = '<ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li><li class="free">libre</li></ul>';
     const origin = v.package.origin ? ` title="${esc(v.package.origin)}"` : "";
-    if (v.package.layout?.kind === "quad") return `<aside class="package"${origin}>${head}${quad(v, pin)}${legend}</aside>`;
-    return `<aside class="package"${origin}>${head}
+    if (v.package.layout?.kind === "quad") return `<aside class="package" id="package-view"${origin}>${head}${quad(v, pin)}${legend}</aside>`;
+    return `<aside class="package" id="package-view"${origin}>${head}
       <div class="chip" style="--rows:${half}">
         <div class="pins left">${left.map((p) => pin(p, "left")).join("")}</div>
         <div class="chip-body"><span class="notch"></span><span class="dot"></span>
@@ -341,6 +344,7 @@
     const scrolls = {};
     for (const el of app.querySelectorAll(".scroll, .resources, .grid-wrap")) scrolls[el.id || el.className] = [el.scrollTop, el.scrollLeft];
     const focused = document.activeElement?.dataset?.key ? `[data-key="${document.activeElement.dataset.key}"]` : undefined;
+    app.classList.toggle("show-package", showPackage);
     app.innerHTML = `${topbar(view)}<div class="workspace">${resources(view)}${composer(view)}${packageView(view)}</div>${bottom(view)}`;
     for (const el of app.querySelectorAll(".scroll, .resources, .grid-wrap")) {
       const s = scrolls[el.id || el.className];
@@ -350,15 +354,18 @@
     fitQuad();
   }
 
-  /** TQFP80/PLCC68: si el dibujo no cabe en el ancho del panel, se reduce entero (nombres de los lados incluidos). */
+  /**
+   * TQFP80/PLCC68: si el dibujo no cabe en el ancho del panel, se reduce entero (nombres de los lados incluidos), pero no
+   * por debajo del 85 % para que los nombres se lean; lo que sobre se ve desplazando el panel.
+   */
   function fitQuad() {
     const quadEl = app.querySelector(".package .quad");
-    if (!quadEl) return;
+    if (!quadEl || !quadEl.offsetParent) return;
     quadEl.style.zoom = "";
     const parent = getComputedStyle(quadEl.parentElement);
     const room = quadEl.parentElement.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight);
     const width = quadEl.offsetWidth;
-    if (room > 0 && width > room) quadEl.style.zoom = String(room / width);
+    if (room > 0 && width > room) quadEl.style.zoom = String(Math.max(0.85, room / width));
   }
   window.addEventListener("resize", fitQuad);
 
@@ -422,7 +429,12 @@
       closePopover();
       return;
     }
-    if (t.dataset.action === "generate" || t.dataset.action === "changeDevice" || t.dataset.action === "packs") post({ type: t.dataset.action });
+    if (t.dataset.togglePackage) {
+      showPackage = !showPackage;
+      remember();
+      render();
+      if (showPackage) app.querySelector("#package-view .pkg-select, #package-view .pkg-pin:not(:disabled)")?.focus();
+    } else if (t.dataset.action === "generate" || t.dataset.action === "changeDevice" || t.dataset.action === "packs") post({ type: t.dataset.action });
     else if (t.dataset.url) post({ type: "openUrl", url: t.dataset.url });
     else if (t.dataset.select) {
       post({ type: "select", id: t.dataset.select });
@@ -470,7 +482,14 @@
   }, true);
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closePopover();
+    if (event.key !== "Escape") return;
+    if (popover) closePopover();
+    else if (showPackage) {
+      showPackage = false;
+      remember();
+      render();
+      app.querySelector(".pkg-toggle")?.focus();
+    }
   });
 
   document.addEventListener("change", (event) => {
