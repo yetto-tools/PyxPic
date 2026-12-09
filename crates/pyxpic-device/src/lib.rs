@@ -642,6 +642,24 @@ pub struct InternalOsc {
     pub reset_hz: u32,
     pub reset_ircf: u8,
     pub frequencies: Vec<InternalFreq>,
+    /// La calibracion de fabrica del oscilador interno, si el PIC la guarda en su memoria de programa.
+    #[serde(default)]
+    pub calibration: Option<OscCalibration>,
+}
+
+/// Calibracion del oscilador interno de fabrica (`OSCHOW=RETLW` en el `.ini` de XC8): el PIC trae en la ultima palabra de su memoria de programa
+/// un `RETLW k` con la constante, y el arranque tiene que hacer `CALL palabra` y `MOVWF OSCCAL`. Sin eso el oscilador queda sin calibrar.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OscCalibration {
+    /// Como se guarda: solo `retlw`.
+    pub how: String,
+    /// Registro que recibe la constante (`OSCCAL`).
+    pub register: String,
+    /// Direccion de datos de ese registro (90h en el 12F675).
+    pub address: Num,
+    /// Direccion de la palabra de programa con el `RETLW` (3FFh en el 12F675): el programa no puede usarla ni grabarla.
+    pub word: Num,
 }
 
 #[derive(Debug, Clone, Deserialize)]

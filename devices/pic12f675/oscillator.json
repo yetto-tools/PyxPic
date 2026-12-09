@@ -12,7 +12,13 @@
         "hz": 4000000,
         "ircf": 6
       }
-    ]
+    ],
+    "calibration": {
+      "how": "retlw",
+      "register": "OSCCAL",
+      "address": "0x90",
+      "word": "0x3FF"
+    }
   },
   "modes": [
     {

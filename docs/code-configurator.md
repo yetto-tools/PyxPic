@@ -153,5 +153,5 @@ lenguajes.
 - PIC18: interrupciones con prioridad (Interrupt Module → "Usar prioridades"): dos gestores,
   `INTERRUPT_InterruptManagerHigh()` (0x0008) e `INTERRUPT_InterruptManagerLow()` (0x0018); INT0 siempre es alta.
 - Los modos `CM` de los comparadores con `CMCON` se eligen por número (las patas de cada modo cambian de PIC a PIC).
-- El 12F675 calibra `OSCCAL` en el arranque de XC8; el configurador no lo escribe.
+- El 12F675, 12F629, 16F630 y otros PIC sin `OSCCON` guardan la calibración de fábrica del oscilador interno como `RETLW` en la última palabra de programa (`OSCHOW=RETLW` en el `.ini` de XC8). El arranque de XC8 y el de PyxPic la cargan en `OSCCAL` (`CALL` a esa palabra y `MOVWF OSCCAL`; el pack lo declara en `oscillator.json`, `internal.calibration`); el configurador no escribe nada y esa palabra no se programa. Un programa en ensamblador PIC-AS escrito a mano tiene que hacerlo él mismo.
 - Un proyecto creado desde un `.hex` solo guarda el `.hex` y el PIC: no hay fuentes que configurar.

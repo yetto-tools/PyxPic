@@ -133,6 +133,14 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
             })
             .collect(),
         abi_base: abi_base as u8,
+        // calibracion de fabrica del oscilador interno (RETLW en la ultima palabra de programa): el arranque la carga en OSCCAL
+        osc_calibration: pack
+            .oscillator
+            .as_ref()
+            .and_then(|o| o.internal.as_ref())
+            .and_then(|i| i.calibration.as_ref())
+            .filter(|c| c.how == "retlw")
+            .map(|c| (c.word.0 as u16, c.address.0 as u16)),
         common: (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F),
         config,
         registers: pack.registers.clone(),

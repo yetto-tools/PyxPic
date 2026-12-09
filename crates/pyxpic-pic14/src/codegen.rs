@@ -141,6 +141,9 @@ pub struct Options {
     pub analog_pins: BTreeMap<u8, (char, u8)>,
     /// Direccion (7 bits) del primer byte del bloque de 16 bytes de la ABI, dentro de la zona comun: 0x70 salvo en los PIC cuya RAM es toda comun.
     pub abi_base: u8,
+    /// Calibracion de fabrica del oscilador interno guardada como `RETLW` en la memoria de programa: (palabra del RETLW, direccion de datos de OSCCAL).
+    /// El arranque la carga (`CALL palabra; MOVWF OSCCAL`) y el programa no puede usar esa palabra.
+    pub osc_calibration: Option<(u16, u16)>,
     /// Zona comun (7 bits, inclusiva): sus bytes se leen igual desde todos los bancos y no necesitan cambio de banco.
     pub common: (u8, u8),
     /// Locales y temporales que no estan vivos a la vez comparten RAM (#26). Sin esto cada uno tiene su byte (para comparar).
@@ -189,6 +192,7 @@ impl Default for Options {
             registers: builtin_registers(),
             analog_pins: builtin_analog_pins(),
             abi_base: 0x70,
+            osc_calibration: None,
             common: (0x70, 0x7F),
             overlay: true,
             debug: false,
@@ -816,6 +820,7 @@ struct Gen<'a> {
     /// Al emitir una rutina, el contexto al que pertenece (su memoria de trabajo).
     force_isr: Option<bool>,
     abi: u8,
+    osc_calibration: Option<(u16, u16)>,
     common: (u8, u8),
     /// Programa de mas de una pagina de 2048 palabras: cada llamada entre funciones carga PCLATH (docs/abi-pic14.md, 4).
     multi: bool,
@@ -1786,6 +1791,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         isr_ctx,
         saves_fsr,
         abi: opts.abi_base,
+        osc_calibration: opts.osc_calibration,
         common: opts.common,
         cur: main,
         clock_hz: m.clock_hz,
@@ -1832,6 +1838,11 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         g.asm.items.push(Item::Org(5));
     }
     g.asm.place(startup);
+    // calibracion de fabrica del oscilador interno: como el arranque de XC8, CALL a la palabra con el RETLW y MOVWF OSCCAL (el valor llega en W)
+    if let Some((word, osccal)) = g.osc_calibration {
+        g.asm.items.push(Item::Inst(Call(word & 0x7FF)));
+        g.banked(osccal, |g, f| g.asm.i(Movwf(f)));
+    }
     // oscilador interno: IRCF distinto del 4 MHz del reset. Se escribe OSCCON (SCS = 0: manda FOSC, que ya es el interno) y se espera a
     // que el oscilador este estable (HTS para 8 MHz a 125 kHz, LTS para 31 kHz; DS40001291H p.64)
     if let Some(ircf) = m.clock_source.as_ref().and_then(|c| c.ircf).filter(|&i| i != pyxpic_frontend::clock::IRCF_RESET) {
@@ -2026,7 +2037,11 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     }
     let flash_words = placed.len();
     let top = placed.iter().map(|(a, _, _)| *a as usize + 1).max().unwrap_or(0);
-    let limit = if multi { opts.program_words as usize } else { PAGE_WORDS.min(opts.program_words as usize) };
+    let mut limit = if multi { opts.program_words as usize } else { PAGE_WORDS.min(opts.program_words as usize) };
+    // la ultima palabra guarda la calibracion de fabrica del oscilador (RETLW): el programa no la usa
+    if let Some((word, _)) = opts.osc_calibration {
+        limit = limit.min(word as usize);
+    }
     if top > limit {
         return Err(CodegenError::TooLarge { words: top });
     }

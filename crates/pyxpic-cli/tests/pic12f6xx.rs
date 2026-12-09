@@ -116,3 +116,24 @@ fn every_pic12f6xx_pack_is_buildable() {
         assert_eq!(d["buildable"], true, "{n}");
     }
 }
+
+/// El oscilador interno del PIC12F675 se calibra con una constante de fabrica guardada como RETLW en la ultima palabra de programa
+/// (OSCHOW=RETLW en el .ini de XC8): el arranque hace CALL a esa palabra y MOVWF OSCCAL, y esa palabra no se programa.
+#[test]
+fn startup_loads_the_factory_oscillator_calibration() {
+    for (name, pack) in [("py-12f675", "PIC12F675"), ("py-12f629", "PIC12F629")] {
+        let s = build_asm(name, "b.py", &PYTHON.replace("PIC12F675", pack));
+        let at = s.find("CALL 0x03ff").unwrap_or_else(|| panic!("{pack}: sin CALL a la calibracion\n{s}"));
+        let after = &s[at..];
+        let call = after.find("MOVWF BANKMASK(OSCCAL)").expect("MOVWF OSCCAL");
+        assert!(call < after.find("CLRF GPIO").unwrap_or(usize::MAX), "{pack}: la calibracion va antes de inicializar nada");
+        assert!(after[..call].contains("BSF STATUS,STATUS_RP0_POSN"), "OSCCAL esta en el banco 1");
+    }
+    let d = dir("hex");
+    std::fs::write(d.join("b.py"), PYTHON).unwrap();
+    let o = pyxpic(&d, &["build", "b.py", "-o", "out.hex"]);
+    assert!(o.status.success(), "{}", text(&o));
+    let hex = std::fs::read_to_string(d.join("out.hex")).unwrap();
+    // la palabra 0x3FF esta en el byte 0x7FE: no se escribe (es la calibracion del PIC)
+    assert!(!hex.lines().any(|l| l.len() > 9 && u32::from_str_radix(&l[3..7], 16).is_ok_and(|a| a <= 0x7FE && a + (u32::from_str_radix(&l[1..3], 16).unwrap_or(0)) > 0x7FE) && &l[7..9] == "00"), "{hex}");
+}

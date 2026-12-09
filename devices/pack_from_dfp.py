@@ -84,6 +84,24 @@ class Dfp:
                     out[p.stem] = (None, p)
         return out
 
+    def ini(self, chip):
+        """El `.ini` de XC8 del chip (xc8/pic/dat/ini/<chip sin PIC>.ini) como {CLAVE: valor}; {} si el DFP no lo trae."""
+        nombre = f"xc8/pic/dat/ini/{chip[3:].lower()}.ini"
+        texto = None
+        for z in self.zips:
+            if nombre in z.namelist():
+                texto = z.read(nombre).decode("utf-8", "replace")
+        for d in self.dirs:
+            if (d / nombre).is_file():
+                texto = (d / nombre).read_text(encoding="utf-8", errors="replace")
+        datos = {}
+        for linea in (texto or "").splitlines():
+            if linea.startswith("#") or "=" not in linea:
+                continue
+            clave, valor = linea.split("=", 1)
+            datos.setdefault(clave.strip(), valor.strip())
+        return datos
+
     def read(self, chip):
         chips = self.chips()
         if chip not in chips:
@@ -589,10 +607,16 @@ def oscilador(chip, regs, pins, cfg):
         encendido_rc = con_clkout("EXTRC")
         if rc and encendido_rc:
             salida.append({"mode": "RC", "off": rc, "on": encendido_rc, "pin": [clkout, "CLKOUT"]})
+    # calibracion de fabrica: el PIC guarda la constante como RETLW en la ultima palabra de programa y el arranque la carga en OSCCAL (OSCHOW=RETLW en el .ini de XC8)
+    ini = getattr(chip, "ini", {})
+    calibracion = None
+    if ini.get("OSCHOW", "").upper() == "RETLW" and ini.get("OSCCAL") and ini.get("ROMSIZE"):
+        entero = lambda s: int(s.replace("0x", ""), 16)
+        calibracion = {"how": "retlw", "register": "OSCCAL", "address": f"0x{entero(ini['OSCCAL']):02X}", "word": f"0x{entero(ini['ROMSIZE']) - 1:03X}"}
     return {
         "schema_version": 1,
         "sources": [f"EDC del DFP ({chip.name}.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."],
-        "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 6, "frequencies": [{"hz": 4000000, "ircf": 6}]},
+        "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 6, "frequencies": [{"hz": 4000000, "ircf": 6}], **({"calibration": calibracion} if calibracion else {})},
         "modes": modos,
         "clock_output": salida,
     }
@@ -625,6 +649,7 @@ def main():
         nombre = nombre.upper() if nombre.upper().startswith("PIC") else "PIC" + nombre.upper()
         xml, origen = dfp.read(nombre)
         chip = Chip(xml, origen)
+        chip.ini = dfp.ini(nombre)
         archivos, gp = construir(chip, origen)
         destino = pathlib.Path(a.out) / nombre.lower()
         escribir(destino, archivos, a.force)
