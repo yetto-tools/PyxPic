@@ -50,7 +50,7 @@ PSECT resetVec,class=CODE,delta=2       ; codigo: lo coloca -presetVec=0h
 
 PSECT code
 main:                                   ; las etiquetas SIEMPRE llevan ':'
-    BANKSEL TRISD                       ; 2 palabras: BCF/BSF STATUS,RP0 y RP1
+    BANKSEL TRISD                       ; 2 palabras (RP1 y RP0) con 4 bancos; 1 (solo RP0) con 2 bancos
     bcf BANKMASK(TRISD),TRISD_TRISD0_POSN
     bcf STATUS,STATUS_RP0_POSN
     movf counter,w                      ; destino w o f (tambien 0 o 1; sin destino es f)
@@ -77,7 +77,7 @@ main:                                   ; las etiquetas SIEMPRE llevan ':'
 |---|---|
 | `PROCESSOR`, `PSECT`, `ORG`, `ALIGN`, `DB`, `DW`, `DS`, `EQU`, `SET`, `GLOBAL`/`PUBLIC`, `END` | ✅ |
 | `CONFIG ajuste = valor[, ...]` y `CONFIG CONFIGn = valor` | ✅ (nombres del Device Pack, ver abajo) |
-| `BANKSEL`, `BANKISEL`, `PAGESEL`, `fcall`, `ljmp` | ✅ (`BCF`/`BSF` de `STATUS` y `PCLATH` en el orden de PIC-AS; `fcall` y `ljmp` son 5 palabras y vuelven a seleccionar la página actual; en ellos `$` es la dirección del `CALL`/`GOTO`) |
+| `BANKSEL`, `BANKISEL`, `PAGESEL`, `fcall`, `ljmp` | ✅ (`BCF`/`BSF` de `STATUS` y `PCLATH` en el orden de PIC-AS; `fcall` y `ljmp` vuelven a seleccionar la página actual; en ellos `$` es la dirección del `CALL`/`GOTO`). **Su tamaño depende del PIC, como en `pic-as` 4.00:** `BANKSEL` son 2 palabras con 4 bancos (RP1 y RP0) y 1 con 2 bancos; `BANKISEL` es 1 palabra (IRP) y 0 con 2 bancos; `PAGESEL` es 0 palabras si el programa cabe en 2048, 1 con dos páginas (`PCLATH<3>`) y 2 con cuatro; `fcall`/`ljmp` son 1 palabra, 3 o 5 en esos mismos casos. Los bancos y el tamaño salen del Device Pack (`BANKS` y `ROMSIZE` del `.ini` de XC8) |
 | `IF`, `ELSIF`, `ELSE`, `ENDIF`; `#include <xc.inc>`, `#define NOMBRE valor`, `#define F(a,b) cuerpo` (con `#a`, `a##b` y `...`/`__VA_ARGS__`, como el preprocesador de C), `#undef`, `#ifdef`, `#ifndef`, `#if defined(X)`, `#else`, `#endif` | ✅ (**`ELSIF` no lo admite PIC-AS 4.00**) |
 | `LIST`, `TITLE`, `NOLIST`, `FNCALL`, `ASMOPT`..., directivas de listado y de grafo de llamadas | ✅ se aceptan sin efecto |
 | `MACRO`/`ENDM`, `LOCAL`, `REPT`, `IRP`, `IRPC`, `RADIX` | ✅ ver «Macros» |
@@ -246,7 +246,7 @@ Dos sentencias en la misma dirección son siempre un error, aunque escriban el m
 
 - Un solo archivo y un solo módulo: `EXTRN` y varios `.s` no están soportados (enlazar módulos sería otro proyecto).
 - Sin el optimizador del ensamblador (pic-as tampoco optimiza: `ASMOPT` se ignora).
-- El orden de los dos `BCF`/`BSF` de `BANKSEL` es RP0 y después RP1; la guía no fija el orden y no se ha comprobado byte a byte con un `pic-as` real
+- El orden de los dos `BCF`/`BSF` de `BANKSEL` es RP1 y después RP0, comprobado byte a byte con `pic-as` 4.00 (también el número de palabras de cada directiva según el PIC; ver la tabla de arriba)
   (el `fcall` sí reproduce el ejemplo de la guía).
 
 ## Convertir un programa de MPASM (`--from-mpasm`)

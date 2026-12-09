@@ -105,6 +105,8 @@ pub struct AsmEnv {
     pub id_locations: Vec<pyxpic_device::IdLocation>,
     /// Palabras de programa (los psects de la clase `CODE` se colocan dentro de ellas).
     pub program_words: u32,
+    /// Bancos de datos (2 o 4): con 2 solo existe RP0, y `BANKSEL` y `BANKISEL` ocupan lo que PIC-AS les da en ese PIC (`BANKS` del `.ini` de XC8).
+    pub banks: u32,
     /// Clases de memoria de datos (`BANK0`.., `COMMON`, `RAM`): rangos inclusivos.
     pub data_classes: BTreeMap<String, Vec<(u32, u32)>>,
     /// Opciones `-pNOMBRE=dir[,siguiente...]` del enlazador: psect, direccion y psects que le siguen.
@@ -124,6 +126,7 @@ impl Default for AsmEnv {
             config: Vec::new(),
             id_locations: Vec::new(),
             program_words: 0x2000,
+            banks: 4,
             data_classes: BTreeMap::new(),
             placements: Vec::new(),
             fixup_ignore: true,
@@ -132,6 +135,16 @@ impl Default for AsmEnv {
 }
 
 impl AsmEnv {
+    /// Bits de `PCLATH` que seleccionan pagina en este PIC: 0 si cabe en una pagina de 2048 palabras (PAGESEL no genera nada), 1 con dos paginas
+    /// (`PCLATH<3>`) y 2 con cuatro (`PCLATH<4>` y `<3>`). Es lo que hace `pic-as` (comprobado con 12F675, 16F628A, 16F873A y 16F876A).
+    fn page_bits(&self) -> u32 {
+        match self.program_words.div_ceil(0x800) {
+            0 | 1 => 0,
+            2 => 1,
+            _ => 2,
+        }
+    }
+
     pub fn from_pack(pack: &pyxpic_device::DevicePack) -> AsmEnv {
         let regs = pack.registers.registers.iter().map(|r| EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
         let config = pack
@@ -180,6 +193,7 @@ impl AsmEnv {
             config,
             id_locations: pack.config.id_locations.clone(),
             program_words: pack.memory.program.words,
+            banks: pack.memory.data.banks,
             data_classes: classes,
             ..AsmEnv::default()
         }
@@ -1230,11 +1244,15 @@ fn encode_like_pic_as(inst: Inst) -> Result<u16, crate::isa::EncodeError> {
     }
 }
 
-fn special_words(name: &str) -> u32 {
+/// Palabras que ocupa cada directiva en este PIC, como `pic-as`: con 2 bancos `BANKSEL` solo toca RP0 y `BANKISEL` no genera nada (no hay IRP);
+/// con una pagina `PAGESEL` no genera nada y `FCALL`/`LJMP` son un `CALL`/`GOTO`; con dos paginas solo se toca `PCLATH<3>`.
+fn special_words(name: &str, env: &AsmEnv) -> u32 {
+    let pb = env.page_bits();
     match name {
-        "BANKSEL" | "PAGESEL" => 2,
-        "BANKISEL" => 1,
-        _ => 5, // FCALL y LJMP
+        "BANKSEL" => if env.banks <= 2 { 1 } else { 2 },
+        "BANKISEL" => if env.banks <= 2 { 0 } else { 1 },
+        "PAGESEL" => pb,
+        _ => 1 + 2 * pb, // FCALL y LJMP: la pagina de destino, el salto y la pagina actual otra vez
     }
 }
 
@@ -1624,7 +1642,7 @@ impl Asm1<'_> {
                 if ops.len() != 1 {
                     return self.e(line, *hcol, "ASM003", format!("{upper} recibe un simbolo o una direccion"));
                 }
-                self.put(line, *hcol, special_words(&upper), Kind::Special(upper, ops));
+                self.put(line, *hcol, special_words(&upper, self.env), Kind::Special(upper, ops));
             }
             m if MNEMONICS.contains(&m) => self.put(line, *hcol, 1, Kind::Inst(m.to_string(), ops)),
             "LOCAL" => self.e(line, *hcol, "ASM008", "LOCAL solo se usa dentro de un MACRO (define simbolos unicos en cada expansion)"),
@@ -2274,7 +2292,8 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
             }
             Kind::Special(name, ops) => {
                 // en fcall y ljmp, `$` es la direccion del CALL o GOTO (la tercera palabra), como en PIC-AS
-                let pc = addr0 + if matches!(name.as_str(), "FCALL" | "LJMP") { 2 } else { 0 };
+                let pb = env.page_bits();
+                let pc = addr0 + if matches!(name.as_str(), "FCALL" | "LJMP") { pb } else { 0 };
                 let ctx = Ctx { syms: &syms, pc: Some(pc), line: it.line };
                 let v = match eval(&ops[0], &ctx, it.col) {
                     Ok(v) => v,
@@ -2285,15 +2304,25 @@ pub fn assemble_with(src: &str, env: &AsmEnv) -> Result<Assembled, Vec<AsmError>
                 };
                 let bit = |on: bool, f: u8, b: u8| if on { Inst::Bsf(f, b) } else { Inst::Bcf(f, b) };
                 let insts: Vec<Inst> = match name.as_str() {
+                    "BANKSEL" if env.banks <= 2 => vec![bit(v >> 7 & 1 != 0, 0x03, 5)],
                     "BANKSEL" => vec![bit(v >> 8 & 1 != 0, 0x03, 6), bit(v >> 7 & 1 != 0, 0x03, 5)],
+                    "BANKISEL" if env.banks <= 2 => vec![],
                     "BANKISEL" => vec![bit(v >> 8 & 1 != 0, 0x03, 7)],
-                    "PAGESEL" => vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3)],
+                    "PAGESEL" => match pb {
+                        0 => vec![],
+                        1 => vec![bit(v >> 11 & 1 != 0, 0x0A, 3)],
+                        _ => vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3)],
+                    },
                     _ => {
                         let target = (v as u32) & 0x7FF;
                         let cur = addr0 >> 11;
                         let jump = if name == "FCALL" { Inst::Call(target as u16) } else { Inst::Goto(target as u16) };
                         // despues se vuelve a seleccionar la pagina actual (tambien tras `ljmp`, como PIC-AS)
-                        vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3), jump, bit(cur >> 1 & 1 != 0, 0x0A, 4), bit(cur & 1 != 0, 0x0A, 3)]
+                        match pb {
+                            0 => vec![jump],
+                            1 => vec![bit(v >> 11 & 1 != 0, 0x0A, 3), jump, bit(cur & 1 != 0, 0x0A, 3)],
+                            _ => vec![bit(v >> 12 & 1 != 0, 0x0A, 4), bit(v >> 11 & 1 != 0, 0x0A, 3), jump, bit(cur >> 1 & 1 != 0, 0x0A, 4), bit(cur & 1 != 0, 0x0A, 3)],
+                        }
                     }
                 };
                 for i in insts {
