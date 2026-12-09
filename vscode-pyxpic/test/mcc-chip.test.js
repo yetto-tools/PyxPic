@@ -596,3 +596,28 @@ test("código generado seguro: EUSART por interrupción sin desbordar el buffer 
   const mem18 = file(make("pic18f4550", ["MEMORY"]), "memory.c");
   assert.ok(mem18.includes("uint8_t GIELBitValue = INTCONbits.GIEL;") && mem18.includes("INTCONbits.GIEL = 0;") && mem18.includes("INTCONbits.GIEL = GIELBitValue;"));
 });
+
+test("Python, BASIC y ensamblador generados: el reset es absoluto y BASIC configura I2C y SPI por registros", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  const make = (name, language, modules) => {
+    const c = chip(name);
+    const s = S.newState(c, { language });
+    for (const m of modules) S.addModule(s, c, m);
+    const g = generate(c, s, S.resolve(c, s), {});
+    return Object.fromEntries(Object.entries(g.patch).map(([k, fn]) => [k, fn(undefined, "demo")]));
+  };
+  // el ensamblador no depende de -presetVec=0h: sin él, un psect de reset sin dirección queda al final de la memoria y el PIC no arranca
+  const asm = make("pic16f876a", "asm", [])["main.s"];
+  assert.match(asm, /PSECT resetVec, class=CODE, delta=2, abs/);
+  // BASIC no tiene objetos I2C ni SPI: se escriben los registros, y en SPI maestro las patas SCK y SDO (TRISC) como salidas
+  const i2c = make("pic16f887", "basic", ["I2C"])["main.bas"];
+  assert.ok(!/^\s*I2C\./m.test(i2c), "sin I2C.start");
+  assert.match(i2c, /SSPCON\.write \$28/);
+  const spi = make("pic16f887", "basic", ["SPI"])["main.bas"];
+  assert.ok(!/^\s*SPI\./m.test(spi), "sin SPI.start");
+  assert.match(spi, /SSPCON\.write \$21/);
+  assert.match(spi, /TRISC\.write \$D7/, "SCK (RC3) y SDO (RC5) como salidas");
+  // Python sí tiene el SDK de SPI en el 16F887
+  assert.match(make("pic16f887", "python", ["SPI"])["main.py"], /SPI\.start\(/);
+});

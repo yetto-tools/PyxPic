@@ -106,5 +106,24 @@
       ]
     }
   ],
-  "clock_output": []
+  "clock_output": [
+    {
+      "mode": "INTOSC",
+      "off": "INTRCIO",
+      "on": "INTRCCLK",
+      "pin": [
+        "GP4",
+        "CLKOUT"
+      ]
+    },
+    {
+      "mode": "RC",
+      "off": "EXTRCIO",
+      "on": "EXTRCCLK",
+      "pin": [
+        "GP4",
+        "CLKOUT"
+      ]
+    }
+  ]
 }

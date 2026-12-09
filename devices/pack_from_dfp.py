@@ -579,12 +579,22 @@ def oscilador(chip, regs, pins, cfg):
     rc = next((n for n in nombres if n.startswith("EXTRC") and n.endswith("IO")), None)
     if rc:
         modos.append(externo("RC", rc, ["RC"], 1, 20000000, [(osc1, "OSC1")]))
+    # la variante del mismo modo con CLKOUT en la pata OSC2 (INTRCCLK junto a INTRCIO, EXTRCCLK junto a EXTRCIO): el configurador la ofrece, asi que el pack la declara
+    salida = []
+    if clkout:
+        con_clkout = lambda prefijo: next((n for n in nombres if n.startswith(prefijo) and n.endswith(("CLK", "CLKOUT")) and not n.endswith("NOCLKOUT")), None)
+        encendido = con_clkout("INT")
+        if encendido:
+            salida.append({"mode": "INTOSC", "off": interno[0], "on": encendido, "pin": [clkout, "CLKOUT"]})
+        encendido_rc = con_clkout("EXTRC")
+        if rc and encendido_rc:
+            salida.append({"mode": "RC", "off": rc, "on": encendido_rc, "pin": [clkout, "CLKOUT"]})
     return {
         "schema_version": 1,
         "sources": [f"EDC del DFP ({chip.name}.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."],
         "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 6, "frequencies": [{"hz": 4000000, "ircf": 6}]},
         "modes": modos,
-        "clock_output": [],
+        "clock_output": salida,
     }
 
 

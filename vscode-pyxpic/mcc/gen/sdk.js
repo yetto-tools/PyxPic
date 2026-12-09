@@ -25,8 +25,11 @@ const SDK = new Set(["TMR0", "TMR1", "TMR2", "ADC", "EUSART", "PWM1", "PWM2", "I
  */
 const FULL_SDK = /^PIC16L?F88[2-7]$/;
 const sdkCovers = (chip, id) => (FULL_SDK.test(chip.device) ? SDK.has(id) : id === "EUSART");
+/** PyxPic BASIC no tiene objetos I2C ni SPI (solo Python): en BASIC esos dos módulos se configuran escribiendo sus registros. */
+const BASIC_WITHOUT_SDK = new Set(["I2C", "SPI"]);
 
 function plan(chip, state, resolved) {
+  const covers = (id) => sdkCovers(chip, id) && !(state.language === "basic" && BASIC_WITHOUT_SDK.has(id));
   const r = resolved.results;
   const sys = r.SYSTEM.data;
   const source = sys.source || { kind: "internal" };
@@ -54,7 +57,7 @@ function plan(chip, state, resolved) {
   for (const id of Object.keys(state.modules)) {
     const cfg = state.modules[id];
     const d = r[id]?.data || {};
-    if (!sdkCovers(chip, id)) continue;
+    if (!covers(id)) continue;
     if (id === "TMR0" && !d.failed) {
       use("pyxpic.periph.timer", "TMR0");
       const ext = cfg.clock === "t0cki";
@@ -110,11 +113,13 @@ function plan(chip, state, resolved) {
   };
   const full = FULL_SDK.test(chip.device);
   // sin el SDK completo, las patas de los periféricos (TRIS, analógicas, comparadores) también van por registros
-  if (!full && Object.keys(state.modules).some((id) => !sdkCovers(chip, id))) regModule("PINS");
-  for (const id of Object.keys(state.modules)) if (!sdkCovers(chip, id)) regModule(id);
+  // (en BASIC, I2C y SPI van por registros aunque el PIC tenga el SDK completo: sus patas, p. ej. SCK y SDO, también)
+  const viaRegisters = Object.keys(state.modules).some((id) => !covers(id));
+  if (viaRegisters && (!full || Object.keys(state.modules).some((id) => state.language === "basic" && BASIC_WITHOUT_SDK.has(id)))) regModule("PINS");
+  for (const id of Object.keys(state.modules)) if (!covers(id)) regModule(id);
   // las interrupciones de lo que va por registros se habilitan con su bit
   for (const id of Object.keys(state.modules)) {
-    if (sdkCovers(chip, id)) continue;
+    if (covers(id)) continue;
     for (const i of r[id]?.interrupts || []) {
       regs.push({ reg: i.enable.reg, bit: i.enable.bit, op: "set", module: id });
       if (i.peripheral) regs.push({ reg: "INTCON", bit: "PEIE", op: "set", module: id });

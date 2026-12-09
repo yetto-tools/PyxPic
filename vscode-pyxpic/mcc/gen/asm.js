@@ -65,7 +65,8 @@ PROCESSOR ${chip.device.replace(/^PIC/, "")}
 
 ${blk}
 
-PSECT resetVec, class=CODE, delta=2
+; absoluto (dirección 0): sin esto el psect no tiene posición y el programa no arranca sin la opción -presetVec=0h del enlazador
+PSECT resetVec, class=CODE, delta=2, abs
 resetVec:
     PAGESEL main
     goto    main
