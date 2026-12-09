@@ -481,3 +481,33 @@ test("packs sin usar: sus PIC no se ofrecen y el pack queda marcado (pyxpic.dfpD
   assert.deepEqual(off.packs.map((p) => [p.pack, p.disabled]), [["PIC16Fxxx_DFP", false], ["PIC18Fxxxx_DFP", true]]);
   assert.equal(result.devices.length, 3, "el catálogo completo no se modifica");
 });
+
+test("hardware: la frecuencia para Proteus y el aviso del temporizador de arranque salen del chip, no de un PIC concreto", () => {
+  const S = require("../mcc/state");
+  const run = (name, source, hz) => {
+    const c = chip(name);
+    const s = S.newState(c);
+    s.system.clock.source = source;
+    s.system.clock.hz = hz;
+    return S.resolve(c, s);
+  };
+  const row = (r) => r.results.SYSTEM.info.find((i) => i.group === "Simulación y placa" && /Proteus/.test(i.label));
+  // cristal: la frecuencia de _XTAL_FREQ y el aviso de PWRTE (gama media) o PWRT (PIC18)
+  for (const [name, source, hz, field] of [["pic16f876a", "HS", 20e6, "PWRTE"], ["pic16f887", "HS", 20e6, "PWRTE"], ["pic18f4550", "HS", 20e6, "PWRT"]]) {
+    const r = run(name, source, hz);
+    assert.match(row(r).value, /20/, name);
+    assert.match(row(r).detail, /_XTAL_FREQ = \d+/, name);
+    assert.ok(r.messages.some((m) => m.level === "info" && m.text.startsWith(`${field} = OFF`)), `${name}: aviso de ${field}`);
+  }
+  // oscilador interno: no hay cristal que poner y no se avisa del temporizador de arranque
+  const internal = run("pic16f887", "INTRC_NOCLKOUT", 4e6);
+  assert.match(row(internal).detail, /oscilador interno/);
+  assert.ok(!internal.messages.some((m) => /PWRTE = OFF/.test(m.text)));
+  // con PWRTE encendido el aviso desaparece
+  const c = chip("pic16f876a");
+  const s = S.newState(c);
+  s.system.clock.source = "HS";
+  s.system.clock.hz = 20e6;
+  s.system.config.PWRTE = "ON";
+  assert.ok(!S.resolve(c, s).messages.some((m) => /PWRTE = OFF/.test(m.text)));
+});

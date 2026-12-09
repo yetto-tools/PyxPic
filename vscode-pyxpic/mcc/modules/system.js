@@ -207,6 +207,8 @@ function resolve(chip, cfg) {
   const electrical = checkSupply(chip, cfg, fosc, setting, source);
   // del .ini de XC8 del .atpack: erratas de silicio que el compilador ya corrige
   if (chip.xc8?.errata?.length) messages.push({ level: "info", text: `XC8 corrige solo estas erratas de silicio de ${chip.device}: ${chip.xc8.errata.join(", ")} (el detalle está en Erratas).` });  messages.push(...electrical.messages);
+  const board = boardChecks(chip, cfg, source, hz, fosc, setting);
+  messages.push(...board.messages);
   return {
     claims,
     writes,
@@ -216,6 +218,7 @@ function resolve(chip, cfg) {
       { group: "Reloj", label: "Ciclo de instrucción", value: calc.formatTime(calc.tcy(fosc)), detail: `Fosc/4 · ${calc.formatHz(fosc / 4)} (MIPS)` },
       ...(tree.usb ? [{ group: "Reloj", label: "Reloj del USB", value: "48 MHz", detail: tree.usb }] : []),
       ...electrical.info,
+      ...board.info,
       ...capacitorInfo(chip, cfg, source, hz),
       ...words.map((w) => ({ group: "Configuración", label: `${w.name} @ 0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, detail: "Ver Configuration Bits", tab: "config", mono: true })),
       // del EDC del .atpack: el ID que lee un programador (K150) y qué valor da cada revisión de silicio
@@ -224,6 +227,32 @@ function resolve(chip, cfg) {
     messages,
     data: { hz, fosc, source, words },
   };
+}
+
+/**
+ * Lo que hay que repetir fuera del configurador para que el código generado se comporte igual en el simulador (Proteus) y en la placa:
+ * la frecuencia que debe tener el PIC allí (la misma que `_XTAL_FREQ`, de la que salen las esperas y los baudios) y el temporizador de
+ * arranque con un oscilador externo. Vale para cualquier PIC: sale de la fuente de reloj y de los fusibles del chip.
+ */
+function boardChecks(chip, cfg, source, hz, fosc, setting) {
+  const info = [];
+  const messages = [];
+  if (!source || !Number.isFinite(hz) || hz <= 0) return { info, messages };
+  const external = source.kind !== "internal";
+  const where = external ? "el cristal, el resonador o el reloj externo de la placa" : "el oscilador interno (no lleva cristal)";
+  info.push({
+    group: "Simulación y placa",
+    label: "Frecuencia del PIC en Proteus",
+    value: calc.formatHz(fosc),
+    detail: `Propiedad "Clock Frequency" del PIC; tiene que ser ${where}. Si no coincide con _XTAL_FREQ = ${fosc}, las esperas y los baudios salen distintos.`,
+    emphasis: true,
+  });
+  // el temporizador de arranque (PWRTE en la gama media, PWRT en PIC18): con un oscilador externo espera a que VDD y el cristal se estabilicen
+  const pwrt = ["PWRTE", "PWRT"].find((n) => chip.config.some((w) => w.fields.some((f) => f.name === n && f.values.some((v) => v.name === "ON") && f.values.some((v) => v.name === "OFF"))));
+  if (external && pwrt && setting(pwrt) === "OFF") {
+    messages.push({ level: "info", text: `${pwrt} = OFF: en la placa real, con un cristal o un reloj externo, conviene encenderlo (Configuration Bits): el PIC espera a que VDD y el oscilador se estabilicen antes de ejecutar. En el simulador no hace falta.` });
+  }
+  return { info, messages };
 }
 
 /** "DS39582C tabla 17-3 (p.182): LP 5-200 kHz..." -> "DS39582C tabla 17-3, p.182": la cita sin el texto de la tabla. */
