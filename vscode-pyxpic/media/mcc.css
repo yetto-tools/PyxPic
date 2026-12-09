@@ -153,7 +153,8 @@ thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); color
 .legend .conflict::before { background: var(--err); } .legend .power::before { background: var(--muted); }
 
 /* zona inferior: grid view, pin module, registros, notificaciones */
-.bottom { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--border); background: var(--panel); }
+/* section.bottom: el panel inferior; sin el "section" el estilo también caía en las partes "bottom" del dibujo del chip (.qside.bottom, .qnums.bottom) */
+section.bottom { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--border); background: var(--panel); }
 .bottom .tabs { padding: 0 var(--s3); border-bottom: 1px solid var(--border); }
 .bottom .scroll { padding: var(--s2) var(--s3); }
 .grid-wrap { overflow: auto; }
@@ -252,6 +253,58 @@ legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
 
 /* ---- Package View: el chip dibujado ---- */
 .dip { display: none; }
+/*
+ * TQFP y QFN dibujados como los diagramas del datasheet (el PDIP y el PLCC no cambian): plástico oscuro con el punto de la
+ * pata 1; TQFP con patas largas que salen del cuerpo y llevan su número; QFN con pads al borde del cuerpo, los números
+ * dentro y la almohadilla central. VDD en rojo, VSS en azul y NC en gris. Los estados (en uso, analógica, conflicto)
+ * pintan la pata, como en el PDIP. Es la ilustración de un objeto físico: los colores del plástico y del metal son fijos.
+ */
+.quad.tqfp, .quad.qfn { --lw: calc(var(--q) - 4px); --lead: 26px; --plastic: #26292e; --plastic-edge: #111315; --on-plastic: #f0f3f6; --on-plastic-dim: #9ba3af; --lead-fill: #c9d1d9; --lead-edge: #7d8590; --gold: #d4af37; --gold-edge: #9a7d1c; }
+.quad.tqfp.dense { --lead: 24px; }
+.quad.qfn { --pad: 24px; } /* esquinas libres: los números de dos lados contiguos no se pisan */
+.quad.qfn.dense, .quad.qfn.xdense { --pad: 22px; }
+.quad.qfn .qbody .dot { left: 7px !important; top: 7px !important; } /* la pata 1 se marca en la esquina, fuera de los números */
+.quad.tqfp.xdense { --lead: 20px; }
+.quad.tqfp .qbody, .quad.qfn .qbody { border: 2px solid var(--plastic-edge); border-radius: 6px; background: var(--plastic); color: var(--on-plastic); }
+.quad.qfn .qbody { border-radius: 4px; }
+.quad.tqfp .qbody::before { content: ""; position: absolute; inset: 6px; border: 1px solid #3d424a; border-radius: 3px; pointer-events: none; }
+.quad.tqfp .qbody .dot, .quad.qfn .qbody .dot { width: 8px; height: 8px; background: #8b949e; opacity: 1; }
+.quad.tqfp .qnums, .quad.qfn .qnums { color: var(--on-plastic); }
+.quad.tqfp:not(.xdense) .qnums { display: none; }
+.quad.tqfp .quad-name, .quad.qfn .quad-name { color: var(--on-plastic); }
+.quad.tqfp .quad-name span, .quad.qfn .quad-name span { color: var(--on-plastic-dim); font-family: var(--vscode-font-family); font-weight: 400; }
+.quad.tqfp .quad-name .sub, .quad.qfn .quad-name .sub { font-size: 9px; letter-spacing: .08em; }
+.quad.tqfp .pkg-pin .pname.pwr, .quad.qfn .pkg-pin .pname.pwr { color: var(--vscode-charts-red, #cf222e); }
+.quad.tqfp .pkg-pin .pname.gnd, .quad.qfn .pkg-pin .pname.gnd { color: var(--vscode-charts-blue, #0969da); }
+.quad.tqfp .pkg-pin .pname.nc, .quad.qfn .pkg-pin .pname.nc { color: var(--muted); }
+/* TQFP: la pata es una lengüeta larga con su número (con 15 o más por lado no cabe y los números van en el cuerpo) */
+.quad.tqfp .pkg-pin .pbox { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: var(--lead); height: var(--lw); border: 1px solid var(--lead-edge); border-radius: 2px; background: var(--lead-fill); color: #24292f; font: 700 min(9px, calc(var(--lw) - 2px)) var(--mono); }
+.quad.tqfp .pkg-pin.top .pbox, .quad.tqfp .pkg-pin.bottom .pbox { width: var(--lw); height: var(--lead); writing-mode: vertical-rl; transform: rotate(180deg); }
+.quad.tqfp:not(.xdense) .pkg-pin .pbox::after { content: attr(data-n); }
+.quad.tqfp .pkg-pin.used .pbox { border-color: var(--used); background: var(--used); color: #0d1117; }
+.quad.tqfp .pkg-pin.analog .pbox { border-color: var(--analog); background: var(--analog); color: #0d1117; }
+.quad.tqfp .pkg-pin.conflict .pbox { border-color: var(--err); background: var(--err); color: #0d1117; }
+.quad.tqfp .pkg-pin.power .pbox { border-color: #6e7681; background: #8b949e; }
+/* QFN: pads dorados dentro del borde del cuerpo, con los números junto a ellos, y la almohadilla central */
+.quad.qfn .pkg-pin .pbox { position: relative; z-index: 2; box-sizing: border-box; width: 15px; height: var(--lw); border: 1px solid var(--gold-edge); border-radius: 2px; background: var(--gold); }
+.quad.qfn .pkg-pin.top .pbox, .quad.qfn .pkg-pin.bottom .pbox { width: var(--lw); height: 15px; }
+.quad.qfn .pkg-pin.left .pbox { margin-right: -15px; }
+.quad.qfn .pkg-pin.right .pbox { margin-left: -15px; }
+.quad.qfn .pkg-pin.top .pbox { margin-bottom: -15px; }
+.quad.qfn .pkg-pin.bottom .pbox { margin-top: -15px; }
+.quad.qfn .pkg-pin.used .pbox { border-color: var(--used); background: var(--used); }
+.quad.qfn .pkg-pin.analog .pbox { border-color: var(--analog); background: var(--analog); }
+.quad.qfn .pkg-pin.conflict .pbox { border-color: var(--err); background: var(--err); }
+.quad.qfn .pkg-pin.power .pbox { border-color: #6b6746; background: #8f8a63; }
+.quad.qfn .qnums.left { left: 15px; } .quad.qfn .qnums.right { right: 15px; }
+.quad.qfn .qnums.top { top: 15px; } .quad.qfn .qnums.bottom { bottom: 15px; }
+.quad.qfn .epad { position: absolute; inset: 25%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 5px; border: 1.5px dashed #6e7681; border-radius: 6px; background: #2f343b; }
+.quad.qfn .epad span { color: #8b949e; font: 9px var(--mono); }
+/* la leyenda de "libre" y "alimentación" con el color de la pata de cada encapsulado */
+.package:has(.quad.tqfp) .legend .free::before { background: #c9d1d9; border-color: #7d8590; }
+.package:has(.quad.tqfp) .legend .power::before { background: #8b949e; }
+.package:has(.quad.qfn) .legend .free::before { background: #d4af37; border-color: #9a7d1c; }
+.package:has(.quad.qfn) .legend .power::before { background: #8f8a63; }
 .legend .free::before { display: inline-block; background: color-mix(in srgb, var(--free) 35%, transparent); border: 1px solid var(--free); }
 .chip { --row: 22px; display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); margin: var(--s2) 0; }
 .chip .pins { display: grid; grid-template-rows: repeat(var(--rows), var(--row)); padding: 8px 0; }

@@ -223,8 +223,10 @@
     const right = pins.slice(half).reverse();
     const pin = (p, side) => {
       const title = `${[p.name, ...p.functions].join(" / ")}${p.use ? `\nUso: ${p.use}` : ""}`;
-      const label = `<span class="pname">${esc(p.name)}</span>`;
-      const box = `<span class="pbox" aria-hidden="true"></span>`;
+      // VDD en rojo, VSS en azul y NC en gris en los encapsulados de 4 lados (como en los diagramas del datasheet)
+      const kind = /^A?VDD|^VUSB|^VCAP/.test(p.name) ? " pwr" : /^A?VSS/.test(p.name) ? " gnd" : p.name === "NC" ? " nc" : "";
+      const label = `<span class="pname${kind}">${esc(p.name)}</span>`;
+      const box = `<span class="pbox" aria-hidden="true" data-n="${p.pin}"></span>`;
       return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" || side === "top" ? label + box : box + label}</button>`;
     };
     const nums = (list, side) => list.map((p) => `<span class="pnum ${side}">${p.pin}</span>`).join("");
@@ -268,12 +270,18 @@
     const dot = first >= 0 ? `left:calc(var(--pad) + (${first} + .5) * var(--q) - 3px);top:14px` : "left:16px;top:calc(var(--pad) + 5px)";
     // con 10 o más patas por lado el paso baja para que los nombres de los lados quepan en el panel; con 15 o más
     // (PLCC68, TQFP64/80) baja otra vez y, si aún no cabe, fitQuad() reduce el dibujo entero
-    return `<div class="quad${n >= 15 ? " dense xdense" : n >= 10 ? " dense" : ""}" data-n="${n}">
+    // TQFP: patas largas con su número dentro; QFN: pads al borde del cuerpo y almohadilla central; PLCC: como estaba
+    const pkgName = v.package.name || "";
+    const type = /^L?T?QFP/i.test(pkgName) ? "tqfp" : /^[UV]?QFN/i.test(pkgName) ? "qfn" : "plcc";
+    const title = type === "plcc"
+      ? `<strong>PyxPic</strong><span>${esc(v.device.name)}</span>`
+      : `<strong>${esc(v.device.name)}</strong><span>${total}-Pin ${esc(pkgName.replace(/\d+$/, ""))}</span><span class="sub">TOP VIEW</span>`;
+    return `<div class="quad ${type}${n >= 15 ? " dense xdense" : n >= 10 ? " dense" : ""}" data-n="${n}">
         <div class="qside top">${top.map((p) => pin(p, "top")).join("")}</div>
         <div class="qside left">${left.map((p) => pin(p, "left")).join("")}</div>
         <div class="qbody"><span class="dot" data-style="${dot}"></span>
           <div class="qnums top">${nums(top, "top")}</div><div class="qnums left">${nums(left, "left")}</div>
-          <div class="chip-name quad-name"><strong>PyxPic</strong><span>${esc(v.device.name)}</span></div>
+          ${type === "qfn" ? '<div class="epad"><span>Exposed Pad</span></div>' : ""}<div class="chip-name quad-name">${title}</div>
           <div class="qnums right">${nums(right, "right")}</div><div class="qnums bottom">${nums(bottom, "bottom")}</div></div>
         <div class="qside right">${right.map((p) => pin(p, "right")).join("")}</div>
         <div class="qside bottom">${bottom.map((p) => pin(p, "bottom")).join("")}</div>
