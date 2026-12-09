@@ -11,6 +11,7 @@ const { execFile } = require("node:child_process");
 const edc = require("./edc");
 const { buildChip } = require("./chip");
 const { pdscFile, pdscInfo } = require("./pdsc");
+const header = require("./header");
 
 function runTool(executable, args, cwd) {
   return new Promise((resolve) => {
@@ -93,7 +94,7 @@ async function catalog({ folders, store, run = runTool }) {
     }
     for (const name of edc.listDevices(dfp)) {
       const prev = devices.get(name);
-      if (!prev || compareVersions(pack.version, prev.version) > 0) devices.set(name, { name, pack: pack.pack, version: pack.version, dfp, ...support(dfp, name) });
+      if (!prev || compareVersions(pack.version, prev.version) > 0) devices.set(name, { name, pack: pack.pack, version: pack.version, dfp, file: pack.file, ...support(dfp, name) });
     }
   }
   return { packs, devices: [...devices.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })), signature: packSignature(folders) };
@@ -225,6 +226,23 @@ function xc8Settings(dfp, device) {
   return settings;
 }
 
+/**
+ * Los nombres de la cabecera de XC8 de este PIC (xc8/pic/include/proc/<chip>.h): registros, campos de bits y bits sueltos. Es el mapa de lo
+ * que el compilador acepta. Se extrae del .atpack solo ese archivo (los de PIC18 pesan cientos de MB juntos) la primera vez que se pide y
+ * queda junto a los demás datos extraídos del pack. `undefined` si el pack no lo trae.
+ */
+async function loadHeader(entry, { run = runTool } = {}) {
+  const rel = `xc8/pic/include/proc/${entry.name.toLowerCase()}.h`;
+  const target = path.join(entry.dfp, rel);
+  if (!fs.existsSync(target) && entry.file) {
+    const [tool, args] = process.platform === "win32"
+      ? [path.join(process.env.SystemRoot || "C:/Windows", "System32", "tar.exe"), ["-xf", entry.file, "-C", entry.dfp, rel]]
+      : process.platform === "darwin" ? ["tar", ["-xf", entry.file, "-C", entry.dfp, rel]] : ["unzip", ["-q", "-o", entry.file, rel, "-d", entry.dfp]];
+    await run(tool, args, entry.dfp);
+  }
+  return fs.existsSync(target) ? header.parseHeader(fs.readFileSync(target, "utf8")) : undefined;
+}
+
 /** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */
 function pyxpicSupports(name, devicesDir) {
   return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
@@ -236,4 +254,4 @@ function applyPackUse(result, disabled = []) {
   return { ...result, packs: result.packs.map((p) => ({ ...p, disabled: off.has(p.pack) })), devices: result.devices.filter((d) => !off.has(d.pack)) };
 }
 
-module.exports = { applyPackUse, packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions, xc8Settings };
+module.exports = { applyPackUse, packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions, xc8Settings, loadHeader };

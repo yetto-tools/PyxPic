@@ -621,3 +621,52 @@ test("Python, BASIC y ensamblador generados: el reset es absoluto y BASIC config
   // Python sí tiene el SDK de SPI en el 16F887
   assert.match(make("pic16f887", "python", ["SPI"])["main.py"], /SPI\.start\(/);
 });
+
+test("cabecera de XC8: el C generado solo usa registros y campos que ese PIC tiene en su proc/<chip>.h", async () => {
+  const H = require("../mcc/header");
+  const catalog = require("../mcc/catalog");
+  const os = require("node:os");
+  // una cabecera como la del DFP: un registro, una unión de campos, un bit suelto y un #define
+  const text = [
+    "#define PIR1 PIR1",
+    "extern volatile unsigned char           PIR1                __at(0x00C);",
+    "typedef union {",
+    "    struct {",
+    "        unsigned int TMR1IF             :1;",
+    "        unsigned int TXIF               :1;",
+    "    };",
+    "} PIR1bits_t;",
+    "extern volatile PIR1bits_t PIR1bits __at(0x00C);",
+    "extern volatile unsigned char           ADRES               __at(0x01E);",
+    "extern volatile __bit                   nPOR                __at(0x471);",
+    "#define _PIR1_TXIF_POSN 0x1",
+  ].join("\n");
+  const header = H.parseHeader(text);
+  assert.ok(header.registers.has("PIR1") && header.registers.has("ADRES") && header.bits.has("nPOR"));
+  assert.deepEqual([...header.fields.get("PIR1")], ["TMR1IF", "TXIF"]);
+  // código correcto: sin problemas (registros, campos, y nombres que define el propio código generado)
+  const good = "#define IO_RB0_TRIS PIR1\ntypedef enum { channel_AN0 = 0 } adc_channel_t;\nvoid ADC_Initialize(void);\nvoid f(void)\n{\n    PIR1bits.TXIF = 0; // ADRESH en un comentario no cuenta\n    PIR1 = ADRES;\n}\n";
+  assert.deepEqual(H.findProblems({ "adc.c": good }, header), []);
+  // un registro que ese PIC no tiene (ADRESH en un ADC de 8 bits) y un campo inexistente
+  const bad = H.findProblems({ "adc.c": "uint8_t f(void)\n{\n    PIR1bits.NOEXISTE = 1;\n    return ADRESH;\n}\n" }, header);
+  assert.deepEqual(bad.map((p) => [p.name, p.line]), [["PIR1bits.NOEXISTE", 3], ["ADRESH", 4]]);
+  // sin cabecera no se comprueba nada
+  assert.deepEqual(H.findProblems({ "x.c": "ADRESH = 1;" }, undefined), []);
+
+  // loadHeader extrae solo ese archivo del .atpack y lo lee (con una herramienta de extracción simulada)
+  const dfp = fs.mkdtempSync(path.join(os.tmpdir(), "hdr-"));
+  const calls = [];
+  const run = async (tool, args) => {
+    calls.push(args);
+    const member = args.find((a) => String(a).endsWith(".h"));
+    fs.mkdirSync(path.dirname(path.join(dfp, member)), { recursive: true });
+    fs.writeFileSync(path.join(dfp, member), text);
+    return {};
+  };
+  const loaded = await catalog.loadHeader({ name: "PIC16F707", dfp, file: "x.atpack" }, { run });
+  assert.ok(loaded.registers.has("ADRES"));
+  assert.ok(calls[0].includes("xc8/pic/include/proc/pic16f707.h"), "se pide un solo archivo");
+  await catalog.loadHeader({ name: "PIC16F707", dfp, file: "x.atpack" }, { run });
+  assert.equal(calls.length, 1, "la segunda vez ya está extraído");
+  assert.equal(await catalog.loadHeader({ name: "PIC16F999", dfp, file: undefined }, { run }), undefined, "sin .atpack ni archivo no hay cabecera");
+});

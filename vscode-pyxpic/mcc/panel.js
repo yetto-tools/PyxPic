@@ -10,6 +10,7 @@ const catalog = require("./catalog");
 const S = require("./state");
 const { buildView } = require("./view");
 const gen = require("./gen");
+const headerCheck = require("./header");
 const calc = require("./calc");
 const existing = require("./existing");
 
@@ -215,6 +216,8 @@ function register(vscode, context, deps = {}) {
     let chip;
     try {
       chip = catalog.loadChip(entry, { store: storeDir(), devicesDir });
+      // la cabecera de XC8 de este PIC: con ella se comprueban los nombres del código generado antes de escribirlo
+      chip.header = await catalog.loadHeader(entry).catch(() => undefined);
     } catch (error) {
       void vscode.window.showErrorMessage(`No se pudo leer ${entry.name} del DFP: ${error.message}`);
       return;
@@ -358,6 +361,7 @@ function register(vscode, context, deps = {}) {
         const answer = await vscode.window.showWarningMessage(`Cambiar a ${entry.name} reinicia la configuración (patas y periféricos).`, { modal: true }, "Cambiar");
         if (answer !== "Cambiar") break;
         session.chip = catalog.loadChip(entry, { store: storeDir(), devicesDir: deps.devicesDir?.() });
+        session.chip.header = await catalog.loadHeader(entry).catch(() => undefined);
         session.state = S.newState(session.chip, { language: state.language });
         session.selected = "SYSTEM";
         session.pyxpic = catalog.pyxpicSupports(session.chip.device, deps.devicesDir?.());
@@ -438,6 +442,14 @@ function register(vscode, context, deps = {}) {
     }
     const project = existing.detectProject(folder);
     const out = gen.generate(chip, state, resolved, { main: project.language === state.language ? project.main : undefined });
+    // los nombres del C generado contra la cabecera de XC8 de este PIC: un registro o un campo que el compilador no tiene
+    const problems = chip.header && state.language === "c" ? headerCheck.findProblems({ ...out.files, ...out.once }, chip.header) : [];
+    if (problems.length) {
+      const list = problems.slice(0, 6).map((p) => `${p.file}:${p.line}  ${p.text}`).join(String.fromCharCode(10));
+      const more = problems.length > 6 ? ` (y ${problems.length - 6} más)` : "";
+      const go = await vscode.window.showWarningMessage(`El código generado usa nombres que ${chip.device} no tiene en su cabecera de XC8${more}: ${list}. ¿Escribirlo de todos modos?`, { modal: true }, "Escribir");
+      if (go !== "Escribir") return;
+    }
     state.generated ||= {};
     const written = [];
     const skipped = [];
