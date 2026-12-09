@@ -21,11 +21,14 @@ int __strncmp_mr(char *a, const char *b, size_t n);
 int __strncmp_rm(const char *a, char *b, size_t n);
 int __strncmp_rr(const char *a, const char *b, size_t n);
 char *__strchr_m(char *s, int c);
+char *strrchr(char *s, int c);
+char *strstr(char *h, char *n);
 
 void *memcpy(void *d, void *s, size_t n);
 void *memmove(void *d, void *s, size_t n);
 void *memset(void *d, int c, size_t n);
 int memcmp(void *a, void *b, size_t n);
+void *memchr(void *p, int c, size_t n);
 void *__memcpy_r(void *d, const char *s, size_t n);
 int __memcmp_mr(void *a, const char *b, size_t n);
 

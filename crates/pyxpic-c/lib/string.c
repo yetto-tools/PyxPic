@@ -90,3 +90,34 @@ int __memcmp_mr(void *a, const char *b, size_t n) {
     }
     return 0;
 }
+
+/* Solo para cadenas y bloques en RAM, como `strchr`. */
+char *strrchr(char *s, int c) {
+    char *last = 0;
+    while (1) {
+        if (*s == (char)c) last = s;
+        if (*s == 0) return last;
+        s++;
+    }
+}
+
+void *memchr(void *p, int c, size_t n) {
+    uint8_t *b = (uint8_t *)p;
+    size_t i = 0;
+    while (i < n) {
+        if (b[i] == (uint8_t)c) return b + i;
+        i++;
+    }
+    return 0;
+}
+
+char *strstr(char *h, char *n) {
+    if (*n == 0) return h;
+    while (*h) {
+        uint8_t i = 0;
+        while (n[i] && h[i] == n[i]) i++;
+        if (n[i] == 0) return h;
+        h++;
+    }
+    return 0;
+}

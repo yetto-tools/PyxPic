@@ -824,6 +824,22 @@ void main(void) {
         &[4, 1, 1, 6, 52, 120, 120, 97, 66, 1, 46, 251, 160, 134, 1, 0, 44, 1, 112, 17, 1, 0, 81, 113, 1, 0, 1, 1],
     ),
     (
+        "strrchr, strstr y memchr",
+        &[r#"
+#include <string.h>
+char buf[8] = {'a', 'b', 'c', 'a', 'b', 'd', 0};
+char n1[] = "cab", n2[] = "abd", n3[] = "zz";
+void main(void) {
+    INIT();
+    OUT((uint8_t)(strrchr(buf, 'b') - buf)); OUT(strrchr(buf, 'z') == 0);
+    OUT((uint8_t)(strstr(buf, n1) - buf)); OUT(strstr(buf, n2) == buf + 3); OUT(strstr(buf, n3) == 0);
+    OUT((uint8_t)((char *)memchr(buf, 'd', 6) - buf)); OUT(memchr(buf, 'd', 5) == 0);
+    FIN();
+}
+"#],
+        &[4, 1, 2, 1, 1, 5, 1],
+    ),
+    (
         "memcpy y memcmp con un literal",
         &[r#"
 #include <string.h>
