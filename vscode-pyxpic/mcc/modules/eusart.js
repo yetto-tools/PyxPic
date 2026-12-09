@@ -237,7 +237,7 @@ bool EUSART_is_tx_done(void);
 uint8_t EUSART_Read(void);
 void EUSART_Write(uint8_t txData);
 ${irq ? "void EUSART_Transmit_ISR(void);\nvoid EUSART_Receive_ISR(void);" : ""}
-${cfg.stdio ? "void putch(char txData);\nchar getch(void);" : ""}`),
+${cfg.stdio ? "void putch(char txData);\nint getch(void);" : ""}`),
       "eusart.c": `${banner("eusart.c", `Driver del ${chip.blocks.uart.kind}: ${cfg.baud} baudios, 8N1`, ctx)}#include <xc.h>
 #include "eusart.h"
 ${irq ? buffered : ""}
@@ -261,9 +261,9 @@ void putch(char txData)
     EUSART_Write((uint8_t)txData);
 }
 
-char getch(void)
+int getch(void)
 {
-    return (char)EUSART_Read();
+    return (int)EUSART_Read();
 }
 ` : ""}`,
     };

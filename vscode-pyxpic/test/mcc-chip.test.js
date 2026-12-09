@@ -511,3 +511,18 @@ test("hardware: la frecuencia para Proteus y el aviso del temporizador de arranq
   s.system.config.PWRTE = "ON";
   assert.ok(!S.resolve(c, s).messages.some((m) => /PWRTE = OFF/.test(m.text)));
 });
+
+test("EUSART con STDIO: getch devuelve int y putch recibe char, como los declara <stdio.h> de XC8 (si no, 'conflicting types')", () => {
+  const S = require("../mcc/state");
+  const { generate } = require("../mcc/gen");
+  for (const name of ["pic16f876a", "pic16f887", "pic18f4550"]) {
+    const c = chip(name);
+    const s = S.newState(c);
+    S.addModule(s, c, "EUSART");
+    const g = generate(c, s, S.resolve(c, s), {});
+    const text = Object.values(g.files).join("\n");
+    assert.match(text, /int getch\(void\);/, name);
+    assert.match(text, /void putch\(char txData\);/, name);
+    assert.doesNotMatch(text, /char getch\(void\)/, name);
+  }
+});
