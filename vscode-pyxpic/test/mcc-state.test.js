@@ -299,6 +299,9 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
 test("PIC18F: VDD a la Fosc tras el PLL, VBOR por BORV y BOR apagado (datasheet.json de PIC18)", () => {
   const c = chip("pic18f4550");
   const s = S.newState(c);
+  // un proyecto nuevo ya abre con el BORV seguro, sin avisos de VBOR
+  assert.equal(s.system.config.BORV, "1");
+  assert.ok(!S.resolve(c, s).messages.some((m) => /VBOR|BORV/.test(m.text)));
   S.resetAll(s, c);
   // el BORV de fábrica (11: 2,05 V) es solo para PIC18LF; Restablecer elige 01 (4,33 V típico) y no deja avisos
   assert.equal(s.system.config.BORV, "1");

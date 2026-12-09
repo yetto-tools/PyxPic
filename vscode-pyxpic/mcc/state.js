@@ -33,7 +33,7 @@ const languagesFor = (chip) => (chip.arch === "pic18" ? ["c"] : ["c", "python", 
 
 function newState(chip, { language = "c" } = {}) {
   if (!languagesFor(chip).includes(language)) language = "c";
-  return { version: VERSION, device: chip.device, package: chip.packages[0]?.name, language, system: SYSTEM.defaults(chip), pins: {}, modules: {}, order: [] };
+  return { version: VERSION, device: chip.device, package: chip.packages[0]?.name, language, system: safeBorv(chip, SYSTEM.defaults(chip)), pins: {}, modules: {}, order: [] };
 }
 
 /** Agrega un módulo (y los que necesita, como TMR2 para un PWM). Devuelve un texto de error o `undefined`. */
@@ -64,8 +64,15 @@ function safeSystem(chip) {
       if (field?.values.some((v) => v.name === "OFF")) system.config[key] = "OFF";
     }
   }
-  // PIC18F: el BORV de fábrica puede ser uno que el datasheet da solo para PIC18LF (2,05 V en el 18F4550, que pide
-  // 4,2 V): se elige el VBOR especificado más bajo
+  safeBorv(chip, system);
+  return system;
+}
+
+/**
+ * PIC18F: el BORV de fábrica puede ser uno que el datasheet da solo para PIC18LF o como N/A (2,05 V en el 18F4550, que pide
+ * 4,2 V; BORV = 25 en el 18F8720): se cambia por el VBOR especificado más bajo. Lo usan un proyecto nuevo y Restablecer.
+ */
+function safeBorv(chip, system) {
   const borv = SYSTEM.configWords(chip, system).flatMap((w) => w.settings).find((s) => s.field === "BORV")?.value;
   const entry = Array.isArray(chip.datasheet?.vbor) ? chip.datasheet.vbor.find((v) => v.when?.BORV === borv) : undefined;
   const floor = Math.min(...(chip.datasheet?.supply || []).filter((r) => !r.when).map((r) => r.vdd_min));
