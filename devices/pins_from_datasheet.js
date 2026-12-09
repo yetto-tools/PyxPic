@@ -56,7 +56,7 @@ const FAMILIES = {
   },
   "18f4520": {
     pdf: "PIC18F2420-4520.pdf",
-    ds: "DS30009613F",
+    ds: "DS30009631F",
     tables: [
       { title: "TABLE 1-2: PIC18F2420/2520 PINOUT", chips: ["PIC18F2420", "PIC18F2520"], columns: ["SPDIP28", "QFN28"],
         power: { SPDIP28: { VDD: [20], VSS: [8, 19] }, QFN28: { VDD: [17], VSS: [5, 16] } } },

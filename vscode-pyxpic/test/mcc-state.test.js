@@ -296,6 +296,46 @@ test("reloj: cada modo lista todas sus frecuencias y se comprueban VDD, BOR y ca
   assert.ok(!r.results.SYSTEM.info.some((i) => /Capacitores/.test(i.label)));
 });
 
+test("PIC18F: VDD a la Fosc tras el PLL, VBOR por BORV y BOR apagado (datasheet.json de PIC18)", () => {
+  const c = chip("pic18f4550");
+  const s = S.newState(c);
+  S.resetAll(s, c);
+  // el BORV de fábrica (11: 2,05 V) es solo para PIC18LF; Restablecer elige 01 (4,33 V típico) y no deja avisos
+  assert.equal(s.system.config.BORV, "1");
+  assert.ok(!S.resolve(c, s).messages.some((m) => m.level !== "info"));
+  // cristal de 20 MHz → PLL 96 MHz → CPUDIV 2: se comprueba a 48 MHz (figura 28-1: 4,2-5,5 V hasta 48 MHz)
+  S.setValue(s, "SYSTEM", "clock.source", "HSPLL_HS");
+  S.setValue(s, "SYSTEM", "clock.hz", 20e6);
+  S.SYSTEM.fitClock(c, s.system);
+  s.system.config.CPUDIV = "OSC1_PLL2";
+  let r = S.resolve(c, s);
+  const vddInfo = r.results.SYSTEM.info.find((i) => /^VDD a /.test(i.label));
+  assert.deepEqual([vddInfo.label, vddInfo.value, vddInfo.source], ["VDD a 48 MHz", "4.2–5.5 V", "D001 · p.369"]);
+  assert.ok(!r.messages.some((m) => m.level === "error"));
+  S.setValue(s, "SYSTEM", "clock.vdd", 3.3);
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "error" && /entre 4.2 y 5.5 V \(D001, p\.369/.test(m.text)));
+  S.setValue(s, "SYSTEM", "clock.vdd", 5);
+  // cada BORV con su fila de D005
+  const vborOf = () => S.resolve(c, s).results.SYSTEM.info.find((i) => /VBOR/.test(i.label));
+  s.system.config.BORV = "0";
+  assert.equal(vborOf().value, "4.59 V típico");
+  s.system.config.BORV = "2";
+  assert.equal(vborOf().value, "2.79 V típico");
+  assert.ok(S.resolve(c, s).messages.some((m) => m.level === "warning" && /por debajo del VDD mínimo de PIC18F4550 \(4.2 V\)/.test(m.text)));
+  // el campo es BOR (no BOREN) en el 18F4550: apagado no hay VBOR ni avisos de BOR
+  s.system.config.BOR = "OFF";
+  assert.equal(vborOf(), undefined);
+  assert.ok(!S.resolve(c, s).messages.some((m) => /VBOR|BORV/.test(m.text)));
+  // 18F452: BORV con nombre de voltaje (20/27/42/45); 1x es N/A en PIC18F (fuera de su rango de operación)
+  const old = chip("pic18f452");
+  const t = S.newState(old);
+  t.system.config.BOR = "ON";
+  t.system.config.BORV = "27";
+  assert.ok(S.resolve(old, t).messages.some((m) => m.level === "warning" && /BORV = 27 el datasheet no especifica el VBOR/.test(m.text)));
+  t.system.config.BORV = "42";
+  assert.equal(S.resolve(old, t).results.SYSTEM.info.find((i) => /VBOR/.test(i.label)).value, "4.16–4.5 V");
+});
+
 test("menú de la pata: GPIO y cada función de la pata con el módulo que la usa", () => {
   const { buildView } = require("../mcc/view");
   const c = chip("pic16f876a");

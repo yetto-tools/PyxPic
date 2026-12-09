@@ -276,19 +276,40 @@ function checkSupply(chip, cfg, hz, setting, source) {
     if (vdd < row.vdd_min || vdd > row.vdd_max) {
       messages.push({ level: "error", text: `A ${calc.formatHz(hz)} el VDD tiene que estar entre ${volts(row.vdd_min)} y ${volts(row.vdd_max)} V (${ref(ds.document, row)}: ${row.conditions}); el circuito tiene ${volts(vdd)} V.` });
     }
-    info.push({ group: "Alimentación", label: `VDD a ${calc.formatHz(hz)}`, value: `${volts(row.vdd_min)}–${volts(row.vdd_max)} V`, detail: `el circuito: ${volts(vdd)} V · ${row.conditions}`, source: `${row.param} · p.${row.page}`, emphasis: true, level: vdd < row.vdd_min || vdd > row.vdd_max ? "error" : undefined });
+    info.push({ group: "Alimentación", label: `VDD a ${calc.formatHz(hz)}`, value: `${volts(row.vdd_min)}–${volts(row.vdd_max)} V`, detail: `el circuito: ${volts(vdd)} V · ${row.conditions}`, source: ref(ds.document, row).replace(", ", " · "), emphasis: true, level: vdd < row.vdd_min || vdd > row.vdd_max ? "error" : undefined });
   }
-  // condiciones que limitan la frecuencia (BOR en el 16F87XA: D001A, hasta 14 MHz)
+  // condiciones que limitan la frecuencia (BOR en el 16F87XA: D001A, hasta 14 MHz; modo de memoria externa en PIC18)
   for (const r of ds.supply.filter((x) => x.when && applies(x) && hz > x.fmax_hz)) {
     const cause = Object.entries(r.when).map(([k, v]) => `${k} = ${v}`).join(", ");
-    messages.push({ level: "warning", text: `Con ${cause} el datasheet garantiza hasta ${calc.formatHz(r.fmax_hz)} y estás a ${calc.formatHz(hz)}: apaga ${Object.keys(r.when).join(", ")} o baja la frecuencia (${ref(ds.document, r)}).` });
+    const keys = Object.keys(r.when);
+    const canOff = keys.every((k) => chip.config.some((w) => w.fields.some((f) => f.name === k && f.values.some((v) => v.name === "OFF"))));
+    messages.push({ level: "warning", text: `Con ${cause} el datasheet garantiza hasta ${calc.formatHz(r.fmax_hz)} y estás a ${calc.formatHz(hz)}: ${canOff ? "apaga" : "cambia"} ${keys.join(", ")} o baja la frecuencia (${ref(ds.document, r)}${!canOff && r.conditions ? `: ${r.conditions}` : ""}).` });
   }
-  if (setting("BOREN") !== "OFF" && vbor) {
-    const value = vbor.typ !== undefined ? `${volts(vbor.typ)} V típico` : `${volts(vbor.min)}–${volts(vbor.max)} V`;
-    info.push({ group: "Alimentación", label: "Reinicio por bajo voltaje (VBOR)", value, detail: vbor.typ !== undefined ? `entre ${volts(vbor.min)} y ${volts(vbor.max)} V${vbor.conditions ? ` · ${vbor.conditions}` : ""}` : vbor.conditions, source: `${vbor.param} · p.${vbor.page}` });
-    if (vdd < vbor.max) messages.push({ level: "warning", text: `Con BOR encendido el PIC se reinicia por debajo de ${volts(vbor.min)}–${volts(vbor.max)} V (${vbor.param}, p.${vbor.page}) y el circuito tiene ${volts(vdd)} V: puede quedarse reiniciando.` });
+  // el BOR se llama BOREN (gama media, PIC18 nanoWatt) o BOR (PIC18 antiguos y el 18F4550); sin ninguno se supone encendido
+  const bor = setting("BOREN") ?? setting("BOR");
+  if (bor !== "OFF" && vbor) {
+    const at = `${vbor.param}, p.${vbor.page}`;
+    if (vbor.reserved) {
+      messages.push({ level: "warning", text: `Con BOR encendido y ${Object.entries(vbor.when || {}).map(([k, v]) => `${k} = ${v}`).join(", ")} el datasheet no especifica el VBOR de ${chip.device} (${at}: ${vbor.conditions}): elige otro BORV.` });
+    } else {
+      const value = vbor.typ !== undefined ? `${volts(vbor.typ)} V típico` : `${volts(vbor.min)}–${volts(vbor.max)} V`;
+      info.push({ group: "Alimentación", label: "Reinicio por bajo voltaje (VBOR)", value, detail: vbor.typ !== undefined ? `entre ${volts(vbor.min)} y ${volts(vbor.max)} V${vbor.conditions ? ` · ${vbor.conditions}` : ""}` : vbor.conditions, source: `${vbor.param} · p.${vbor.page}` });
+      if (vdd < vbor.max) messages.push({ level: "warning", text: `Con BOR encendido el PIC se reinicia por debajo de ${volts(vbor.min)}–${volts(vbor.max)} V (${at}) y el circuito tiene ${volts(vdd)} V: puede quedarse reiniciando.` });
+      // PIC18F de 4,2 V con un BORV de 2 V (pensado para el PIC18LF): entre los dos funciona fuera de especificación
+      const floor = Math.min(...ds.supply.filter((r) => !r.when).map((r) => r.vdd_min));
+      if (vbor.max < floor) messages.push({ level: "warning", text: `El VBOR elegido (${volts(vbor.min)}–${volts(vbor.max)} V, ${at}) queda por debajo del VDD mínimo de ${chip.device} (${volts(floor)} V): entre los dos el PIC funciona fuera de especificación sin reiniciarse. Elige un BORV más alto.` });
+    }
   }
   return { messages, info };
+}
+
+/** Un BORV con VBOR especificado y por encima del VDD mínimo del PIC (para "Restablecer"): el de VBOR más bajo. */
+function safeBorv(chip) {
+  const ds = chip.datasheet;
+  if (!Array.isArray(ds?.vbor) || !ds.supply?.length) return undefined;
+  const floor = Math.min(...ds.supply.filter((r) => !r.when).map((r) => r.vdd_min));
+  const ok = ds.vbor.filter((v) => !v.reserved && v.max >= floor && v.when && Object.keys(v.when).length === 1 && v.when.BORV !== undefined);
+  return ok.sort((a, b) => a.min - b.min)[0]?.when.BORV;
 }
 
 /** El VBOR que aplica: uno solo (16F87XA) o el de la condición de los fusibles (BOR4V en el 16F88x). */
@@ -301,7 +322,7 @@ function vborFor(ds, applies) {
 function supplyHint(chip, source) {
   const ds = chip.datasheet;
   const rows = ds.supply.filter((r) => !r.when && (!r.clock_kinds || r.clock_kinds.includes(source?.kind))).sort((x, y) => x.fmax_hz - y.fmax_hz);
-  const params = [...new Set(rows.map((r) => r.param))];
+  const params = [...new Set(rows.map((r) => r.param || (r.figure ? `figura ${r.figure}` : `tabla ${r.table}`)))];
   return `${rows.map((r) => `${volts(r.vdd_min)}–${volts(r.vdd_max)} V hasta ${calc.formatHz(r.fmax_hz)}`).join(" · ")} · ${params.join(", ")}, p.${rows[0]?.page}`;
 }
 
@@ -398,4 +419,4 @@ function c(chip, cfg, ctx, r) {
   };
 }
 
-module.exports = { id: "SYSTEM", title: "System Module", group: "Sistema", fixed: true, available: () => true, defaults, resolve, form, c, configWords, fitClock, rangeFor };
+module.exports = { id: "SYSTEM", title: "System Module", group: "Sistema", fixed: true, available: () => true, defaults, resolve, form, c, configWords, fitClock, rangeFor, safeBorv };

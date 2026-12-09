@@ -4,7 +4,7 @@
     {
       "name": "PDIP40",
       "pin_count": 40,
-      "source": "DS30009613F tabla 1-3, p.14",
+      "source": "DS30009631F tabla 1-3, p.14",
       "pins": [
         {
           "number": 1,
@@ -388,7 +388,7 @@
     {
       "name": "QFN44",
       "pin_count": 44,
-      "source": "DS30009613F tabla 1-3, p.14",
+      "source": "DS30009631F tabla 1-3, p.14",
       "pins": [
         {
           "number": 1,
@@ -791,7 +791,7 @@
     {
       "name": "TQFP44",
       "pin_count": 44,
-      "source": "DS30009613F tabla 1-3, p.14",
+      "source": "DS30009631F tabla 1-3, p.14",
       "pins": [
         {
           "number": 1,

@@ -1,6 +1,6 @@
 # Plan: PIC18 y encapsulados TQFP/QFN en el Code Configurator
 
-**Estado: fases A, B, C, D y F hechas; E en parte (faltan los límites eléctricos de PIC18).** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
+**Estado: fases A a F hechas; falta la revisión final (impeccable).** Alcance: la familia PIC18F clásica del pack `PIC18Fxxxx_DFP`
 (18F1220/1320, 18F2xx/4xx, 18F2455/4550, 18F4520, 18F4620…; 216 PIC con sus versiones LF) y TQFP/QFN en la Package View
 para todas las familias. El compilador PyxPic no tiene backend PIC18 (#108): para PIC18 el configurador genera C para XC8.
 
@@ -59,8 +59,11 @@ módulos; TMR0 de 8/16 bits, TMR3, prioridades, INT0-2, EUSART con BAUDCON, ECCP
 (`__interrupt(high_priority)` / `low_priority`), macros de pata sobre LATx, el resto de módulos. Python/BASIC deshabilitados
 para PIC18.
 
-**E · Reloj con PLL y límites eléctricos** (hecha la parte del reloj: rangos del parámetro 1A de 108 PIC18 leídos de 22
-datasheets; Fosc con PLLDIV/96 MHz/CPUDIV en el 18F4550 y HSPLL ×4 en el resto; los datos eléctricos de PIC18 quedan pendientes) (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
+**E · Reloj con PLL y límites eléctricos** (hecha: rangos del parámetro 1A de 108 PIC18 leídos de 22
+datasheets; Fosc con PLLDIV/96 MHz/CPUDIV en el 18F4550 y HSPLL ×4 en el resto; y los datos eléctricos de los 108 PIC18F con
+`devices/electrical_from_datasheet.js`: VDD 4,2-5,5 V hasta la FMAX de la gráfica voltaje-frecuencia industrial, FMAX menor
+fuera del modo microcontrolador (memoria externa) y VBOR de cada BORV, con los valores solo de PIC18LF como reservados.
+Los PIC18LF tienen otra curva y quedan sin datos. Los suplementos 2423/4523, 2458/4553, 6393/8493 y 8723 no traen VBOR) (`oscillator.json` y `datasheet.json` de PIC18, con página): cristal → PLLDIV → PLL de 96 MHz → CPUDIV → Fosc y 48 MHz para USB en el 4550;
 PLL x4 en el 4520. El System Module calcula Fosc y valida la combinación.
 
 **F · Package View con varios encapsulados** (hecha: todos los PIC18F del pack tienen sus encapsulados del datasheet, y PIC16 sus TQFP/QFN/SOIC/SSOP; las versiones LF comparten los de la F. Las tablas de 64/80 patas con varias columnas (18FXX20, 6525-8621, 6585-8680) llevan la alimentación escrita y comprobada contra su fila; 6628/6723/8628/8723 salen de DS39894B y 18FXX8 de DS41159E con las filas escritas en el orden de -raw): solo se ofrecen los encapsulados con datos válidos (cada pata de 1 a N una vez); si el PIC tiene uno, no hay selector; un proyecto con un encapsulado que ya no existe vuelve al primero. selector PDIP/TQFP/QFN en la Package View y en la Grid View, dibujo

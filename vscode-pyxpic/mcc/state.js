@@ -64,6 +64,15 @@ function safeSystem(chip) {
       if (field?.values.some((v) => v.name === "OFF")) system.config[key] = "OFF";
     }
   }
+  // PIC18F: el BORV de fábrica puede ser uno que el datasheet da solo para PIC18LF (2,05 V en el 18F4550, que pide
+  // 4,2 V): se elige el VBOR especificado más bajo
+  const borv = SYSTEM.configWords(chip, system).flatMap((w) => w.settings).find((s) => s.field === "BORV")?.value;
+  const entry = Array.isArray(chip.datasheet?.vbor) ? chip.datasheet.vbor.find((v) => v.when?.BORV === borv) : undefined;
+  const floor = Math.min(...(chip.datasheet?.supply || []).filter((r) => !r.when).map((r) => r.vdd_min));
+  if (entry && (entry.reserved || entry.max < floor)) {
+    const safe = SYSTEM.safeBorv(chip);
+    if (safe) system.config.BORV = safe;
+  }
   return system;
 }
 
