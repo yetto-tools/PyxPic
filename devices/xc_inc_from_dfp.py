@@ -1,6 +1,6 @@
 """Genera devices/<pic>/xc_inc.json: los nombres que define <xc.inc> de PIC-AS, tomados del Device Family Pack de Microchip (#93).
 
-    python devices/xc_inc_from_dfp.py <carpeta del DFP PIC16Fxxx>
+    python devices/xc_inc_from_dfp.py <carpeta del DFP, con xc8/ dentro> [nombre del DFP, p. ej. PIC10-12Fxxx_DFP]
 
 El DFP es de Microchip Technology Inc. y se distribuye bajo la licencia Apache 2.0 (ver devices/NOTICE-xc_inc.md).
 Los archivos generados no se editan a mano.
@@ -32,6 +32,7 @@ def parse(inc):
 def main():
     dfp = pathlib.Path(sys.argv[1])
     version = dfp.name
+    family = sys.argv[2] if len(sys.argv) > 2 else "PIC16Fxxx_DFP"  # p. ej. PIC10-12Fxxx_DFP
     here = pathlib.Path(__file__).parent
     for pack in sorted(p for p in here.iterdir() if p.is_dir()):
         inc = dfp / "xc8" / "pic" / "include" / "proc" / f"{pack.name}.inc"
@@ -40,7 +41,7 @@ def main():
             continue
         symbols, macros = parse(inc)
         out = {
-            "source": f"Microchip PIC16Fxxx_DFP {version}, xc8/pic/include/proc/{inc.name}; Copyright (c) Microchip Technology Inc.",
+            "source": f"Microchip {family} {version}, xc8/pic/include/proc/{inc.name}; Copyright (c) Microchip Technology Inc.",
             "license": "Apache-2.0",
             "symbols": symbols,
             "macros": macros,

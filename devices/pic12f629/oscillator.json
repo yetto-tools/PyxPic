@@ -1,16 +1,17 @@
 {
   "schema_version": 1,
   "sources": [
-    "EDC del DFP (PIC12F629.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."
+    "Copiado de PIC12F675: el mismo datasheet (DS41190 cubre PIC12F629/675)",
+    "EDC del DFP (PIC12F675.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."
   ],
   "internal": {
     "fosc": "INTRCIO",
     "reset_hz": 4000000,
-    "reset_ircf": 0,
+    "reset_ircf": 6,
     "frequencies": [
       {
         "hz": 4000000,
-        "ircf": 0
+        "ircf": 6
       }
     ]
   },

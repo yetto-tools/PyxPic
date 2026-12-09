@@ -109,20 +109,31 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
         }
         pack.config.apply(&mut config, name, value)?;
     }
+    let abi_base = d.common.start.0 as u16 & 0x7F;
     Ok(pyxpic_pic14::Options {
         device: pack.device.name.clone(),
         program_words: pack.memory.program.words,
         clocks_per_cycle: pack.device.cpu.clocks_per_instruction,
-        // cada rango sin la zona comun (70h-7Fh y sus espejos), que usa la ABI
+        // cada rango de RAM sin el bloque de 16 bytes de la ABI, que esta al inicio de la zona comun (70h-7Fh y sus espejos; 20h-2Fh si toda la RAM es comun)
         ram: d
             .gpr
             .iter()
-            .map(|r| {
-                let common = d.common.start.0 & 0x7F;
-                let end = if r.end.0 & 0x7F >= common { (r.end.0 & !0x7F) | (common - 1) } else { r.end.0 };
-                (r.start.0 as u16, end as u16)
+            .flat_map(|r| {
+                let (lo, hi) = (r.start.0 as u16, r.end.0 as u16);
+                let bank = lo & !0x7F;
+                let abi = (bank | abi_base, bank | (abi_base + pyxpic_pic14::ABI_BYTES - 1));
+                let mut parts = Vec::new();
+                if lo < abi.0 {
+                    parts.push((lo, hi.min(abi.0 - 1)));
+                }
+                if hi > abi.1 {
+                    parts.push((lo.max(abi.1 + 1), hi));
+                }
+                parts
             })
             .collect(),
+        abi_base: abi_base as u8,
+        common: (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F),
         config,
         registers: pack.registers.clone(),
         analog_pins: analog_pins(pack),

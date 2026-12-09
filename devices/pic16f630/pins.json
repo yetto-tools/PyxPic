@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "name": "PDIP14",
+      "pin_count": 14,
+      "source": "EDC del DFP (PIC16F630.PIC, PinList): numeracion en el orden del EDC; comprueba el encapsulado con el datasheet",
+      "pins": [
+        {
+          "number": 1,
+          "name": "VDD",
+          "power": true
+        },
+        {
+          "number": 2,
+          "name": "RA5",
+          "port": "A",
+          "bit": 5,
+          "functions": [
+            "T1CKI",
+            "OSC1",
+            "CLKIN"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "RA4",
+          "port": "A",
+          "bit": 4,
+          "functions": [
+            "T1G",
+            "OSC2",
+            "CLKOUT"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "RA3",
+          "port": "A",
+          "bit": 3,
+          "input_only": true,
+          "functions": [
+            "MCLR",
+            "VPP"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "RC5",
+          "port": "C",
+          "bit": 5
+        },
+        {
+          "number": 6,
+          "name": "RC4",
+          "port": "C",
+          "bit": 4
+        },
+        {
+          "number": 7,
+          "name": "RC3",
+          "port": "C",
+          "bit": 3
+        },
+        {
+          "number": 8,
+          "name": "RC2",
+          "port": "C",
+          "bit": 2
+        },
+        {
+          "number": 9,
+          "name": "RC1",
+          "port": "C",
+          "bit": 1
+        },
+        {
+          "number": 10,
+          "name": "RC0",
+          "port": "C",
+          "bit": 0
+        },
+        {
+          "number": 11,
+          "name": "RA2",
+          "port": "A",
+          "bit": 2,
+          "functions": [
+            "COUT",
+            "T0CKI",
+            "INT"
+          ]
+        },
+        {
+          "number": 12,
+          "name": "RA1",
+          "port": "A",
+          "bit": 1,
+          "functions": [
+            "CIN-",
+            "ICSPCLK"
+          ]
+        },
+        {
+          "number": 13,
+          "name": "RA0",
+          "port": "A",
+          "bit": 0,
+          "functions": [
+            "CIN+",
+            "ICSPDAT"
+          ]
+        },
+        {
+          "number": 14,
+          "name": "VSS",
+          "power": true
+        }
+      ]
+    }
+  ]
+}

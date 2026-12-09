@@ -33,6 +33,7 @@ Los tipos más anchos que 8 bits se compilan con secuencias nativas (cadenas de 
 - Los globales se inicializan con constantes (`MOVLW k` / `MOVWF f`) en el arranque; no hay copia desde flash.
 - Reparto de la RAM común `70h–7Fh` (16 bytes): `70h W_TEMP`, `71h STATUS_TEMP`, `72h PCLATH_TEMP`, `73h FSR_TEMP` (la interrupcion lo usa para guardar `FSR` solo si ella o algo que llama usa arreglos);
   `74h–7Fh` libres para temporales calientes del compilador.
+  Es un bloque de 16 bytes al inicio de la zona común que declara el Device Pack (`memory.json`, `data.common`): en el PIC12F675 y el PIC12F629, cuya RAM (`20h–5Fh`, espejo en `A0h`) es toda común, el bloque es `20h–2Fh` y la RAM del programa empieza en `30h`. Los desplazamientos son los mismos.
 
 ## 4. Convención de llamada
 

@@ -1,6 +1,6 @@
 """Genera devices/<pic>/mpasm.json: los nombres de configuracion de MPASM (`_WDT_OFF`, `_INTRC_OSC_NOCLKOUT`...) y a que ajuste de PIC-AS equivalen (#56).
 
-    python devices/mpasm_from_dfp.py <carpeta del DFP PIC16Fxxx>
+    python devices/mpasm_from_dfp.py <carpeta del DFP, con xc8/ dentro> [nombre del DFP, p. ej. PIC10-12Fxxx_DFP]
 
 Sale del archivo EDC del dispositivo (edc/<PIC>.PIC) del Device Family Pack de Microchip, que se distribuye bajo la licencia Apache 2.0
 (ver devices/NOTICE-xc_inc.md). Para cada valor de cada ajuste se anotan los alias heredados (`LegacyAlias`) y el nombre que MPASM deriva
@@ -56,6 +56,7 @@ def leer(edc):
 def main():
     dfp = pathlib.Path(sys.argv[1])
     version = dfp.name
+    family = sys.argv[2] if len(sys.argv) > 2 else "PIC16Fxxx_DFP"  # p. ej. PIC10-12Fxxx_DFP
     aqui = pathlib.Path(__file__).parent
     for pack in sorted(p for p in aqui.iterdir() if p.is_dir()):
         edc = dfp / "edc" / f"{pack.name.upper()}.PIC"
@@ -64,7 +65,7 @@ def main():
             continue
         alias = leer(edc)
         salida = {
-            "source": f"Microchip PIC16Fxxx_DFP {version}, edc/{edc.name} (LegacyAlias y nombres derivados); Copyright (c) Microchip Technology Inc.",
+            "source": f"Microchip {family} {version}, edc/{edc.name} (LegacyAlias y nombres derivados); Copyright (c) Microchip Technology Inc.",
             "license": "Apache-2.0",
             "config": dict(sorted(alias.items())),
         }

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "name": "PIC16F630",
+  "vendor": "Microchip",
+  "family": "PIC16 mid-range (PIC14)",
+  "cpu": {
+    "core": "pic14",
+    "data_bits": 8,
+    "instruction_bits": 14,
+    "instruction_count": 35,
+    "max_clock_hz": 20000000,
+    "clocks_per_instruction": 4,
+    "default_clock_hz": 4000000,
+    "vdd_min_uv": 2000000,
+    "vdd_max_uv": 5500000
+  },
+  "io_pins": 11,
+  "peripherals": {
+    "eeprom_bytes": 128,
+    "timers_8bit": 1,
+    "timers_16bit": 1,
+    "comparators": 1
+  },
+  "pyxpic": {
+    "support_level": "experimental",
+    "max_int_bits": 32
+  },
+  "sources": [
+    "EDC del DFP de Microchip: Microchip.PIC16Fxxx_DFP.1.9.176.atpack (edc/PIC16F630.PIC)",
+    "Generado por devices/pack_from_dfp.py. El EDC no trae paginas del datasheet, frecuencia maxima ni tension de alimentacion: max_clock_hz (20 MHz), default_clock_hz (4 MHz) y vdd_min_uv/vdd_max_uv son los tipicos de la gama y hay que confirmarlos con el datasheet del chip. peripherals.json se dedujo de los registros."
+  ]
+}

@@ -523,7 +523,7 @@ impl<'a> Parser<'a> {
                 if matches!(self.peek(), T::Dot) {
                     let upper = name.to_ascii_uppercase();
                     let port = upper.strip_prefix("PIN").unwrap_or(&upper);
-                    if port.len() == 1 && matches!(port.as_bytes()[0], b'A'..=b'E') && matches!(self.peek_at(1), T::Int(_)) {
+                    if port.len() == 1 && matches!(port.as_bytes()[0], b'A'..=b'E' | b'G') && matches!(self.peek_at(1), T::Int(_)) {
                         self.bump();
                         let T::Int(bit) = self.bump().t else { unreachable!() };
                         if bit > 7 {

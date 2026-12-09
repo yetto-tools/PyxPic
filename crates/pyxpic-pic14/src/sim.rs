@@ -360,7 +360,7 @@ impl Sim {
 
     /// Nivel del pin del puerto `port` ('A'..'E'), bit `bit`: `None` si es entrada (alta impedancia).
     pub fn pin(&self, port: char, bit: u8) -> Option<bool> {
-        let off = 5 + (port as u8 - b'A') as usize; // PORTA=05h ... PORTE=09h
+        let off = if port == 'G' { 5 } else { 5 + (port as u8 - b'A') as usize }; // GPIO=05h; PORTA=05h ... PORTE=09h
         let tris = self.ram[0x80 + off];
         (tris >> bit & 1 == 0).then(|| self.ram[off] >> bit & 1 == 1)
     }

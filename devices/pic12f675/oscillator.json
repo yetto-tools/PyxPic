@@ -6,11 +6,11 @@
   "internal": {
     "fosc": "INTRCIO",
     "reset_hz": 4000000,
-    "reset_ircf": 0,
+    "reset_ircf": 6,
     "frequencies": [
       {
         "hz": 4000000,
-        "ircf": 0
+        "ircf": 6
       }
     ]
   },

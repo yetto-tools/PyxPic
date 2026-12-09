@@ -162,7 +162,11 @@ fn implicit(name: &str) -> Option<(char, u32)> {
 fn pin_name_of(name: &str) -> Option<(char, u8)> {
     let u = name.to_ascii_uppercase();
     let b = u.as_bytes();
-    (b.len() == 3 && b[0] == b'R' && matches!(b[1], b'A'..=b'E') && matches!(b[2], b'0'..=b'7')).then(|| (b[1] as char, b[2] - b'0'))
+    // RB0, RG0 y, en los PIC12F6xx, GP0 (el puerto GP se llama `G`)
+    if b.len() == 3 && b[0] == b'G' && b[1] == b'P' && matches!(b[2], b'0'..=b'7') {
+        return Some(('G', b[2] - b'0'));
+    }
+    (b.len() == 3 && b[0] == b'R' && matches!(b[1], b'A'..=b'E' | b'G') && matches!(b[2], b'0'..=b'7')).then(|| (b[1] as char, b[2] - b'0'))
 }
 
 impl<'a> Lw<'a> {
@@ -217,7 +221,11 @@ impl<'a> Lw<'a> {
     }
 
     fn pin_ident(p: (char, u8)) -> String {
-        format!("R{}{}", p.0, p.1)
+        if p.0 == 'G' {
+            format!("GP{}", p.1) // el GPIO de los PIC12F6xx
+        } else {
+            format!("R{}{}", p.0, p.1)
+        }
     }
     fn err(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
         self.d.error(code, span, msg);
@@ -263,7 +271,7 @@ impl<'a> Lw<'a> {
     /// `RE5 no existe en PIC16F887: el puerto E tiene RE0, RE1, RE2, RE3`.
     fn missing_pin_msg(&self, p: (char, u8)) -> String {
         let ident = Self::pin_ident(p);
-        let same_port: Vec<String> = self.dev_pins.iter().flat_map(|m| m.keys()).filter(|k| k.as_bytes().get(1) == Some(&(p.0 as u8))).cloned().collect();
+        let same_port: Vec<String> = self.dev_pins.iter().flat_map(|m| m.keys()).filter(|k| k.as_bytes().get(if p.0 == 'G' { 0 } else { 1 }) == Some(&(p.0 as u8))).cloned().collect();
         if same_port.is_empty() {
             format!("{ident} no existe en {}: este dispositivo no tiene puerto {}", self.device, p.0)
         } else {
@@ -1536,6 +1544,8 @@ impl<'a> Lw<'a> {
                 return;
             }
             self.pins.insert(key, (*p, *b));
+        } else if let Some(p) = (if let BExprKind::Name(n) = &value.kind { pin_name_of(n) } else { None }).filter(|p| self.device_has(*p)) {
+            self.pins.insert(key, p); // SYMBOL led = RB0 o GP0
         } else if let Some(v) = self.const_eval(value) {
             self.consts.insert(key, v);
         } else if let BExprKind::Name(n) = &value.kind {

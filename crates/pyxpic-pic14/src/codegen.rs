@@ -36,28 +36,31 @@ const BIT_Z: u8 = 2;
 const BIT_RP0: u8 = 5;
 const BIT_RP1: u8 = 6;
 const BIT_IRP: u8 = 7;
-/// Zona comun 70h-7Fh (visible en todos los bancos): contexto de la ISR, temporales y retorno de 16 bits.
-const W_TEMP: u8 = 0x70;
-const STATUS_TEMP: u8 = 0x71;
-const PCLATH_TEMP: u8 = 0x72;
+/// Bloque de 16 bytes de la ABI dentro de la zona comun (visible en todos los bancos): contexto de la ISR, temporales y retorno de 16 bits.
+/// Empieza en `Options::abi_base` (70h en los PIC16 de 4 bancos; 20h en el PIC12F675, donde toda la RAM es comun). Desplazamientos:
+const W_TEMP: u8 = 0;
+const STATUS_TEMP: u8 = 1;
+const PCLATH_TEMP: u8 = 2;
 /// FSR de la interrupcion (solo si la interrupcion usa arreglos); FSR esta en 04h en todos los bancos.
-const FSR_TEMP: u8 = 0x73;
+const FSR_TEMP: u8 = 3;
 const FSR: u8 = 0x04;
 const INDF: u8 = 0x00;
-const SCRATCH_MAIN: u8 = 0x74; // 74h-77h
-const SCRATCH_ISR: u8 = 0x78; // 78h-7Bh
-const RETV_MAIN: u8 = 0x7C;
-const RETV_ISR: u8 = 0x7D;
+const SCRATCH_MAIN: u8 = 4; // 4 bytes
+const SCRATCH_ISR: u8 = 8; // 4 bytes
+const RETV_MAIN: u8 = 12;
+const RETV_ISR: u8 = 13;
+/// Tamano del bloque de la ABI.
+pub const ABI_BYTES: u16 = 16;
 const PAGE_WORDS: usize = 2048;
-/// PORTA..PORTE estan en 05h-09h (banco 0) y TRISA..TRISE en 85h-89h (banco 1): mismo desplazamiento de 7 bits.
-/// ANSEL=188h y ANSELH=189h (banco 3). DS40001291H p.27-29. TODO: sacarlos del Device Pack (registers.json, #22).
-const ANSEL: u8 = 0x08;
-const ANSELH: u8 = 0x09;
+/// PORTA..PORTE estan en 05h-09h (banco 0) y TRISA..TRISE en 85h-89h (banco 1): mismo desplazamiento de 7 bits. ANSEL y ANSELH salen del Device Pack.
 
-/// (registro de 7 bits de PORTx/TRISx, bit) de un pin; solo puertos A-E del PIC16F88x.
+/// (registro de 7 bits de PORTx/TRISx, bit) de un pin; puertos A-E y el GPIO de los PIC12F6xx (`GP`, que el Device Pack llama `G`: GPIO=05h, TRISIO=85h).
 fn port_reg(p: &Pin) -> Result<(u8, u8), CodegenError> {
+    if p.port == 'G' && p.bit <= 7 {
+        return Ok((0x05, p.bit));
+    }
     if !('A'..='E').contains(&p.port) || p.bit > 7 {
-        return unsupported(format!("el pin {} (el backend PIC16F88x solo maneja los puertos A a E, bits 0-7)", p.name));
+        return unsupported(format!("el pin {} (el backend solo maneja los puertos A a E y GP, bits 0-7)", p.name));
     }
     Ok((0x05 + (p.port as u8 - b'A'), p.bit))
 }
@@ -136,6 +139,10 @@ pub struct Options {
     pub registers: pyxpic_device::Registers,
     /// Pin de cada canal analogico `ANn` -> (puerto, bit), del Device Pack: el ADC pone su TRIS en entrada.
     pub analog_pins: BTreeMap<u8, (char, u8)>,
+    /// Direccion (7 bits) del primer byte del bloque de 16 bytes de la ABI, dentro de la zona comun: 0x70 salvo en los PIC cuya RAM es toda comun.
+    pub abi_base: u8,
+    /// Zona comun (7 bits, inclusiva): sus bytes se leen igual desde todos los bancos y no necesitan cambio de banco.
+    pub common: (u8, u8),
     /// Locales y temporales que no estan vivos a la vez comparten RAM (#26). Sin esto cada uno tiene su byte (para comparar).
     pub overlay: bool,
     /// Generar `Compiled::debug`. No cambia el codigo.
@@ -181,6 +188,8 @@ impl Default for Options {
             clocks_per_cycle: 4,
             registers: builtin_registers(),
             analog_pins: builtin_analog_pins(),
+            abi_base: 0x70,
+            common: (0x70, 0x7F),
             overlay: true,
             debug: false,
         }
@@ -188,7 +197,7 @@ impl Default for Options {
 }
 
 /// Dispositivos para los que el backend conoce el mapa de registros (PORTx, TRISx, ANSEL...).
-const SUPPORTED_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A", "PIC16F876A"];
+const SUPPORTED_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A", "PIC16F876A", "PIC12F675", "PIC12F629", "PIC12F635", "PIC12F683"];
 
 /// `CMCON` con `CM<2:0> = 111`: comparadores apagados y RA0-RA3 digitales (PIC16F628A, DS40044G p.63-64).
 const CMCON_COMPARATORS_OFF: u8 = 0x07;
@@ -806,6 +815,8 @@ struct Gen<'a> {
     rt_order: Vec<(bool, u8, usize)>,
     /// Al emitir una rutina, el contexto al que pertenece (su memoria de trabajo).
     force_isr: Option<bool>,
+    abi: u8,
+    common: (u8, u8),
     /// Programa de mas de una pagina de 2048 palabras: cada llamada entre funciones carga PCLATH (docs/abi-pic14.md, 4).
     multi: bool,
     /// Depuracion: los conjuntos de locales vivos que marcan los `Item::Live` (funcion, indices de local).
@@ -832,14 +843,14 @@ impl<'a> Gen<'a> {
 
     /// Prologo de una interrupcion (p.219): W y STATUS a la RAM comun, PCLATH, y banco 0 / IRP = 0.
     fn isr_prologue(&mut self) {
-        self.asm.i(Movwf(W_TEMP));
+        self.asm.i(Movwf(self.abi + W_TEMP));
         self.asm.i(Swapf(STATUS, W));
-        self.asm.i(Movwf(STATUS_TEMP));
+        self.asm.i(Movwf(self.abi + STATUS_TEMP));
         self.asm.i(Movf(PCLATH, W));
-        self.asm.i(Movwf(PCLATH_TEMP));
+        self.asm.i(Movwf(self.abi + PCLATH_TEMP));
         if self.saves_fsr {
             self.asm.i(Movf(FSR, W));
-            self.asm.i(Movwf(FSR_TEMP));
+            self.asm.i(Movwf(self.abi + FSR_TEMP));
         }
         self.asm.i(Clrf(PCLATH));
         self.asm.i(Bcf(STATUS, BIT_RP0));
@@ -852,11 +863,11 @@ impl<'a> Gen<'a> {
     }
 
     fn scratch(&self) -> u16 {
-        u16::from(if self.in_isr() { SCRATCH_ISR } else { SCRATCH_MAIN })
+        u16::from(self.abi + if self.in_isr() { SCRATCH_ISR } else { SCRATCH_MAIN })
     }
 
     fn retv(&self) -> u16 {
-        u16::from(if self.in_isr() { RETV_ISR } else { RETV_MAIN })
+        u16::from(self.abi + if self.in_isr() { RETV_ISR } else { RETV_MAIN })
     }
 
     fn place_addr(&self, p: Place) -> u16 {
@@ -897,7 +908,7 @@ impl<'a> Gen<'a> {
     /// No se usa dentro de `banked`, que ya tiene otro banco seleccionado.
     fn mem(&mut self, addr: u16, op: impl FnOnce(u8) -> Inst) {
         let (bank, f) = (((addr >> 7) & 3) as u8, (addr & 0x7F) as u8);
-        self.asm.items.push(if bank == 0 || f >= W_TEMP { Item::Inst(op(f)) } else { Item::Data(bank, op(f)) });
+        self.asm.items.push(if bank == 0 || (self.common.0..=self.common.1).contains(&f) { Item::Inst(op(f)) } else { Item::Data(bank, op(f)) });
     }
 
     fn ld(&mut self, b: B) {
@@ -1235,26 +1246,54 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
+    /// Pasa a digitales los canales analogicos de las mascaras `lo` (AN0-7, ANSEL) y `hi` (AN8-13, ANSELH): el Device Pack dice donde esta cada
+    /// registro (banco 3 en el PIC16F887, banco 1 en los PIC12F6xx). Sin ANSEL los elige ADCON1 (PIC16F876A) o, sin ADC, los comparadores (PIC16F628A);
+    /// con ANSEL y comparadores (PIC12F675) se apagan tambien: tras el reset sus entradas no son de E/S digital. Siempre vuelve al banco 0.
+    fn digitize(&mut self, lo: u8, hi: u8) -> Result<(), CodegenError> {
+        if self.registers.get("ANSEL").is_none() {
+            if self.registers.get("ADCON1").is_some() {
+                self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
+            } else {
+                let cmcon = self.reg_bank0("CMCON")?;
+                self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
+                self.asm.i(Movwf(cmcon));
+            }
+            return Ok(());
+        }
+        let mut regs: Vec<(u16, u8)> = Vec::new();
+        for (name, mask) in [("ANSEL", lo), ("ANSELH", hi)] {
+            if mask != 0 {
+                regs.push((self.reg_addr(name)?, mask));
+            }
+        }
+        let mut i = 0;
+        while i < regs.len() {
+            let bank = regs[i].0 >> 7;
+            let n = regs[i..].iter().take_while(|r| r.0 >> 7 == bank).count();
+            let group = regs[i..i + n].to_vec();
+            self.banked(group[0].0, |g, _| {
+                for (a, m) in group {
+                    g.clear_mask((a & 0x7F) as u8, m);
+                }
+            });
+            i += n;
+        }
+        if let Some(name) = ["CMCON", "CMCON0"].into_iter().find(|n| self.registers.get(n).is_some()) {
+            let cmcon = self.reg_bank0(name)?;
+            self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
+            self.asm.i(Movwf(cmcon));
+        }
+        Ok(())
+    }
+
     /// Pasa el pin a digital (si era analogico) y fija su direccion. Los TRIS estan en el banco 1 y
     /// ANSEL/ANSELH en el banco 3; siempre se vuelve al banco 0 (invariante de la ABI).
     fn pin_cfg(&mut self, pin: usize, output: bool) -> Result<(), CodegenError> {
         let p = &self.m.pins[pin];
         let (reg, bit) = port_reg(p)?;
-        if p.analog.is_some() && self.registers.get("ANSEL").is_none() && self.registers.get("ADCON1").is_some() {
-            // sin ANSEL y con ADC (PIC16F876A): tras el reset los pines ANn son analogicos y los elige ADCON1
-            self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
-        } else if p.analog.is_some() && self.registers.get("ANSEL").is_none() {
-            // sin ANSEL, los pines analogicos son entradas de los comparadores: se apagan los dos
-            let cmcon = self.reg_bank0("CMCON")?;
-            self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
-            self.asm.i(Movwf(cmcon));
-        } else if let Some(an) = p.analog {
-            let (r, b) = if an < 8 { (ANSEL, an) } else { (ANSELH, an - 8) };
-            self.asm.i(Bsf(STATUS, BIT_RP0));
-            self.asm.i(Bsf(STATUS, BIT_RP1));
-            self.asm.i(Bcf(r, b));
-            self.asm.i(Bcf(STATUS, BIT_RP0));
-            self.asm.i(Bcf(STATUS, BIT_RP1));
+        if let Some(an) = p.analog {
+            let (lo, hi) = if an < 8 { (1 << an, 0) } else { (0, 1 << (an - 8)) };
+            self.digitize(lo, hi)?;
         }
         self.asm.i(Bsf(STATUS, BIT_RP0));
         self.asm.i(if output { Bcf(reg, bit) } else { Bsf(reg, bit) });
@@ -1274,23 +1313,8 @@ impl<'a> Gen<'a> {
         }
         let analog: Vec<u8> = ps.iter().filter_map(|p| p.analog).collect();
         if !analog.is_empty() {
-            if self.registers.get("ANSEL").is_none() && self.registers.get("ADCON1").is_some() {
-                self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
-            } else if self.registers.get("ANSEL").is_none() {
-                let cmcon = self.reg_bank0("CMCON")?;
-                self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
-                self.asm.i(Movwf(cmcon));
-            } else {
-                // ANSEL (canales 0-7) y ANSELH (8-13) estan en el banco 3: una mascara por registro
-                let (lo, hi) = analog.iter().fold((0u8, 0u8), |(lo, hi), &an| if an < 8 { (lo | 1 << an, hi) } else { (lo, hi | 1 << (an - 8)) });
-                self.asm.i(Bsf(STATUS, BIT_RP0));
-                self.asm.i(Bsf(STATUS, BIT_RP1));
-                for (r, mask) in [(ANSEL, lo), (ANSELH, hi)] {
-                    self.clear_mask(r, mask);
-                }
-                self.asm.i(Bcf(STATUS, BIT_RP0));
-                self.asm.i(Bcf(STATUS, BIT_RP1));
-            }
+            let (lo, hi) = analog.iter().fold((0u8, 0u8), |(lo, hi), &an| if an < 8 { (lo | 1 << an, hi) } else { (lo, hi | 1 << (an - 8)) });
+            self.digitize(lo, hi)?;
         }
         self.asm.i(Bsf(STATUS, BIT_RP0));
         if output {
@@ -1565,15 +1589,15 @@ impl<'a> Gen<'a> {
         if self.f().is_interrupt {
             // restaura PCLATH, STATUS (con los bits de banco) y W sin alterar STATUS (ejemplo 14-1, p.219)
             if self.saves_fsr {
-                self.asm.i(Movf(FSR_TEMP, W));
+                self.asm.i(Movf(self.abi + FSR_TEMP, W));
                 self.asm.i(Movwf(FSR));
             }
-            self.asm.i(Movf(PCLATH_TEMP, W));
+            self.asm.i(Movf(self.abi + PCLATH_TEMP, W));
             self.asm.i(Movwf(PCLATH));
-            self.asm.i(Swapf(STATUS_TEMP, W));
+            self.asm.i(Swapf(self.abi + STATUS_TEMP, W));
             self.asm.i(Movwf(STATUS));
-            self.asm.i(Swapf(W_TEMP, F));
-            self.asm.i(Swapf(W_TEMP, W));
+            self.asm.i(Swapf(self.abi + W_TEMP, F));
+            self.asm.i(Swapf(self.abi + W_TEMP, W));
             self.asm.i(Retfie);
         } else {
             self.asm.i(Return);
@@ -1591,7 +1615,7 @@ impl<'a> Gen<'a> {
             self.registers.registers.iter().filter(|r| r.physical).map(|r| crate::asm::EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
         let (syms, macros) = crate::asm::xc_inc(&regs);
         let mut ext: BTreeMap<String, i64> = syms.clone();
-        ext.insert("RETV".into(), RETV_MAIN as i64);
+        ext.insert("RETV".into(), i64::from(self.abi + RETV_MAIN));
         let reserved = |n: &str| (n == "RETV" || syms.contains_key(n) || macros.contains_key(n)) && a.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == n);
         let mut clashes = Vec::new();
         for (i, g) in m.globals.iter().enumerate() {
@@ -1732,8 +1756,9 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     if opts.ram.first().is_none_or(|r| r.0 >> 7 != 0) {
         return Err(CodegenError::Device("falta el rango de RAM del banco 0".into()));
     }
-    if let Some(&(a, z)) = opts.ram.iter().find(|&&(a, z)| a > z || a >> 7 != z >> 7 || z & 0x7F >= u16::from(W_TEMP) || z > 0x1FF) {
-        return Err(CodegenError::Device(format!("rango de RAM invalido {a:#x}-{z:#x}: debe estar dentro de un banco y terminar antes de la zona comun que usa la ABI ({W_TEMP:#x})")));
+    let abi = (u16::from(opts.abi_base), u16::from(opts.abi_base) + ABI_BYTES - 1);
+    if let Some(&(a, z)) = opts.ram.iter().find(|&&(a, z)| a > z || a >> 7 != z >> 7 || (a & 0x7F <= abi.1 && z & 0x7F >= abi.0) || z > 0x1FF) {
+        return Err(CodegenError::Device(format!("rango de RAM invalido {a:#x}-{z:#x}: debe estar dentro de un banco y no tocar el bloque de la ABI ({:#x}-{:#x})", abi.0, abi.1)));
     }
     let main = m.functions.iter().position(|f| f.name == "main").ok_or(CodegenError::NoMain)?;
     let isrs: Vec<usize> = (0..m.functions.len()).filter(|&i| m.functions[i].is_interrupt).collect();
@@ -1760,6 +1785,8 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         fn_labels: HashMap::new(),
         isr_ctx,
         saves_fsr,
+        abi: opts.abi_base,
+        common: opts.common,
         cur: main,
         clock_hz: m.clock_hz,
         cpc: opts.clocks_per_cycle,

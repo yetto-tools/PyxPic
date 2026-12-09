@@ -582,7 +582,7 @@ def oscilador(chip, regs, pins, cfg):
     return {
         "schema_version": 1,
         "sources": [f"EDC del DFP ({chip.name}.PIC): valores de FOSC. Sin OSCCON: el oscilador interno es de 4 MHz fijos (se calibra con OSCCAL). Los limites de frecuencia de cada modo son los tipicos de la gama; confirmalos con el datasheet."],
-        "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 0, "frequencies": [{"hz": 4000000, "ircf": 0}]},
+        "internal": {"fosc": interno[0], "reset_hz": 4000000, "reset_ircf": 6, "frequencies": [{"hz": 4000000, "ircf": 6}]},
         "modes": modos,
         "clock_output": [],
     }
