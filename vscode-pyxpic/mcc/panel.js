@@ -28,7 +28,10 @@ function register(vscode, context, deps = {}) {
 
   // la huella de los .atpack del último catálogo: si alguien pega o borra un pack, la siguiente lectura lo nota
   let catalogSignature;
-  const loadCatalog = (force) => {
+  // los packs que el usuario dejó de usar (pyxpic.dfpDisabled) no ofrecen sus PIC; el catálogo completo sigue en la caché
+  const disabledPacks = () => vscode.workspace.getConfiguration("pyxpic").get("dfpDisabled", []);
+  const loadCatalog = (force) => rawCatalog(force).then((result) => catalog.applyPackUse(result, disabledPacks()));
+  const rawCatalog = (force) => {
     const now = catalog.packSignature(packFolders());
     if (catalogPromise && !force && now !== catalogSignature) force = true;
     if (!catalogPromise || force) {
@@ -71,25 +74,48 @@ function register(vscode, context, deps = {}) {
     return true;
   }
 
-  /** «Device Family Packs de Microchip…»: qué packs se usan, de dónde y qué hacer para cambiarlos. */
+  /**
+   * «Device Family Packs de Microchip…»: qué packs se usan y de dónde. Elegir un pack lo pasa de «en uso» a «sin usar» (y al
+   * revés): el selector se vuelve a abrir con el cambio, y los PIC de un pack sin usar dejan de ofrecerse.
+   */
   async function managePacks() {
-    const { devices, packs } = await loadCatalog();
-    const count = (pack) => devices.filter((d) => d.pack === pack.pack && d.version === pack.version).length;
-    const items = [
-      { label: "Packs en uso", kind: vscode.QuickPickItemKind.Separator },
-      ...packs.map((p) => ({ label: `$(package) ${p.pack} ${p.version}`, description: p.error ? `error: ${p.error}` : `${count(p)} PIC`, detail: p.file || p.dir })),
-      ...(packs.length ? [] : [{ label: "$(warning) No hay ningún .atpack", detail: `Se buscó en: ${packFolders().join("; ")}` }]),
-      { label: "Acciones", kind: vscode.QuickPickItemKind.Separator },
-      { label: "$(cloud-download) Descargar DFP de Microchip", detail: "packs.download.microchip.com: guarda el .atpack en ~/.mchp_packs o en la carpeta que elijas", action: "download" },
-      { label: "$(folder-opened) Elegir .atpack o carpeta…", detail: `Ahora: ${vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || "~/.mchp_packs y los packs de MPLAB X"}`, action: "choose" },
-      { label: "$(refresh) Volver a leer los packs", action: "refresh" },
-    ];
-    const pick = await vscode.window.showQuickPick(items, { title: "PyxPic: Device Family Packs de Microchip", placeHolder: "De estos .atpack salen los PIC, sus registros, patas, fusibles y periféricos" });
-    if (pick?.action === "download") void vscode.commands.executeCommand("pyxpic.downloadDfp");
-    else if (pick?.action === "choose") await choosePacks();
-    else if (pick?.action === "refresh") {
-      const result = await loadCatalog(true);
-      void vscode.window.showInformationMessage(`PyxPic: ${result.devices.length} PIC disponibles en ${result.packs.length} pack(s).`);
+    for (;;) {
+      const { packs } = await loadCatalog();
+      const all = await rawCatalog();
+      const count = (pack) => all.devices.filter((d) => d.pack === pack.pack && d.version === pack.version).length;
+      const row = (p, used) => ({ label: `$(${used ? "check" : "circle-large-outline"}) ${p.pack} ${p.version}`, description: p.error ? `error: ${p.error}` : `${count(p)} PIC${used ? "" : " · sin usar"}`, detail: p.file || p.dir, toggle: p });
+      const inUse = packs.filter((p) => !p.disabled);
+      const unused = packs.filter((p) => p.disabled);
+      const items = [
+        { label: `Packs en uso (${inUse.length}): elige uno para dejar de usarlo`, kind: vscode.QuickPickItemKind.Separator },
+        ...inUse.map((p) => row(p, true)),
+        ...(packs.length ? [] : [{ label: "$(warning) No hay ningún .atpack", detail: `Se buscó en: ${packFolders().join("; ")}` }]),
+        ...(unused.length ? [{ label: `Packs sin usar (${unused.length}): elige uno para usarlo`, kind: vscode.QuickPickItemKind.Separator }, ...unused.map((p) => row(p, false))] : []),
+        { label: "Acciones", kind: vscode.QuickPickItemKind.Separator },
+        { label: "$(cloud-download) Descargar DFP de Microchip", detail: "packs.download.microchip.com: guarda el .atpack en ~/.mchp_packs o en la carpeta que elijas", action: "download" },
+        { label: "$(folder-opened) Elegir .atpack o carpeta…", detail: `Ahora: ${vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || "~/.mchp_packs y los packs de MPLAB X"}`, action: "choose" },
+        { label: "$(refresh) Volver a leer los packs", action: "refresh" },
+      ];
+      const pick = await vscode.window.showQuickPick(items, { title: "PyxPic: Device Family Packs de Microchip", placeHolder: "Elige un pack para usarlo o dejar de usarlo; de los packs en uso salen los PIC, sus registros, patas, fusibles y periféricos" });
+      if (pick?.toggle) {
+        const name = pick.toggle.pack;
+        const off = new Set(disabledPacks());
+        if (!pick.toggle.disabled && inUse.length === 1) {
+          void vscode.window.showWarningMessage(`PyxPic: ${name} es el único pack en uso; activa otro antes de dejarlo.`);
+          continue;
+        }
+        if (off.has(name)) off.delete(name);
+        else off.add(name);
+        await vscode.workspace.getConfiguration("pyxpic").update("dfpDisabled", [...off], vscode.ConfigurationTarget.Global);
+        continue;
+      }
+      if (pick?.action === "download") void vscode.commands.executeCommand("pyxpic.downloadDfp");
+      else if (pick?.action === "choose") await choosePacks();
+      else if (pick?.action === "refresh") {
+        const result = await loadCatalog(true);
+        void vscode.window.showInformationMessage(`PyxPic: ${result.devices.length} PIC disponibles en ${result.packs.length} pack(s).`);
+      }
+      return;
     }
   }
 
@@ -157,7 +183,8 @@ function register(vscode, context, deps = {}) {
       return;
     }
     const stateFile = path.join(folder, S.FILE);
-    const { devices } = await loadCatalog();
+    // un proyecto que ya existe abre aunque su pack esté «sin usar»; solo los PIC nuevos se eligen entre los packs en uso
+    const devices = (await rawCatalog()).devices;
     // un proyecto que ya existe: su programa principal, su lenguaje y su PIC
     const activeFile = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
     const project = existing.detectProject(folder, activeFile);
@@ -501,7 +528,7 @@ function register(vscode, context, deps = {}) {
     vscode.commands.registerCommand("pyxpic.mcc.open", () => open()),
     vscode.commands.registerCommand("pyxpic.mcc.refreshPacks", async () => {
       await loadCatalog(true);
-      void vscode.window.showInformationMessage(`PyxPic: ${(await catalogPromise).devices.length} PIC disponibles en los DFP.`);
+      void vscode.window.showInformationMessage(`PyxPic: ${(await loadCatalog()).devices.length} PIC disponibles en los DFP.`);
     }),
     vscode.commands.registerCommand("pyxpic.mcc.packs", managePacks),
     // otra carpeta o .atpack en la configuración: el catálogo se vuelve a leer la próxima vez

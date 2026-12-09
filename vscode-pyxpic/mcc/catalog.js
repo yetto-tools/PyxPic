@@ -207,4 +207,10 @@ function pyxpicSupports(name, devicesDir) {
   return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
 }
 
-module.exports = { packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
+/** Quita del catálogo los PIC de los packs que el usuario dejó de usar (`pyxpic.dfpDisabled`, por nombre de pack) y marca esos packs. */
+function applyPackUse(result, disabled = []) {
+  const off = new Set(disabled);
+  return { ...result, packs: result.packs.map((p) => ({ ...p, disabled: off.has(p.pack) })), devices: result.devices.filter((d) => !off.has(d.pack)) };
+}
+
+module.exports = { applyPackUse, packSignature, support, ARCHS, findPacks, defaultFolders, extractEdc, catalog, family, loadEdc, loadChip, pyxpicSupports, compareVersions };
