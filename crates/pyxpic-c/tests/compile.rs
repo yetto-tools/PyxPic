@@ -1037,3 +1037,24 @@ fn a_function_shared_with_the_interrupt_behaves_like_the_xc8_build() {
         assert_eq!(run_with_interrupts(&theirs, n), [1, 3, 18, 0], "XC8, cada {n} pasos");
     }
 }
+
+/// `<float.h>`, `<iso646.h>` y `<stdnoreturn.h>` existen y valen lo que en XC8.
+#[test]
+fn the_small_standard_headers_are_there() {
+    let source = source_of(
+        r#"
+#include <float.h>
+#include <iso646.h>
+#include <stdnoreturn.h>
+noreturn void stop(void) { for (;;) {} }
+void main(void) {
+    int a = 1, b = 0;
+    PORTB = (FLT_DIG == 6 and FLT_MANT_DIG == 24 and DBL_MAX_10_EXP == 38) ? 0x55 : 0;
+    if (a and not b) PORTB |= 0x0A;
+    if (a bitand 1) PORTB ^= 0x01;
+    stop();
+}
+"#,
+    );
+    pyxpic_c::compile_object("t.c", &source, &options()).expect("los encabezados deben compilar");
+}

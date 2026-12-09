@@ -71,6 +71,7 @@ const KEYWORDS: &[&str] = &[
     "volatile",
     "while",
     "_Bool",
+    "_Noreturn",
     "__bit",
     "__int24",
     "__uint24",
@@ -206,6 +207,7 @@ impl Parser<'_> {
                 | "__int24"
                 | "__uint24"
                 | "inline"
+                | "_Noreturn"
                 | "__interrupt"
                 | "__persistent"
                 | "__near"
@@ -231,7 +233,7 @@ impl Parser<'_> {
                 "typedef" => s.is_typedef = true,
                 "const" => s.is_const = true,
                 "__persistent" => s.is_persistent = true,
-                "volatile" | "register" | "auto" | "inline" | "restrict" | "__near" | "__far" | "__ram" | "__rom" | "__reentrant" | "__nonreentrant" | "__pack" => {}
+                "volatile" | "register" | "auto" | "inline" | "_Noreturn" | "restrict" | "__near" | "__far" | "__ram" | "__rom" | "__reentrant" | "__nonreentrant" | "__pack" => {}
                 // con `-maddrqual=ignore` (el valor por omision de XC8) estos calificadores no tienen efecto y no dan error ni aviso
                 "__bank" | "__section" | "__attribute__" => {
                     self.i += 1;

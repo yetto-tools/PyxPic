@@ -92,6 +92,9 @@ fn includes(o: &Options) -> Includes {
         ("limits.h", include_str!("../include/limits.h")),
         ("math.h", include_str!("../include/math.h")),
         ("stdio.h", include_str!("../include/stdio.h")),
+        ("float.h", include_str!("../include/float.h")),
+        ("iso646.h", include_str!("../include/iso646.h")),
+        ("stdnoreturn.h", include_str!("../include/stdnoreturn.h")),
     ]
     .into_iter()
     .map(|(n, t)| (n.to_string(), t.to_string()))
