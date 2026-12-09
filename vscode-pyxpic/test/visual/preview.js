@@ -24,6 +24,9 @@ const SCENARIOS = {
   "18f4550-tqfp": { device: "pic18f4550", setup: (c, s) => { s.package = "TQFP44"; } },
   "18f452-plcc": { device: "pic18f452", setup: (c, s) => { s.package = "PLCC44"; } },
   "18f1220-qfn": { device: "pic18f1220", setup: (c, s) => { s.package = "QFN28"; } },
+  // 68 y 80 patas: 17 y 20 por lado
+  "18f6680-plcc68": { device: "pic18f6680", setup: (c, s) => { s.package = "PLCC68"; } },
+  "18f8720-tqfp80": { device: "pic18f8720", setup: (c, s) => { s.package = "TQFP80"; } },
   // PIC16 con grados de velocidad: el 16F877-04 no llega a 20 MHz en HS
   "877-grados": {
     device: "pic16f877",

@@ -391,7 +391,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .pkg-select { max-width: 50%; padding: 1px 4px; border: 1px solid var(--vscode-dropdown-border, var(--border)); border-radius: 3px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); font: 600 11px var(--mono); text-transform: none; letter-spacing: 0; }
 
 /* QFN / TQFP / PLCC: patas en los 4 lados */
-.quad { --q: 17px; --pad: 16px; display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--n) * var(--q) + 2 * var(--pad)) minmax(0, 1fr); grid-template-rows: auto calc(var(--n) * var(--q) + 2 * var(--pad)) auto; justify-content: center; margin: var(--s2) 0; }
+.quad { --q: 17px; --pad: 16px; display: grid; grid-template-columns: minmax(max-content, 1fr) calc(var(--n) * var(--q) + 2 * var(--pad)) minmax(max-content, 1fr); grid-template-rows: auto calc(var(--n) * var(--q) + 2 * var(--pad)) auto; justify-content: center; width: max-content; margin: var(--s2) auto; }
 .qside.top { grid-area: 1 / 2; padding-inline: var(--pad); display: grid; grid-template-columns: repeat(var(--n), var(--q)); align-items: end; }
 .qside.left { grid-area: 2 / 1; padding-block: var(--pad); display: grid; grid-template-rows: repeat(var(--n), var(--q)); }
 .qside.right { grid-area: 2 / 3; padding-block: var(--pad); display: grid; grid-template-rows: repeat(var(--n), var(--q)); }
@@ -418,5 +418,8 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .qnums.left { left: 3px; } .qnums.right { right: 3px; }
 .quad-name { position: absolute; inset: 0; writing-mode: horizontal-tb; transform: none; }
 .quad.dense { --q: 14px; --pad: 12px; }
+.quad.xdense { --q: 12px; --pad: 10px; }
+.quad.xdense .pkg-pin .pbox { width: 12px; height: 8px; }
+.quad.xdense .pkg-pin.top .pbox, .quad.xdense .pkg-pin.bottom .pbox { width: 8px; height: 12px; }
 .quad .pkg-pin.left .pname, .quad .pkg-pin.right .pname { font-size: 10px; }
 .quad.dense .pkg-pin.top .pname, .quad.dense .pkg-pin.bottom .pname { font-size: 10px; }

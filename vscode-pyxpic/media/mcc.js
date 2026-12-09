@@ -263,8 +263,9 @@
     // el punto de la pata 1: arriba a la izquierda en QFN/TQFP, en el centro de arriba en PLCC
     const first = top.findIndex((p) => p.pin === 1);
     const dot = first >= 0 ? `left:calc(var(--pad) + (${first} + .5) * var(--q) - 3px);top:14px` : "left:16px;top:calc(var(--pad) + 5px)";
-    // con 10 o más patas por lado el paso baja para que los nombres de los lados quepan en el panel
-    return `<div class="quad${n >= 10 ? " dense" : ""}" style="--n:${n}">
+    // con 10 o más patas por lado el paso baja para que los nombres de los lados quepan en el panel; con 15 o más
+    // (PLCC68, TQFP64/80) baja otra vez y, si aún no cabe, fitQuad() reduce el dibujo entero
+    return `<div class="quad${n >= 15 ? " dense xdense" : n >= 10 ? " dense" : ""}" style="--n:${n}">
         <div class="qside top">${top.map((p) => pin(p, "top")).join("")}</div>
         <div class="qside left">${left.map((p) => pin(p, "left")).join("")}</div>
         <div class="qbody"><span class="dot" style="${dot}"></span>
@@ -346,7 +347,20 @@
       if (s) [el.scrollTop, el.scrollLeft] = s;
     }
     if (focused) app.querySelector(focused)?.focus();
+    fitQuad();
   }
+
+  /** TQFP80/PLCC68: si el dibujo no cabe en el ancho del panel, se reduce entero (nombres de los lados incluidos). */
+  function fitQuad() {
+    const quadEl = app.querySelector(".package .quad");
+    if (!quadEl) return;
+    quadEl.style.zoom = "";
+    const parent = getComputedStyle(quadEl.parentElement);
+    const room = quadEl.parentElement.clientWidth - parseFloat(parent.paddingLeft) - parseFloat(parent.paddingRight);
+    const width = quadEl.offsetWidth;
+    if (room > 0 && width > room) quadEl.style.zoom = String(room / width);
+  }
+  window.addEventListener("resize", fitQuad);
 
   function valueOf(el) {
     switch (el.dataset.type) {
