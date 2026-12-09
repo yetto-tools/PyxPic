@@ -466,3 +466,18 @@ test("16F628A y 16F88: SSOP20 y QFN28 de los diagramas de sus datasheets", () =>
   const c88 = chip("pic16f88");
   assert.equal(c88.packages.find((p) => p.name === "QFN28").pins.find((p) => p.pin === 23).name, "RA0");
 });
+
+test("packs sin usar: sus PIC no se ofrecen y el pack queda marcado (pyxpic.dfpDisabled)", () => {
+  const catalog = require("../mcc/catalog");
+  const result = {
+    packs: [{ pack: "PIC16Fxxx_DFP", version: "1.9.176" }, { pack: "PIC18Fxxxx_DFP", version: "1.8.178" }],
+    devices: [{ name: "PIC16F887", pack: "PIC16Fxxx_DFP" }, { name: "PIC18F4550", pack: "PIC18Fxxxx_DFP" }, { name: "PIC18F452", pack: "PIC18Fxxxx_DFP" }],
+  };
+  const none = catalog.applyPackUse(result, []);
+  assert.equal(none.devices.length, 3);
+  assert.deepEqual(none.packs.map((p) => p.disabled), [false, false]);
+  const off = catalog.applyPackUse(result, ["PIC18Fxxxx_DFP"]);
+  assert.deepEqual(off.devices.map((d) => d.name), ["PIC16F887"]);
+  assert.deepEqual(off.packs.map((p) => [p.pack, p.disabled]), [["PIC16Fxxx_DFP", false], ["PIC18Fxxxx_DFP", true]]);
+  assert.equal(result.devices.length, 3, "el catálogo completo no se modifica");
+});

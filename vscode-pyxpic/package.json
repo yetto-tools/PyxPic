@@ -1,8 +1,8 @@
 {
   "name": "pyxpic-ide",
   "displayName": "PyxPic IDE",
-  "description": "v0.1.66 · Comprueba, compila y graba programas PyxPic desde VS Code.",
-  "version": "0.1.66",
+  "description": "v0.1.67 · Comprueba, compila y graba programas PyxPic desde VS Code.",
+  "version": "0.1.67",
   "publisher": "pyxpic",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -126,6 +126,7 @@
         "pyxpic.cAsmCompiler": { "type": "string", "enum": ["ask", "pyxpic", "xc8"], "default": "ask", "description": "Con qué se compilan los archivos C y ensamblador PIC-AS: preguntar en cada compilación (si XC8 está instalado), el compilador propio de PyxPic (no necesita MPLAB X ni XC8) o XC8/PIC-AS." },
         "pyxpic.nativeOptions": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para `pyxpic build` (C) o `pyxpic asm`, por ejemplo -Wl,-pcode=100h." },
         "pyxpic.picAsPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Ruta de pic-as (XC8). Vacío: se busca en el PATH y en la instalación habitual." },
+        "pyxpic.dfpDisabled": { "type": "array", "items": { "type": "string" }, "scope": "machine-overridable", "default": [], "description": "Device Family Packs que no se usan (por nombre, p. ej. PIC10-12Fxxx_DFP): sus PIC no se ofrecen en el configurador. Se cambia desde «Device Family Packs de Microchip…»." },
         "pyxpic.dfpPath": { "type": "string", "scope": "machine-overridable", "default": "", "description": "Device Family Pack de Microchip: un archivo .atpack (se extrae solo), la carpeta xc8 o una carpeta que los contenga. Vacío: se busca el más nuevo que conozca el PIC." },
         "pyxpic.xc8Options": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Opciones extra para xc8-cc o pic-as, por ejemplo -O2 o -Wl,-pcode=100h." },
         "pyxpic.checkOnSave": { "type": "boolean", "default": true, "description": "Comprueba archivos PyxPic guardados y actualiza Problemas." },
