@@ -30,6 +30,11 @@ function runPython(args, cwd) {
   return attempt("python").then((r) => (r.error && r.error.code === "ENOENT" ? attempt("py") : r));
 }
 
+/** Ejecuta `pyxpic` (el CLI genera los packs desde el .atpack: no hace falta Python). */
+function runCli(executable) {
+  return (args, cwd) => new Promise((resolve) => execFile(executable, args, { cwd, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) })));
+}
+
 /** Carpetas donde buscar `.atpack`: el ajuste `dfpPath` y `~/.mchp_packs`. */
 function dfpFolders(configured, home = os.homedir()) {
   return [configured, path.join(home, ".mchp_packs")].filter((f) => f && fs.existsSync(f) && fs.readdirSync(f).some((n) => /\.atpack$/i.test(n)));
@@ -75,9 +80,13 @@ async function editPack(vscode, devicesDir, device) {
 }
 
 /** Elige un `.atpack`/DFP, los PIC que faltan y los genera con pack_from_dfp.py. `wanted` = un PIC concreto que se pidio. */
-async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run = runPython, home }) {
+async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run, home, executable }) {
+  // con el ejecutable de PyxPic se usa `pyxpic device from-dfp`; sin él, el script de Python junto a los packs
+  const useCli = !!executable;
   const script = devicesDir && path.join(devicesDir, SCRIPT);
-  if (!script || !fs.existsSync(script)) {
+  run ||= useCli ? runCli(executable) : runPython;
+  const base = useCli ? ["device", "from-dfp"] : [script];
+  if (!useCli && (!script || !fs.existsSync(script))) {
     void vscode.window.showErrorMessage(`No se encontró ${SCRIPT} junto a los Device Packs. Abre el repositorio de PyxPic o usa «PyxPic: Seleccionar Device Packs».`);
     return;
   }
@@ -92,9 +101,9 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run = 
     source = picked?.[0]?.fsPath;
   }
   if (!source) return;
-  const listed = await run([script, source, "--list"], devicesDir);
+  const listed = await run([...base, source, "--list"], devicesDir);
   if (listed.error) {
-    void vscode.window.showErrorMessage(`No se pudo leer el DFP (¿está instalado Python?): ${(listed.stderr || listed.error.message).trim().split("\n").pop()}`);
+    void vscode.window.showErrorMessage(`No se pudo leer el DFP (${useCli ? "¿funciona el ejecutable de PyxPic?" : "¿está instalado Python?"}): ${(listed.stderr || listed.error.message).trim().split("\n").pop()}`);
     return;
   }
   const have = new Set(installed(devicesDir));
@@ -112,7 +121,7 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run = 
     const answer = await vscode.window.showWarningMessage(`${overwrite.join(", ")} ya tiene Device Pack: se sobrescribe y se pierden los cambios a mano.`, { modal: true }, "Sobrescribir");
     if (answer !== "Sobrescribir") return;
   }
-  const result = await run([script, source, ...chips, "--out", devicesDir, ...(overwrite.length ? ["--force"] : [])], devicesDir);
+  const result = await run([...base, source, ...chips, "--out", devicesDir, ...(overwrite.length ? ["--force"] : [])], devicesDir);
   if (result.error) {
     void vscode.window.showErrorMessage(`No se pudo generar: ${(result.stderr || result.error.message).trim().split("\n").pop()}`);
     return;
@@ -121,10 +130,10 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run = 
   if (edit && chips.length === 1) await vscode.commands.executeCommand("pyxpic.editDevicePack", chips[0]);
 }
 
-function register(vscode, context, { devicesDir, configuredDfp }) {
+function register(vscode, context, { devicesDir, configuredDfp, executable }) {
   context.subscriptions.push(
     vscode.commands.registerCommand("pyxpic.editDevicePack", (device) => editPack(vscode, devicesDir(), typeof device === "string" ? device : undefined)),
-    vscode.commands.registerCommand("pyxpic.generateDevicePack", (wanted) => generatePacks(vscode, { devicesDir: devicesDir(), configuredDfp: configuredDfp(), wanted: typeof wanted === "string" ? wanted : undefined })),
+    vscode.commands.registerCommand("pyxpic.generateDevicePack", (wanted) => generatePacks(vscode, { devicesDir: devicesDir(), configuredDfp: configuredDfp(), wanted: typeof wanted === "string" ? wanted : undefined, executable: executable?.() })),
   );
 }
 

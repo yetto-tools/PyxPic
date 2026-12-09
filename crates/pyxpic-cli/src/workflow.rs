@@ -48,6 +48,10 @@ pub fn locate_pack(name: &str, extra: Option<&str>) -> Result<DevicePack, (Strin
             }
         }
     }
+    // sin carpeta en devices/: se genera al vuelo desde un .atpack de Microchip ($PYXPIC_DFP o ~/.mchp_packs) y se guarda en la caché
+    if let Some(dir) = crate::dfp::jit_pack_dir(name) {
+        return load_pack_text(&dir.to_string_lossy());
+    }
     avail.sort();
     avail.dedup();
     Err((format!("dispositivo '{name}' desconocido: no hay Device Pack en {} (disponibles: {})", roots.join(", "), if avail.is_empty() { "ninguno".to_string() } else { avail.join(", ") }), 1))

@@ -707,7 +707,17 @@ function activate(context) {
   packs.register(vscode, context, {
     devicesDir: () => environment(activeEditor()?.document).tools.devices,
     configuredDfp: () => vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined,
+    executable: () => environment(activeEditor()?.document).tools.executable,
   });
+  // el CLI genera al vuelo el Device Pack de un PIC que no tiene carpeta en devices/ desde los .atpack de estas carpetas
+  const syncDfpFolders = () => {
+    const configured = vscode.workspace.getConfiguration("pyxpic").get("dfpPath", "") || undefined;
+    const folders = require("./mcc/catalog").defaultFolders(configured).filter((f) => fs.existsSync(f));
+    if (folders.length) process.env.PYXPIC_DFP = folders.join(path.delimiter);
+    else delete process.env.PYXPIC_DFP;
+  };
+  syncDfpFolders();
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("pyxpic.dfpPath")) syncDfpFolders(); }));
   // Code Configurator (tipo MCC): reloj, fusibles, patas y periféricos de forma visual; genera mcc_generated_files/
   mcc.register(vscode, context, { devicesDir: () => environment(activeEditor()?.document).tools.devices });
 

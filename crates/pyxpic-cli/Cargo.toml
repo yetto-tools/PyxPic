@@ -12,6 +12,7 @@ path = "src/main.rs"
 pyxpic-frontend = { path = "../pyxpic-frontend" }
 pyxpic-ir = { path = "../pyxpic-ir" }
 pyxpic-device = { path = "../pyxpic-device" }
+pyxpic-dfp = { path = "../pyxpic-dfp" }
 pyxpic-pic14 = { path = "../pyxpic-pic14" }
 pyxpic-c = { path = "../pyxpic-c" }
 toml = "1"
@@ -19,3 +20,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"
 serialport = { version = "4.10", default-features = false }
 regex = "1"
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }

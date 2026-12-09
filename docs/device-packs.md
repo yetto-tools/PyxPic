@@ -15,7 +15,22 @@ devices/<mcu>/
 
 Pendiente (issues abiertos): más encapsulados (#24) y PIC12F625 (#25). El PIC12F675 existe como pack generado desde el DFP (experimental, sin compilar todavía).
 
-## Generar un pack desde un DFP (`devices/pack_from_dfp.py`)
+## Los packs desde el `.atpack`, sin Python (`pyxpic device from-dfp` y generación al vuelo)
+
+El `.atpack` es la fuente de verdad de cada PIC, y el CLI lo lee directamente (crate `pyxpic-dfp`, la traducción a Rust de `pack_from_dfp.py`, `xc_inc_from_dfp.py` y `mpasm_from_dfp.py`; produce los mismos archivos, comprobado con los 128 chips de gama media de los dos `.atpack` de PIC10-12 y PIC16):
+
+```
+pyxpic device from-dfp <.atpack | carpeta con .atpack> --list
+pyxpic device from-dfp ~/.mchp_packs PIC12F675 [PIC16F630 ...] [--out devices] [--force]
+```
+
+Escribe `device.json`, `memory.json`, `pins.json`, `config.json`, `registers.json`, `peripherals.json`, `oscillator.json` (si el PIC no tiene `OSCCON`), `mpasm.json`, `xc_inc.json` y `include/<chip>.h`. De `xc8/pic/dat/ini/<chip>.ini` toma lo que XC8 sabe del chip, por ejemplo la calibración de fábrica del oscilador (`OSCHOW=RETLW`).
+
+**Al vuelo:** si un PIC no tiene carpeta en `devices/` (ni en `--devices-dir` ni en `$PYXPIC_DEVICES`), el CLI busca su `.atpack` en `$PYXPIC_DFP` (carpetas separadas como `$PATH`) o, si no está definida, en `~/.mchp_packs`; genera el pack en la caché (`$PYXPIC_CACHE` o `~/.pyxpic/cache/dfp/<chip>`) y lo usa. La caché se invalida sola si cambia el `.atpack` o el generador. La extensión de VS Code define `$PYXPIC_DFP` con sus carpetas de DFP. Una carpeta de `devices/` siempre manda sobre lo generado: ahí van los datos que el datasheet pone y el `.atpack` no (límites eléctricos, rangos del oscilador).
+
+Solo se admite la gama media clásica (`arch="16xxxx"`); un PIC de otra arquitectura se rechaza. Que el pack exista no significa que el compilador genere código para ese PIC: el backend sigue teniendo su lista de PIC soportados (`pyxpic devices`).
+
+## Generar un pack desde un DFP con el script de Python (`devices/pack_from_dfp.py`)
 
 Un `.atpack` de Microchip (el Device Family Pack) trae un archivo EDC por chip. La herramienta lo convierte en un Device Pack, sin escribir JSON a mano:
 

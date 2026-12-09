@@ -16,7 +16,8 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 fn pyxpic(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pyxpic")).current_dir(cwd).args(args).output().unwrap()
+    // sin $PYXPIC_DFP las pruebas no generan Device Packs al vuelo desde los .atpack que haya en la máquina
+    Command::new(env!("CARGO_BIN_EXE_pyxpic")).current_dir(cwd).env("PYXPIC_DFP", "").args(args).output().unwrap()
 }
 
 fn text(o: &Output) -> String {

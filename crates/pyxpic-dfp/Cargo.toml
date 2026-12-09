@@ -1,0 +1,16 @@
+[package]
+name = "pyxpic-dfp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lee un Device Family Pack de Microchip (.atpack) y genera los Device Packs de PyxPic al vuelo"
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+roxmltree = "0.21"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+regex = "1"
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }

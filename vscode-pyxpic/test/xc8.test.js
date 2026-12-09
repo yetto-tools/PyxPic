@@ -257,3 +257,26 @@ test("una extracción de DFP vacía se rehace en vez de reutilizarse", async () 
   await xc8.resolveDfp("12F675", undefined, store, run, home).catch(() => undefined);
   assert.ok(extracted >= 1, "se volvió a extraer");
 });
+
+test("generar Device Packs con el ejecutable de PyxPic usa `pyxpic device from-dfp`, sin Python", async () => {
+  const packs = require("../packs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  fs.mkdirSync(path.join(home, ".mchp_packs"));
+  fs.writeFileSync(path.join(home, ".mchp_packs", "Microchip.PIC10-12Fxxx_DFP.1.0.atpack"), "");
+  // sin pack_from_dfp.py junto a los packs: con el ejecutable no hace falta
+  const devices = fs.mkdtempSync(path.join(os.tmpdir(), "devs-"));
+  const runs = [];
+  const run = async (args) => { runs.push(args); return { stdout: args.includes("--list") ? "PIC12F675\nPIC12F683\n" : "", stderr: "" }; };
+  const errors = [];
+  const vscode = {
+    window: { showQuickPick: async (items) => items.filter((i) => i.label === "PIC12F683"), showInformationMessage: async () => undefined, showErrorMessage: (m) => errors.push(m), showWarningMessage: async () => undefined },
+    commands: { executeCommand: async () => {} },
+  };
+  await packs.generatePacks(vscode, { devicesDir: devices, home, run, executable: "pyxpic" });
+  assert.deepEqual(errors, []);
+  assert.equal(runs.length, 2);
+  assert.deepEqual(runs[0].slice(0, 2), ["device", "from-dfp"]);
+  assert.ok(runs[0].includes("--list") && runs[0][2] === path.join(home, ".mchp_packs"));
+  assert.deepEqual(runs[1].slice(0, 4), ["device", "from-dfp", path.join(home, ".mchp_packs"), "PIC12F683"]);
+  assert.deepEqual(runs[1].slice(4), ["--out", devices]);
+});
