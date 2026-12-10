@@ -65,8 +65,8 @@ fn a_pic_without_a_device_pack_folder_is_generated_on_the_fly_from_the_atpack() 
     std::fs::write(root.join("p.py"), src).unwrap();
     let o = run(&root, &packs, &cache, &["check", "p.py"]);
     let t = text(&o);
-    // el pack se generó y es válido: el análisis llega hasta el backend, que no conoce un PIC inventado (PYP2900); no hay "desconocido" ni "no es valido"
-    assert!(t.contains("PYP2900") && !t.contains("desconocido") && !t.contains("no es valido"), "el pack no se generó al vuelo o no es válido: {t}");
+    // el pack se generó, es válido y, al ser de gama media (PIC14), el backend lo acepta
+    assert!(o.status.success() && !t.contains("desconocido") && !t.contains("no es valido"), "el pack no se generó al vuelo o no es válido: {t}");
     // quedó en la caché, con la marca que lo invalida si cambia el .atpack
     let dir = cache.join("dfp").join("pic16f999");
     assert!(dir.join("device.json").is_file() && dir.join(".stamp").is_file(), "{t}");
@@ -74,7 +74,7 @@ fn a_pic_without_a_device_pack_folder_is_generated_on_the_fly_from_the_atpack() 
     let modified = std::fs::metadata(dir.join("device.json")).unwrap().modified().unwrap();
     // la segunda vez se reutiliza (no se vuelve a escribir)
     let o = run(&root, &packs, &cache, &["check", "p.py"]);
-    assert!(text(&o).contains("PYP2900"), "{}", text(&o));
+    assert!(o.status.success(), "{}", text(&o));
     assert_eq!(std::fs::metadata(dir.join("device.json")).unwrap().modified().unwrap(), modified, "se regeneró sin necesidad");
     assert_eq!(std::fs::read_to_string(dir.join(".stamp")).unwrap(), stamp_before);
     // sin .atpack ni carpeta de packs el PIC sigue siendo desconocido

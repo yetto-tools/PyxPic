@@ -214,3 +214,9 @@ pyxpic build blink.py --config CONFIG1=0x20D4                            # o la 
 Se parte de `build_default` y se aplica cada ajuste encima; un ajuste o valor que el pack no tiene es un error que lista las opciones (`ON (WDT habilitado), OFF (...)`),
 y repetir un ajuste también. El mismo `config.json` da los nombres de `CONFIG` en `pyxpic asm` ([asm-pic14.md](asm-pic14.md)). Los límites de memoria
 (`memory.json`) ya se toman del pack. El archivo de proyecto `pyxpic.toml` para fijar estos ajustes sin la línea de órdenes es #37.
+
+## Zona común (`memory.json`, `data.common` y `data.mirrored`)
+
+`common` es la zona visible desde todos los bancos, tomada del `COMMON=` del `.ini` de XC8, con un espejo por cada banco restante. `mirrors: []` en un PIC de varios bancos
+significa que **no tiene zona común** (PIC16F873A): el rango es solo el sitio del banco 0 donde el compilador pone su bloque. En ese caso `mirrored` lista la RAM de otro banco
+que se ve en este (120h-17Fh repite el banco 0), para que la cobertura de cada banco sea exacta.

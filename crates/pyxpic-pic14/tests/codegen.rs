@@ -405,16 +405,12 @@ fn declared_clock_reaches_the_ir() {
 }
 
 #[test]
-fn the_backend_refuses_devices_it_does_not_know_or_that_do_not_match() {
+fn the_backend_refuses_a_program_declared_for_another_device() {
     let r = analyze("from pyxpic.device import PIC12F625\ndef main() -> None:\n    pass\n", &TargetProfile::generic());
     let m = lower(&r.program.unwrap());
     // el programa declara un dispositivo y se compila para otro
     let e = compile(&m, &Options::default()).unwrap_err();
     assert!(matches!(&e, CodegenError::Device(s) if s.contains("PIC12F625") && s.contains("PIC16F887")), "{e}");
-    // un dispositivo para el que no hay mapa de registros: error, no codigo del PIC16F88x a ciegas
-    let opts = Options { device: "PIC12F625".into(), ..Options::default() };
-    let e = compile(&m, &opts).unwrap_err();
-    assert!(matches!(&e, CodegenError::Device(s) if s.contains("no soporta") && s.contains("PIC16F887")), "{e}");
 }
 
 #[test]

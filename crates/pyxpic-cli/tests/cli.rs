@@ -215,19 +215,19 @@ fn unknown_device_lists_the_available_ones() {
 
 #[test]
 fn a_device_without_a_backend_is_refused_with_a_clear_error() {
-    // un pack valido de otro dispositivo (copia con otro nombre): el backend no lo conoce todavia
+    // un pack valido de otro nucleo (copia con otro nombre y core): el backend PIC14 no genera codigo para el
     let dir = tmp("otherdev");
     let pack = dir.join("devices/pic16f886");
     std::fs::create_dir_all(&pack).unwrap();
     for f in ["device.json", "memory.json", "pins.json", "config.json", "registers.json", "peripherals.json"] {
         let s = std::fs::read_to_string(root().join("devices/pic16f887").join(f)).unwrap();
-        std::fs::write(pack.join(f), s.replace("\"PIC16F887\"", "\"PIC16F886\"")).unwrap();
+        std::fs::write(pack.join(f), s.replace("\"PIC16F887\"", "\"PIC16F886\"").replace("\"pic14\"", "\"pic14e\"")).unwrap();
     }
     let src = dir.join("p.py");
     std::fs::write(&src, "from pyxpic.device import PIC16F886\ndef main() -> None:\n    pass\n").unwrap();
     let o = pyxpic(&dir, &["build", src.to_str().unwrap(), "-o", dir.join("p.hex").to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains("no soporta") && text(&o).contains("PIC16F886"), "{}", text(&o));
+    assert!(text(&o).contains("no genera codigo") && text(&o).contains("PIC16F886"), "{}", text(&o));
 }
 
 #[test]

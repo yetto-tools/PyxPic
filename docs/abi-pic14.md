@@ -108,3 +108,9 @@ Multiplicación, división, módulo y desplazamientos por variable son rutinas n
 | Overlay de locales y temporales | ✅ `overlay` (`tests/overlay.rs`) |
 | Datos en los bancos 1 a 3 (selección de banco por acceso, `IRP` en arreglos) | ✅ `codegen` (`tests/banks.rs`) |
 | Re-comprobación de pila con rutinas de runtime | ⏳ backend |
+
+## PIC sin zona común (PIC16F73/74/873/874 y variantes)
+
+El bloque de la ABI queda en 70h-7Fh del banco 0 y se reservan también F0h-FFh del banco 1. Una interrupción puede llegar con el banco 1 activo, así que `W_TEMP` se escribe
+en el banco que haya y el prólogo pasa al banco 0 **antes** de guardar lo demás: `MOVWF W_TEMP · SWAPF STATUS,W · BCF STATUS,RP0 · BCF STATUS,RP1 · MOVWF STATUS_TEMP`
+(la misma secuencia que genera XC8). El epílogo no cambia: restaura `STATUS`, y con él el banco, antes de recuperar `W`.

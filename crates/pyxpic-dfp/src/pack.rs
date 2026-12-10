@@ -1,7 +1,7 @@
 //! Los archivos de un Device Pack de PyxPic (`device.json`, `memory.json`, `pins.json`, `config.json`, `registers.json`, `peripherals.json` y, si
 //! el PIC no tiene OSCCON, `oscillator.json`) a partir del EDC. Es la traducción de `construir()` y sus ayudas en `devices/pack_from_dfp.py`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use regex::Regex;
@@ -122,7 +122,23 @@ fn data_zones(chip: &Chip) -> (i64, i64, Vec<Value>, BTreeMap<i64, Vec<(i64, i64
             common = Some((origin.begin, origin.end, shadows.iter().map(|g| g.begin).collect()));
         }
     }
+    // manda el `COMMON=` del `.ini`. Sin el, un espejo del EDC solo es zona comun si esta en todos los bancos (toda la RAM del PIC16F630);
+    // el del PIC16F873A repite el banco 0 en el 2 y el 1 en el 3: no es comun
+    let everywhere = |c: &(i64, i64, Vec<i64>)| c.2.len() as i64 == banks - 1 && c.2.iter().enumerate().all(|(i, m)| *m == (i as i64 + 1) * size + c.0);
+    let common = ini_common(chip).or(common.filter(everywhere));
     (banks, size, sfr, own, common)
+}
+
+/// La zona comun segun el `.ini` (`COMMON=70-7F,F0-FF,...`): es lo que usa XC8, y el EDC mezcla con ella los espejos de RAM de un solo
+/// banco (PIC16F72, 16F870). El primer rango es la zona y los demas sus espejos; `None` si el `.ini` no la da.
+fn ini_common(chip: &Chip) -> Common {
+    let mut ranges = chip.ini.get("COMMON")?.split(',').map(|r| {
+        let (a, b) = r.trim().split_once('-')?;
+        Some((i64::from_str_radix(a, 16).ok()?, i64::from_str_radix(b, 16).ok()?))
+    });
+    let (begin, last) = ranges.next()??;
+    let mirrors = ranges.map(|r| r.map(|r| r.0)).collect::<Option<Vec<_>>>()?;
+    (!mirrors.is_empty()).then_some((begin, last + 1, mirrors))
 }
 
 fn rename(n: &str) -> String {
@@ -136,6 +152,15 @@ fn rename(n: &str) -> String {
         other => other,
     }
     .to_string()
+}
+
+/// La alimentacion (`VDD` o `VSS`) a la que corresponde el nombre de un pin, incluidas la analogica (`AVSS`) y la del PIC16F639 (`VDDT`).
+fn power_rail(name: &str) -> Option<&'static str> {
+    match name {
+        "VDD" | "AVDD" | "VDDT" => Some("VDD"),
+        "VSS" | "AVSS" | "VSST" => Some("VSS"),
+        _ => None,
+    }
 }
 
 fn pins_of(chip: &Chip) -> Vec<Map<String, Value>> {
@@ -153,9 +178,12 @@ fn pins_of(chip: &Chip) -> Vec<Map<String, Value>> {
             if let (Some(m), true) = (&m, port.is_none()) {
                 let digit: i64 = m[2].parse().unwrap_or(0);
                 port = Some((if n.starts_with('R') { m[1].to_string() } else { "GP".to_string() }, digit, n.clone()));
-            } else if n.to_uppercase() == "VDD" || n.to_uppercase() == "VSS" {
-                pin.insert("name".into(), json!(n.to_uppercase()));
+            } else if let Some(rail) = power_rail(&n.to_uppercase()) {
+                pin.insert("name".into(), json!(rail));
                 pin.insert("power".into(), json!(true));
+                if rail != n.to_uppercase() {
+                    functions.push(n.to_uppercase());
+                }
             } else {
                 functions.push(rename(&n.to_uppercase()));
             }
@@ -254,7 +282,7 @@ fn config_of(chip: &Chip) -> Value {
         words.push(json!({
             "name": attr(*d, "name"),
             "address": format!("0x{address:04X}"),
-            "default": format!("0x{:04X}", num(attr(*d, "default"), 0x3FFF)),
+            "default": format!("0x{:04X}", num(attr(*d, "default"), 0x3FFF) & 0x3FFF),
             "fields": fields,
         }));
     }
@@ -624,6 +652,14 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
             covered_addr.extend(*m..*m + (e - b));
         }
     }
+    // sin zona comun, la RAM que se repite en otro banco no es un hueco: se declara aparte
+    let mut mirrored = Vec::new();
+    if common.is_none() {
+        for g in chip.gprs.iter().filter(|g| g.shadow.is_some_and(|s| !s.is_empty())) {
+            mirrored.push(json!({"start": hex3(g.begin), "end": hex3(g.end - 1)}));
+            covered_addr.extend(g.begin..g.end);
+        }
+    }
     let mut holes = Vec::new();
     for b in 0..banks {
         let base = b * size;
@@ -644,10 +680,8 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
     let select: Vec<&str> = ["RP0", "RP1"].into_iter().filter(|b| status.bits.iter().any(|x| x.as_deref() == Some(b))).collect();
     let common_json = match &common {
         Some((b, e, mirrors)) => json!({"start": hex3(*b), "end": hex3(e - 1), "mirrors": mirrors.iter().map(|m| hex3(*m)).collect::<Vec<_>>()}),
-        None => {
-            let last = gpr_ranges.last().ok_or_else(|| format!("{}: el EDC no define RAM de proposito general", chip.name))?;
-            json!({"start": format!("0x{}", &last["start"].as_str().unwrap()[2..]), "end": last["end"], "mirrors": []})
-        }
+        // sin zona comun (PIC16F873A): el compilador pone su bloque en 70h-7Fh del banco 0 y reserva F0h-FFh en el 1
+        None => json!({"start": "0x070", "end": "0x07F", "mirrors": []}),
     };
     let src = format!("EDC del DFP ({}.PIC)", chip.name);
     let memory = json!({
@@ -657,6 +691,7 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
             "banks": banks, "bank_size": size, "sfr": sfr, "unimplemented": holes,
             "bank_select": {"register": "STATUS", "bits": select},
             "gpr": gpr_ranges,
+            "mirrored": mirrored,
             "common": common_json,
             "ram_bytes": ram, "source": src,
         },
@@ -672,12 +707,15 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
         }
     }
     let mut reg_list = Vec::new();
+    // un nombre de bit nombra un solo bit: si el EDC lo repite en otro registro (SEG0 en el LCD, PH0 en el PWM) queda en el primero
+    let mut bit_names = HashSet::new();
     for n in &order {
         let r = &regs[n];
         let mut item = Map::new();
         item.insert("name".into(), json!(r.name));
         item.insert("addresses".into(), json!(r.addresses.iter().map(|a| hex3(*a)).collect::<Vec<_>>()));
-        item.insert("bits".into(), json!(r.bits));
+        let bits: Vec<Option<&String>> = r.bits.iter().map(|b| b.as_ref().filter(|b| bit_names.insert((*b).clone()))).collect();
+        item.insert("bits".into(), json!(bits));
         item.insert("por".into(), json!(r.por));
         item.insert("page".into(), json!(1));
         if n == "INDF" || n == "EECON2" {

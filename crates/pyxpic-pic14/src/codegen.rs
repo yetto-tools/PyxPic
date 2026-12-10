@@ -139,6 +139,9 @@ pub struct Options {
     pub registers: pyxpic_device::Registers,
     /// Pin de cada canal analogico `ANn` -> (puerto, bit), del Device Pack: el ADC pone su TRIS en entrada.
     pub analog_pins: BTreeMap<u8, (char, u8)>,
+    /// Pines que son entrada de un comparador (`CIN+`, `C1IN-`...), del Device Pack: en los PIC cuyo comparador arranca encendido
+    /// hay que apagarlo para usarlos como E/S digital aunque no tengan canal `ANn` (PIC16F630, PIC12F629).
+    pub comparator_pins: BTreeSet<(char, u8)>,
     /// Direccion (7 bits) del primer byte del bloque de 16 bytes de la ABI, dentro de la zona comun: 0x70 salvo en los PIC cuya RAM es toda comun.
     pub abi_base: u8,
     /// Calibracion de fabrica del oscilador interno guardada como `RETLW` en la memoria de programa: (palabra del RETLW, direccion de datos de OSCCAL).
@@ -191,6 +194,7 @@ impl Default for Options {
             clocks_per_cycle: 4,
             registers: builtin_registers(),
             analog_pins: builtin_analog_pins(),
+            comparator_pins: BTreeSet::new(),
             abi_base: 0x70,
             osc_calibration: None,
             common: (0x70, 0x7F),
@@ -200,23 +204,30 @@ impl Default for Options {
     }
 }
 
-/// Dispositivos para los que el backend conoce el mapa de registros (PORTx, TRISx, ANSEL...).
-const SUPPORTED_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A", "PIC16F876A", "PIC12F675", "PIC12F629", "PIC12F635", "PIC12F683"];
-
 /// `CMCON` con `CM<2:0> = 111`: comparadores apagados y RA0-RA3 digitales (PIC16F628A, DS40044G p.63-64).
 const CMCON_COMPARATORS_OFF: u8 = 0x07;
 
 /// `ADCON1` con `PCFG<3:0> = 0110`: todos los pines del ADC como E/S digital (PIC16F876A, DS39582C p.128).
 const ADCON1_ALL_DIGITAL: u8 = 0x06;
 
-/// `true` si el backend genera codigo para `device`.
-pub fn is_supported(device: &str) -> bool {
-    SUPPORTED_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(device))
+/// Los PIC donde el codigo de la UART del SDK esta probado.
+const UART_DEVICES: &[&str] = &["PIC16F887", "PIC16F628A", "PIC16F876A"];
+
+/// `true` si el backend genera codigo para un PIC con el nucleo `core` (el `cpu.core` de su Device Pack): la gama media clasica. Lo propio
+/// de cada chip (registros, RAM, pines, configuracion) sale del pack.
+pub fn is_supported(core: &str) -> bool {
+    core.eq_ignore_ascii_case("pic14")
 }
 
-/// Lo que el backend todavia no hace en un dispositivo que soporta; `None` si no hay limites propios del dispositivo.
+/// Lo que el backend todavia no hace en `device`; `None` si no hay limites propios del dispositivo.
 pub fn device_limits(device: &str) -> Option<&'static str> {
-    (is_supported(device) && !device.eq_ignore_ascii_case("PIC16F887")).then_some("solo GPIO, esperas, registros, UART y el lenguaje (sin los demas perifericos del SDK)")
+    if device.eq_ignore_ascii_case("PIC16F887") {
+        None
+    } else if UART_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(device)) {
+        Some("solo GPIO, esperas, registros, UART y el lenguaje (sin los demas perifericos del SDK)")
+    } else {
+        Some("solo GPIO, esperas, registros y el lenguaje (sin perifericos del SDK); no probado en hardware")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -858,6 +869,7 @@ struct Gen<'a> {
     timing: Vec<DelayReport>,
     registers: pyxpic_device::Registers,
     analog_pins: BTreeMap<u8, (char, u8)>,
+    comparator_pins: BTreeSet<(char, u8)>,
     uart_report: Option<UartReport>,
     /// Tablas constantes usadas: la etiqueta de cada una y el orden en que se emiten.
     rom_labels: HashMap<usize, Label>,
@@ -894,10 +906,16 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// Prologo de una interrupcion (p.219): W y STATUS a la RAM comun, PCLATH, y banco 0 / IRP = 0.
+    /// Prologo de una interrupcion (p.219): W y STATUS a la RAM comun, PCLATH, y banco 0 / IRP = 0. Sin RAM comun (PIC16F873A), `W_TEMP`
+    /// cae en el banco que estuviera activo (por eso el bloque de la ABI se reserva en todos) y hay que pasar al banco 0 antes de seguir.
     fn isr_prologue(&mut self) {
+        let no_common = self.common.0 > self.common.1;
         self.asm.i(Movwf(self.abi + W_TEMP));
         self.asm.i(Swapf(STATUS, W));
+        if no_common {
+            self.asm.i(Bcf(STATUS, BIT_RP0));
+            self.asm.i(Bcf(STATUS, BIT_RP1));
+        }
         self.asm.i(Movwf(self.abi + STATUS_TEMP));
         self.asm.i(Movf(PCLATH, W));
         self.asm.i(Movwf(self.abi + PCLATH_TEMP));
@@ -1299,31 +1317,45 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
-    /// Pasa a digitales los canales analogicos de las mascaras `lo` (AN0-7, ANSEL) y `hi` (AN8-13, ANSELH): el Device Pack dice donde esta cada
-    /// registro (banco 3 en el PIC16F887, banco 1 en los PIC12F6xx). Sin ANSEL los elige ADCON1 (PIC16F876A) o, sin ADC, los comparadores (PIC16F628A);
-    /// con ANSEL y comparadores (PIC12F675) se apagan tambien: tras el reset sus entradas no son de E/S digital. Siempre vuelve al banco 0.
-    fn digitize(&mut self, lo: u8, hi: u8) -> Result<(), CodegenError> {
-        if self.registers.get("ANSEL").is_none() {
-            if self.registers.get("ADCON1").is_some() {
-                self.write_banked("ADCON1", ADCON1_ALL_DIGITAL)?;
-            } else {
-                let cmcon = self.reg_bank0("CMCON")?;
-                self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
-                self.asm.i(Movwf(cmcon));
-            }
+    /// Pasa a digitales los pines `pins` que tras el reset no lo son (los que tienen canal `ANn` o entrada de comparador). Los registros que
+    /// haya en el Device Pack dicen como: `ANSELx` por puerto (PIC16F72x), `ANSEL0`/`ANSEL1` (PIC16F785), `ANSEL`/`ANSELH`, o el campo `PCFG`
+    /// de `ADCON1`; y los comparadores se apagan si su `CMCON` no arranca apagado. Siempre vuelve al banco 0.
+    fn digitize(&mut self, pins: &[usize]) -> Result<(), CodegenError> {
+        let used: Vec<(char, u8, Option<u8>)> = pins
+            .iter()
+            .map(|&i| &self.m.pins[i])
+            .filter(|p| p.analog.is_some() || self.comparator_pins.contains(&(p.port, p.bit)))
+            .map(|p| (p.port, p.bit, p.analog))
+            .collect();
+        if used.is_empty() {
             return Ok(());
         }
-        let mut regs: Vec<(u16, u8)> = Vec::new();
-        for (name, mask) in [("ANSEL", lo), ("ANSELH", hi)] {
-            if mask != 0 {
-                regs.push((self.reg_addr(name)?, mask));
+        let mask = |first: u8| used.iter().filter_map(|u| u.2).filter(|&an| an >= first && an < first + 8).fold(0u8, |m, an| m | 1 << (an - first));
+        let mut clear: Vec<(u16, u8)> = Vec::new();
+        if ('A'..='E').any(|x| self.registers.get(&format!("ANSEL{x}")).is_some()) {
+            // el bit de ANSELx es el del puerto, no el numero de canal
+            for port in 'A'..='E' {
+                let m = used.iter().filter(|u| u.0 == port && u.2.is_some()).fold(0u8, |m, u| m | 1 << u.1);
+                if m != 0 {
+                    clear.push((self.reg_addr(&format!("ANSEL{port}"))?, m));
+                }
+            }
+        } else if let Some(names) = [["ANSEL0", "ANSEL1"], ["ANSEL", "ANSELH"]].into_iter().find(|n| self.registers.get(n[0]).is_some()) {
+            for (name, m) in names.into_iter().zip([mask(0), mask(8)]) {
+                if m != 0 {
+                    clear.push((self.reg_addr(name)?, m));
+                }
+            }
+        } else if used.iter().any(|u| u.2.is_some()) {
+            if let Some(value) = self.adcon1_all_digital()? {
+                self.write_banked("ADCON1", value)?;
             }
         }
         let mut i = 0;
-        while i < regs.len() {
-            let bank = regs[i].0 >> 7;
-            let n = regs[i..].iter().take_while(|r| r.0 >> 7 == bank).count();
-            let group = regs[i..i + n].to_vec();
+        while i < clear.len() {
+            let bank = clear[i].0 >> 7;
+            let n = clear[i..].iter().take_while(|r| r.0 >> 7 == bank).count();
+            let group = clear[i..i + n].to_vec();
             self.banked(group[0].0, |g, _| {
                 for (a, m) in group {
                     g.clear_mask((a & 0x7F) as u8, m);
@@ -1331,12 +1363,24 @@ impl<'a> Gen<'a> {
             });
             i += n;
         }
-        if let Some(name) = ["CMCON", "CMCON0"].into_iter().find(|n| self.registers.get(n).is_some()) {
-            let cmcon = self.reg_bank0(name)?;
-            self.asm.i(Movlw(CMCON_COMPARATORS_OFF));
-            self.asm.i(Movwf(cmcon));
+        let comparators = ["CMCON", "CMCON0"].into_iter().find_map(|n| self.registers.get(n).map(|r| (n, r.por.ends_with("111"))));
+        if let Some((name, false)) = comparators {
+            self.write_banked(name, CMCON_COMPARATORS_OFF)?;
         }
         Ok(())
+    }
+
+    /// El valor de `ADCON1` que deja digitales todos los pines, segun la forma de su campo `PCFG`: con 4 bits y `VCFG` aparte
+    /// (PIC16F7x7) es `1111`; con 4 o 3 bits, `0110`. `None` si `ADCON1` no tiene `PCFG`; con otro ancho no se adivina: es un error.
+    fn adcon1_all_digital(&self) -> Result<Option<u8>, CodegenError> {
+        let Some(r) = self.registers.get("ADCON1") else { return Ok(None) };
+        let has = |prefix: &str| r.bits.iter().flatten().filter(|b| b.starts_with(prefix)).count();
+        match (has("PCFG"), has("VCFG")) {
+            (0, _) => Ok(None),
+            (4.., 1..) => Ok(Some(0x0F)),
+            (3.., _) => Ok(Some(ADCON1_ALL_DIGITAL)),
+            (bits, _) => unsupported(format!("dejar digitales los pines del {}: no se conoce el valor de ADCON1 con un PCFG de {bits} bits", self.device)),
+        }
     }
 
     /// Pasa el pin a digital (si era analogico) y fija su direccion. Los TRIS estan en el banco 1 y
@@ -1344,10 +1388,7 @@ impl<'a> Gen<'a> {
     fn pin_cfg(&mut self, pin: usize, output: bool) -> Result<(), CodegenError> {
         let p = &self.m.pins[pin];
         let (reg, bit) = port_reg(p)?;
-        if let Some(an) = p.analog {
-            let (lo, hi) = if an < 8 { (1 << an, 0) } else { (0, 1 << (an - 8)) };
-            self.digitize(lo, hi)?;
-        }
+        self.digitize(&[pin])?;
         self.asm.i(Bsf(STATUS, BIT_RP0));
         self.asm.i(if output { Bcf(reg, bit) } else { Bsf(reg, bit) });
         self.asm.i(Bcf(STATUS, BIT_RP0));
@@ -1356,6 +1397,7 @@ impl<'a> Gen<'a> {
 
     /// `PORTD.output()` / `.input()`: lo mismo que `pin_cfg` para cada pin, pero con una escritura por registro (mascara) en vez de ocho.
     fn port_cfg(&mut self, pins: &[usize], output: bool) -> Result<(), CodegenError> {
+        self.digitize(pins)?;
         let ps: Vec<&Pin> = pins.iter().map(|&i| &self.m.pins[i]).collect();
         let mut tris = 0u8;
         let mut reg = 0u8;
@@ -1363,11 +1405,6 @@ impl<'a> Gen<'a> {
             let (r, b) = port_reg(p)?;
             reg = r;
             tris |= 1 << b;
-        }
-        let analog: Vec<u8> = ps.iter().filter_map(|p| p.analog).collect();
-        if !analog.is_empty() {
-            let (lo, hi) = analog.iter().fold((0u8, 0u8), |(lo, hi), &an| if an < 8 { (lo | 1 << an, hi) } else { (lo, hi | 1 << (an - 8)) });
-            self.digitize(lo, hi)?;
         }
         self.asm.i(Bsf(STATUS, BIT_RP0));
         if output {
@@ -1544,7 +1581,8 @@ impl<'a> Gen<'a> {
         Ok(())
     }
 
-    /// Los perifericos del SDK estan escritos y probados con los registros del PIC16F887: en otro dispositivo se rechazan, salvo la UART.
+    /// Los perifericos del SDK estan escritos y probados con los registros del PIC16F887: en otro dispositivo se rechazan, salvo la UART
+    /// en los PIC donde ademas se probo (`UART_DEVICES`).
     fn check_peripheral(&self, inst: &pyxpic_ir::ir::Inst) -> Result<(), CodegenError> {
         use pyxpic_ir::ir::Inst as I;
         let what = match inst {
@@ -1555,12 +1593,13 @@ impl<'a> Gen<'a> {
             I::I2c { .. } => "I2C",
             I::Spi { .. } => "SPI",
             I::Comp { .. } => "comparadores",
+            I::Uart { .. } if !UART_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(&self.device)) => "UART",
             _ => return Ok(()),
         };
         if self.device.eq_ignore_ascii_case("PIC16F887") {
             return Ok(());
         }
-        unsupported(format!("{what} en el {}: por ahora solo GPIO, esperas, registros, UART y el lenguaje", self.device))
+        unsupported(format!("{what} en el {}: por ahora solo GPIO, esperas, registros y el lenguaje (UART en {})", self.device, UART_DEVICES.join(", ")))
     }
 
     fn mark_live(&mut self, function: usize, alive: &std::collections::HashSet<Place>) {
@@ -1798,9 +1837,6 @@ pub fn compile(m: &Module, opts: &Options) -> Result<Compiled, CodegenError> {
 /// `mode`: 0 una sola pagina, 1 varias paginas, 2 varias paginas con las funciones reordenadas por tamano.
 fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, CodegenError> {
     let multi = mode > 0;
-    if !SUPPORTED_DEVICES.iter().any(|d| d.eq_ignore_ascii_case(&opts.device)) {
-        return Err(CodegenError::Device(format!("el backend PIC14 aun no soporta '{}' (soportados: {}): falta su mapa de registros (#22)", opts.device, SUPPORTED_DEVICES.join(", "))));
-    }
     if let Some(d) = &m.device {
         if !d.eq_ignore_ascii_case(&opts.device) {
             return Err(CodegenError::Device(format!("el programa declara '{d}' pero se compila para '{}'", opts.device)));
@@ -1847,6 +1883,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         timing: Vec::new(),
         registers: opts.registers.clone(),
         analog_pins: opts.analog_pins.clone(),
+        comparator_pins: opts.comparator_pins.clone(),
         uart_report: None,
         rom_labels: HashMap::new(),
         rom_order: Vec::new(),

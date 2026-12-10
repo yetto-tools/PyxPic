@@ -173,7 +173,7 @@ impl AsmEnv {
         let mut all = Vec::new();
         for (n, r) in m.gpr.iter().enumerate() {
             let (lo, mut hi) = (r.start.0, r.end.0);
-            if (lo..=hi).contains(&m.common.start.0) {
+            if m.has_common() && (lo..=hi).contains(&m.common.start.0) {
                 hi = m.common.start.0 - 1;
             }
             if lo <= hi {
@@ -181,8 +181,10 @@ impl AsmEnv {
                 all.push((lo, hi));
             }
         }
-        classes.insert("COMMON".into(), vec![(m.common.start.0, m.common.end.0)]);
-        all.push((m.common.start.0, m.common.end.0));
+        if m.has_common() {
+            classes.insert("COMMON".into(), vec![(m.common.start.0, m.common.end.0)]);
+            all.push((m.common.start.0, m.common.end.0));
+        }
         all.sort();
         classes.insert("RAM".into(), all);
         AsmEnv {

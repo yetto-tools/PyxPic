@@ -128,6 +128,11 @@ pub struct Sim {
     pub spi: crate::spi_sim::SpiBus,
     /// El chip entero (interrupciones, pines, perro guardian): solo con `Sim::device`.
     board: Option<Box<board::Board>>,
+    /// Solo el nucleo: sin los perifericos del PIC16F887 (escribir un registro solo guarda el valor). Para inspeccionar lo que el arranque
+    /// escribe en un PIC con otro mapa de registros.
+    pub core_only: bool,
+    /// `false` en los PIC sin memoria comun (PIC16F873A): 70h-7Fh del banco 1 son otros bytes (F0h-FFh), no los del banco 0.
+    pub common_ram: bool,
 }
 
 impl Sim {
@@ -200,6 +205,8 @@ impl Sim {
             i2c: Default::default(),
             spi: Default::default(),
             board: None,
+            core_only: false,
+            common_ram: true,
         };
         s.reset();
         s
@@ -240,13 +247,14 @@ impl Sim {
 
     // ---- memoria ------------------------------------------------------------------------
     /// Direccion fisica de una direccion de 9 bits (espejos y zona comun).
-    fn phys(addr: usize) -> usize {
+    fn phys(&self, addr: usize) -> usize {
         let low = addr & 0x7F;
         match low {
             0x02 | 0x03 | 0x04 | 0x0A | 0x0B => low, // PCL, STATUS, FSR, PCLATH, INTCON en todos los bancos
-            0x70..=0x7F => low,                      // RAM comun
-            // TMR0/OPTION_REG y PORTB/TRISB tambien estan en los bancos 2 y 3
-            0x01 | 0x06 => (addr & 0x80) | low,
+            0x70..=0x7F if self.common_ram => low, // RAM comun
+            0x70..=0x7F => addr & 0xFF,           // sin RAM comun: los bancos 2 y 3 repiten el 0 y el 1
+            // TMR0/OPTION_REG y PORTB/TRISB tambien estan en los bancos 2 y 3 (en el PIC16F72x, 186h es ANSELB: sin espejo en `core_only`)
+            0x01 | 0x06 if !self.core_only => (addr & 0x80) | low,
             _ => addr & 0x1FF,
         }
     }
@@ -264,7 +272,7 @@ impl Sim {
         match f {
             0x02 => ((self.pc + 1) & 0xFF) as u8, // PCL
             0x0A => self.pclath & 0x1F,
-            _ => self.fetch(Self::phys(self.bank_base() | f as usize)),
+            _ => self.fetch(self.phys(self.bank_base() | f as usize)),
         }
     }
 
@@ -286,7 +294,7 @@ impl Sim {
         if a & 0x7F == 0 {
             0
         } else {
-            self.fetch(Self::phys(a))
+            self.fetch(self.phys(a))
         } // INDF indirecto lee 00h
     }
 
@@ -294,7 +302,7 @@ impl Sim {
         if f == 0 {
             let a = self.indirect_addr();
             if a & 0x7F != 0 {
-                self.ram[Self::phys(a)] = v;
+                self.ram[self.phys(a)] = v;
             }
             return;
         }
@@ -302,9 +310,12 @@ impl Sim {
             0x02 => self.pcl_write = Some((self.pclath as u16 & 0x1F) << 8 | v as u16), // PCH sale de PCLATH<4:0>
             0x0A => self.pclath = v & 0x1F,
             _ => {
-                let a = Self::phys(self.bank_base() | f as usize);
+                let a = self.phys(self.bank_base() | f as usize);
                 let old = self.ram[a];
                 self.ram[a] = v;
+                if self.core_only {
+                    return;
+                }
                 match a & 0xFF {
                     // escribir TMR0 pone a cero su preescalador e inhibe el incremento durante 2 ciclos (p.76)
                     0x01 if a < 0x100 => self.t0_pre = 0,
@@ -351,11 +362,11 @@ impl Sim {
 
     /// Acceso directo a la RAM por direccion de 9 bits (para tests e inspeccion).
     pub fn read(&self, addr: usize) -> u8 {
-        self.ram[Self::phys(addr)]
+        self.ram[self.phys(addr)]
     }
 
     pub fn write(&mut self, addr: usize, v: u8) {
-        self.ram[Self::phys(addr)] = v;
+        self.ram[self.phys(addr)] = v;
     }
 
     /// Nivel del pin del puerto `port` ('A'..'E'), bit `bit`: `None` si es entrada (alta impedancia).
@@ -606,7 +617,9 @@ impl Sim {
         self.pc = next;
         self.cycles += cyc;
         for i in 0..cyc {
-            self.tick_timers(self.cycles - cyc + i + 1);
+            if !self.core_only {
+                self.tick_timers(self.cycles - cyc + i + 1);
+            }
         }
         true
     }

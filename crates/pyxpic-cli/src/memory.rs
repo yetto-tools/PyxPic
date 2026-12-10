@@ -67,7 +67,7 @@ pub fn report(i: &Inputs) -> Value {
     let size = |&(a, z): &(u16, u16)| (z - a + 1) as u64;
     let usable: u64 = i.opts.ram.iter().map(size).sum();
     let ram_used = i.compiled.ram_bytes as u64;
-    let common_bytes = (data.common.end.0 - data.common.start.0 + 1) as u64;
+    let common_bytes = if data.has_common() { (data.common.end.0 - data.common.start.0 + 1) as u64 } else { 0 };
     let banks: Vec<Value> = (0..data.banks)
         .map(|b| {
             let capacity: u32 = data.gpr.iter().filter(|r| r.start.0 / data.bank_size == b).map(|r| r.len()).sum();

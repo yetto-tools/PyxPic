@@ -115,12 +115,22 @@ pub struct DataMemory {
     pub sfr: Vec<Range>,
     pub bank_select: BankSelect,
     pub gpr: Vec<Range>,
+    /// RAM de otro banco que se ve en este, fuera de la zona comun (PIC16F873A: 120h-17Fh es la del banco 0).
+    #[serde(default)]
+    pub mirrored: Vec<Range>,
     /// Huecos del banco sin SFR ni GPR (schema 2): en el PIC16F628A, 150h-16Fh y 1A0h-1EFh.
     #[serde(default)]
     pub unimplemented: Vec<Range>,
     pub common: Common,
     pub ram_bytes: u32,
     pub source: String,
+}
+
+impl DataMemory {
+    /// `false` en los PIC sin zona comun a todos los bancos (PIC16F873A).
+    pub fn has_common(&self) -> bool {
+        self.banks <= 1 || !self.common.mirrors.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -910,7 +920,8 @@ impl DevicePack {
         if c.end.0 < c.start.0 || !d.gpr.iter().any(|r| r.start.0 <= c.start.0 && c.end.0 <= r.end.0) {
             e.push("memory.json: la zona comun no esta contenida en un rango GPR".into());
         }
-        if c.mirrors.len() as u32 != d.banks.saturating_sub(1) {
+        // sin espejos no hay zona comun: el rango es solo el sitio del banco 0 donde el compilador pone su bloque (PIC16F873A)
+        if !c.mirrors.is_empty() && c.mirrors.len() as u32 != d.banks.saturating_sub(1) {
             e.push("memory.json: debe haber un espejo de la zona comun por cada banco restante".into());
         }
         for (i, mir) in c.mirrors.iter().enumerate() {
@@ -940,6 +951,9 @@ impl DevicePack {
             }
             for r in d.unimplemented.iter().filter(|r| r.start.0 >= base && r.start.0 <= top) {
                 parts.push((r.start.0, r.end.0, "sin implementar"));
+            }
+            for r in d.mirrored.iter().filter(|r| r.start.0 >= base && r.start.0 <= top) {
+                parts.push((r.start.0, r.end.0, "espejo de otro banco"));
             }
             if b > 0 {
                 if let Some(m) = c.mirrors.get(b as usize - 1) {
@@ -1127,7 +1141,9 @@ impl DevicePack {
             for p in &pk.pins {
                 if let Some(port) = &p.port {
                     let (port_reg, tris_reg) = port_registers(port);
-                    for reg in [&port_reg, &tris_reg] {
+                    // un pin solo de entrada puede no tener TRIS (RE3 en el PIC16F737)
+                    let no_tris = p.input_only && rg.get(&tris_reg).is_none();
+                    for reg in [&port_reg, &tris_reg].into_iter().filter(|r| !(no_tris && *r == &tris_reg)) {
                         if rg.get(reg).is_none() {
                             e.push(format!("registers.json: falta {reg} (lo usa el pin {})", p.name));
                         }
@@ -1138,13 +1154,14 @@ impl DevicePack {
                         })
                     };
                     // PORTA..PORTE: bits RA0 (o PORTA0) y TRISA0; GPIO (PIC12): bits GP0 (o GPIO0) y TRISIO0
-                    if !bit_ok(&port_reg, true) || !bit_ok(&tris_reg, false) {
+                    if !bit_ok(&port_reg, true) || !p.input_only && !bit_ok(&tris_reg, false) {
                         e.push(format!("registers.json: el pin {} no tiene su bit con nombre en {port_reg}/{tris_reg}", p.name));
                     }
                 }
-                // sin ANSEL (PIC16F628A) las entradas analogicas son de los comparadores y se eligen por modo en CMCON
-                let by_cmcon = rg.get("ANSEL").is_none() && rg.get("CMCON").is_some();
-                for f in p.functions.iter().filter(|_| !by_cmcon) {
+                // sin ANSEL las entradas analogicas se eligen de otra forma: modos de CMCON (PIC16F628A), PCFG de ADCON1 (PIC16F877A) o ANSELx por
+                // puerto (PIC16F72x). El bit ANSn solo se exige donde hay ANSEL
+                let by_ansel = rg.get("ANSEL").is_some();
+                for f in p.functions.iter().filter(|_| by_ansel) {
                     if let Some(n) = f.strip_prefix("AN").and_then(|n| n.parse::<u32>().ok()) {
                         let reg = if n < 8 { "ANSEL" } else { "ANSELH" };
                         if !rg.get(reg).is_some_and(|r| r.bits.iter().any(|x| x.as_deref() == Some(format!("ANS{n}").as_str()))) {

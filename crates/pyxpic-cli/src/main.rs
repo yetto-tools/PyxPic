@@ -94,8 +94,21 @@ fn analog_pins(pack: &DevicePack) -> std::collections::BTreeMap<u8, (char, u8)> 
     out
 }
 
+/// Pines que son entrada de un comparador (`CIN+`, `CIN-`, `C1IN-`, `C12IN0-`...).
+fn comparator_pins(pack: &DevicePack) -> std::collections::BTreeSet<(char, u8)> {
+    let comparator = |f: &String| f.strip_prefix('C').is_some_and(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with("IN"));
+    let pins = pack.pins.packages.first().map(|pk| pk.pins.as_slice()).unwrap_or_default();
+    pins.iter()
+        .filter(|p| p.functions.iter().any(comparator))
+        .filter_map(|p| Some((p.port.as_ref()?.chars().next()?, p.bit? as u8)))
+        .collect()
+}
+
 /// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
 fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<pyxpic_pic14::Options, String> {
+    if !pyxpic_pic14::is_supported(&pack.device.cpu.core) {
+        return Err(format!("el backend PIC14 no genera codigo para {} (nucleo {})", pack.device.name, pack.device.cpu.core));
+    }
     let d = &pack.memory.data;
     if d.gpr.is_empty() {
         return Err("el pack no define RAM de propósito general".into());
@@ -144,10 +157,12 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
             .and_then(|i| i.calibration.as_ref())
             .filter(|c| c.how == "retlw")
             .map(|c| (c.word.0 as u16, c.address.0 as u16)),
-        common: (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F),
+        // un rango vacio (1, 0): sin zona comun
+        common: if d.has_common() { (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F) } else { (1, 0) },
         config,
         registers: pack.registers.clone(),
         analog_pins: analog_pins(pack),
+        comparator_pins: comparator_pins(pack),
         overlay: true,
         debug: false,
     })

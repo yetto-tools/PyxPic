@@ -252,8 +252,7 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
             return r;
         }
     };
-    // un PIC sin compilador propio (Device Pack generado desde un DFP) con un programa en C o ensamblador: lo compila XC8, no PyxPic
-    if !pyxpic_pic14::is_supported(&pack.device.name) && project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| ["c", "s", "asm"].iter().any(|x| e.eq_ignore_ascii_case(x)))) {
+    if project.main.as_deref().is_some_and(|m| left_to_xc8(&pack, m)) {
         r.warnings.push(format!("PyxPic no compila para {}: el programa en C o ensamblador no se comprobo (se compila con XC8)", pack.device.name));
         return r;
     }
@@ -819,7 +818,7 @@ pub fn devices_cmd(args: &[String]) -> ExitCode {
                     "eeprom_bytes": p.memory.eeprom.bytes,
                     "io_pins": p.device.io_pins,
                     "support_level": p.device.pyxpic.support_level,
-                    "buildable": pyxpic_pic14::is_supported(name),
+                    "buildable": pyxpic_pic14::is_supported(&p.device.cpu.core),
                     "limits": pyxpic_pic14::device_limits(name),
                     "clocks": clock_choices(p).into_iter().map(|(label, value, detail)| json!({ "label": label, "value": value, "detail": detail })).collect::<Vec<_>>(),
                 })
@@ -829,7 +828,7 @@ pub fn devices_cmd(args: &[String]) -> ExitCode {
     } else {
         for p in &packs {
             let name = p.device.name.as_str();
-            let state = if !pyxpic_pic14::is_supported(name) { "sin backend: solo check" } else { pyxpic_pic14::device_limits(name).unwrap_or("compila") };
+            let state = if !pyxpic_pic14::is_supported(&p.device.cpu.core) { "sin backend: solo check" } else { pyxpic_pic14::device_limits(name).unwrap_or("compila") };
             println!("{name}: {} palabras, {} B de RAM, {} pines de E/S; {state}", p.memory.program.words, p.memory.data.ram_bytes, p.device.io_pins);
         }
     }
@@ -838,6 +837,14 @@ pub fn devices_cmd(args: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+/// `true` si `main` es C o ensamblador y PyxPic no puede compilarlo para ese pack, asi que lo compila XC8: el nucleo no tiene backend,
+/// o el programa es C y el pack no trae el encabezado de C del PIC (los packs escritos a mano sin `include/`).
+fn left_to_xc8(pack: &DevicePack, main: &std::path::Path) -> bool {
+    let is = |ext: &str| main.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+    let supported = pyxpic_pic14::is_supported(&pack.device.cpu.core);
+    (is("c") && (!supported || pack.c_headers.is_empty())) || ((is("s") || is("asm")) && !supported)
 }
 
 // ---- pyxpic project retarget -------------------------------------------------------------------------------------------------------
@@ -988,7 +995,7 @@ fn retarget_cmd(args: &[String]) -> ExitCode {
     let Some(new_target) = new_project.targets.get(&new_name).cloned() else {
         return fail(format!("el perfil '{new_name}' ya no existe tras el cambio, no se escribe nada"), 1);
     };
-    let by_xc8 = !pyxpic_pic14::is_supported(&device) && main.extension().is_some_and(|e| ["c", "s", "asm"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let by_xc8 = left_to_xc8(&pack, &main);
     let report = check_target_with(&new_project, &new_name, &new_target, Some(&new_src));
     let mut errors = report.errors;
     if errors.is_empty() && !by_xc8 {
