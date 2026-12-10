@@ -23,7 +23,7 @@ fn ir_type(t: CType) -> Type {
         CType::Bool | CType::Bit => Type::Bool,
         CType::Int { bits, signed } => Type::Int { bits, signed },
         CType::Text { .. } => Type::Int { bits: 8, signed: false },
-        CType::Ptr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
+        CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. } => Type::Int { bits: 16, signed: false },
         // un struct nunca llega a la IR como valor: se guarda como un arreglo de bytes
         CType::Struct { .. } | CType::FnPtr { .. } => Type::Int { bits: 8, signed: false },
         CType::Float => Type::Int { bits: 32, signed: false },
@@ -206,6 +206,14 @@ struct Lower<'a> {
     /// Los bytes de argumentos variables mas grandes que pasa una llamada a cada funcion variadica (el tamano de su area `__va_f`) y un contador de nombres.
     va_bytes: BTreeMap<String, u32>,
     va_counter: usize,
+    /// Punteros globales con un valor inicial que no es constante (`char *p = buf;`, `int *q = &x;`): empiezan en 0 y una funcion de arranque oculta
+    /// (`__init_ptrs`, que corre antes de `main`) les asigna la direccion.
+    ptr_inits: Vec<(String, Expr, u32)>,
+    /// Funciones que devuelven un `struct` (nombre -> su id): la IR no lo ve; la funcion recibe al final un puntero oculto `__ret` al destino.
+    struct_ret: BTreeMap<String, u16>,
+    /// Funciones con parametros `struct` por valor: el id del struct de cada parametro (`None` si no lo es). Reciben un puntero y se copian el valor.
+    byval: BTreeMap<String, Vec<Option<u16>>>,
+    sret_counter: usize,
     /// Siguiente posicion libre de la EEPROM.
     eeprom_next: u16,
     /// Variables `__eeprom` declaradas a nivel de archivo, sin direccion todavia: XC8 las ordena por tamano al enlazar (`finalize_eeprom`).
@@ -260,6 +268,10 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         asm_counter: 0,
         va_bytes: BTreeMap::new(),
         va_counter: 0,
+        ptr_inits: Vec::new(),
+        struct_ret: BTreeMap::new(),
+        byval: BTreeMap::new(),
+        sret_counter: 0,
         eeprom_next: 0,
         eeprom_pending: Vec::new(),
         eeprom_final: false,
@@ -285,15 +297,13 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         let v = l.constant_int(e, "el valor de un enum")?;
         l.globals.insert(name.clone(), Symbol::Const(INT.wrap(v), INT));
     }
+    // los struct por valor (parametros y retorno) se reducen a punteros: la IR y el backend no los ven
+    let defs: Vec<FunctionDef> = unit.items.iter().filter_map(|i| if let Item::Function(f) = i { Some(l.by_value_function(f)) } else { None }).collect();
     // las firmas primero: una funcion puede llamar a otra definida despues
     let mut order = Vec::new();
-    for item in &unit.items {
-        let Item::Function(f) = item else { continue };
+    for f in &defs {
         l.line = f.line;
         let params: Vec<CType> = f.params.iter().map(|p| p.1).collect();
-        if params.iter().chain(std::iter::once(&f.ret)).any(|t| matches!(t, CType::Struct { .. })) {
-            return l.unsupported("pasar o devolver un struct por valor (usa un puntero)");
-        }
         if params.contains(&CType::Void) {
             return l.error("PYC2002", format!("parametro void en '{}'", f.name));
         }
@@ -345,9 +355,24 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         l.eeprom_data(values)?;
     }
     l.finalize_eeprom()?;
+    // la funcion de arranque de los punteros globales con valor inicial no constante
+    let synth: Option<FunctionDef> = (!l.ptr_inits.is_empty()).then(|| {
+        let body = l.ptr_inits.iter().map(|(name, value, line)| {
+            let target = Expr { kind: ExprKind::Ident(name.clone()), line: *line };
+            Stmt { kind: StmtKind::Expr(Expr { kind: ExprKind::Assign { op: None, target: Box::new(target), value: Box::new(value.clone()) }, line: *line }), line: *line }
+        });
+        FunctionDef { name: "__init_ptrs".to_string(), ret: CType::Void, line: l.ptr_inits[0].2, params: Vec::new(), variadic: false, is_interrupt: false, is_static: true, body: Some(body.collect()) }
+    });
+    if let Some(f) = &synth {
+        l.static_names.insert(f.name.clone());
+        l.functions.insert(f.name.clone(), Signature { index: order.len(), ret: CType::Void, params: Vec::new(), variadic: false, is_interrupt: false, defined: true, line: f.line });
+        order.push(f);
+    }
     let mut built = Vec::new();
     for f in &order {
-        built.push(l.function(f)?);
+        let mut function = l.function(f)?;
+        function.is_init = synth.as_ref().is_some_and(|s| std::ptr::eq(s, *f));
+        built.push(function);
     }
     l.module.functions = built;
     // el area de cada funcion variadica mide lo que pasa la llamada que mas bytes de argumentos variables lleva
@@ -725,6 +750,11 @@ impl Lower<'_> {
             None => 0,
             Some(Initializer::Expr(e)) => match self.evaluate(e)? {
                 Some(x) => self.constant_as(x, v.ty),
+                // un puntero global con la direccion de otra variable o de un arreglo: lo asigna la funcion de arranque
+                None if v.ty.is_ptr() && name == v.name && !v.is_const => {
+                    self.ptr_inits.push((v.name.clone(), e.clone(), v.line));
+                    0
+                }
                 None => return self.error("PYC2007", format!("el valor inicial de '{}' tiene que ser constante", v.name)),
             },
             Some(Initializer::List(_)) => return self.error("PYC2002", format!("'{}' no es un arreglo", v.name)),
@@ -858,6 +888,7 @@ impl Lower<'_> {
                 (self.str_space(&args[0]) == Some('m')).then(|| self.str_space(&args[1])).flatten().map(|b| format!("__{name}_{b}"))
             }
             ("strnlen", 2) => self.str_space(&args[0]).map(|a| format!("__strnlen_{a}")),
+            ("strtol" | "strtoul", 3) => self.str_space(&args[0]).map(|a| format!("__{name}_{a}")),
             // strtok(NULL, ...) sigue con la cadena anterior: solo el conjunto de separadores dice la variante
             ("strtok", 2) => self.str_space(&args[1]).map(|b| format!("__strtok_{b}")),
             ("strcmp", 2) | ("strncmp", 3) => match (self.str_space(&args[0]), self.str_space(&args[1])) {
@@ -1301,6 +1332,72 @@ impl Lower<'_> {
         Ok(symbol)
     }
 
+    /// Una funcion con `struct` por valor reducida a punteros: un parametro `struct T p` pasa a ser `struct T *__p_p` y la funcion se copia su valor a una
+    /// variable local `p`; una funcion que devuelve `struct T` pasa a ser `void` con un parametro final `struct T *__ret`, y cada `return e;` copia `e` ahi.
+    fn by_value_function(&mut self, f: &FunctionDef) -> FunctionDef {
+        let any_param = f.params.iter().any(|p| matches!(p.1, CType::Struct { .. }));
+        let returns = matches!(f.ret, CType::Struct { .. });
+        if !any_param && !returns {
+            return f.clone();
+        }
+        let mut def = f.clone();
+        let line = f.line;
+        let mut marks = Vec::new();
+        let mut prologue = Vec::new();
+        for (name, ty) in &mut def.params {
+            if let CType::Struct { id, size } = *ty {
+                marks.push(Some(id));
+                let hidden = format!("__p_{name}");
+                prologue.push(Stmt { kind: StmtKind::Decl(vec![VarDecl { name: name.clone(), ty: CType::Struct { id, size }, line, is_static: false, is_const: false, is_extern: false, is_persistent: false, is_eeprom: false, at: None, array: None, init: None }]), line });
+                let copy = Expr { kind: ExprKind::Assign { op: None, target: Box::new(Expr { kind: ExprKind::Ident(name.clone()), line }), value: Box::new(Expr { kind: ExprKind::Index(Box::new(Expr { kind: ExprKind::Ident(hidden.clone()), line }), Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line })), line }) }, line };
+                prologue.push(Stmt { kind: StmtKind::Expr(copy), line });
+                *name = hidden;
+                *ty = CType::StructPtr { id, size };
+            } else {
+                marks.push(None);
+            }
+        }
+        if marks.iter().any(Option::is_some) {
+            self.byval.insert(f.name.clone(), marks);
+        }
+        if let CType::Struct { id, size } = f.ret {
+            def.ret = CType::Void;
+            def.params.push(("__ret".to_string(), CType::StructPtr { id, size }));
+            self.struct_ret.insert(f.name.clone(), id);
+            if let Some(body) = &mut def.body {
+                body.iter_mut().for_each(rewrite_struct_returns);
+            }
+        }
+        if let Some(body) = &mut def.body {
+            prologue.append(body);
+            *body = prologue;
+        }
+        def
+    }
+
+    /// `f(args)` con `f` que devuelve un `struct`, con su resultado en `dest` (el destino va como ultimo argumento, por puntero).
+    fn call_sret(&mut self, name: &str, args: &[Expr], dest: Option<&Expr>) -> Result<Value> {
+        let line = self.line;
+        let mut args = args.to_vec();
+        if let Some(marks) = self.byval.get(name).cloned() {
+            for (i, id) in marks.iter().enumerate() {
+                let Some(id) = id else { continue };
+                let Some(a) = args.get(i).cloned() else { return self.error("PYC2016", format!("a '{name}' le faltan argumentos")) };
+                if self.struct_id_of(&a) != Some(*id) {
+                    return self.error("PYC2024", format!("el argumento {} de '{name}' es un struct por valor: tiene que ser una variable struct del mismo tipo (no el resultado de una funcion)", i + 1));
+                }
+                args[i] = Expr { kind: ExprKind::Unary(UnaryKind::AddrOf, Box::new(a)), line };
+            }
+        }
+        if self.struct_ret.contains_key(name) {
+            let Some(d) = dest else {
+                return self.error("PYC2024", format!("'{name}' devuelve un struct: se asigna (x = {name}(...)), se inicializa o se descarta; no se usa dentro de otra expresion (usa una variable)"));
+            };
+            args.push(Expr { kind: ExprKind::Unary(UnaryKind::AddrOf, Box::new(d.clone())), line });
+        }
+        self.call_plain(name, &args)
+    }
+
     /// El area de argumentos variables `__va_<f>` de una funcion que define otro archivo: un marcador que el enlazador une con el arreglo de la definicion.
     fn extern_va_area(&mut self, fname: &str) {
         use pyxpic_ir::object::{SymKind, Symbol as ObjSymbol};
@@ -1602,7 +1699,7 @@ impl Lower<'_> {
                     }
                 }
                 match self.static_type(base) {
-                    t @ CType::Ptr { .. } => self.deref(base, index, t),
+                    t @ (CType::Ptr { .. } | CType::PtrPtr { .. }) => self.deref(base, index, t),
                     _ => self.unsupported("indexar algo que no es un arreglo ni un puntero a RAM"),
                 }
             }
@@ -1646,6 +1743,7 @@ impl Lower<'_> {
         }
         let to_ptr = |t: CType| match t {
             CType::Int { bits, signed } => Some(CType::Ptr { bits, signed }),
+            CType::Ptr { bits, signed } => Some(CType::PtrPtr { bits, signed }),
             _ => None,
         };
         if let Some(id) = self.struct_id_of(e) {
@@ -1714,6 +1812,7 @@ impl Lower<'_> {
         match t {
             CType::StructPtr { id, .. } => self.struct_size(id).max(1),
             CType::Ptr { bits, .. } => (u32::from(bits) / 8).max(1),
+            CType::PtrPtr { .. } => 2,
             _ => 1,
         }
     }
@@ -1724,7 +1823,8 @@ impl Lower<'_> {
             CType::Int { bits, signed } => Ok(CType::Ptr { bits, signed }),
             CType::Bool => Ok(CType::Ptr { bits: 8, signed: false }),
             CType::Struct { id, .. } => Ok(CType::StructPtr { id, size: self.struct_size(id) as u16 }),
-            _ => self.unsupported("punteros a punteros"),
+            CType::Ptr { bits, signed } => Ok(CType::PtrPtr { bits, signed }),
+            _ => self.unsupported("punteros a punteros de tres niveles o de otros tipos"),
         }
     }
 
@@ -1965,6 +2065,13 @@ impl Lower<'_> {
 
     /// `a = b` entre dos structs del mismo tipo: copia byte a byte (hasta 64 bytes).
     fn struct_copy(&mut self, target: &Expr, value: &Expr, id: u16) -> Result<Value> {
+        // `x = f(...)` con `f` que devuelve un struct: la funcion escribe el resultado en `x`
+        if let ExprKind::Call(n, a) = &value.kind {
+            if self.struct_ret.get(n) == Some(&id) {
+                self.call_sret(n, a, Some(target))?;
+                return Ok(Value::Void);
+            }
+        }
         if self.struct_id_of(value) != Some(id) {
             return self.error("PYC2024", "a un struct solo se le asigna otro struct del mismo tipo");
         }
@@ -2344,6 +2451,16 @@ impl Lower<'_> {
                 self.discard(b)?;
             }
             ExprKind::Cast(CType::Void, inner) => self.discard(inner)?,
+            ExprKind::Call(n, a) if self.struct_ret.contains_key(n) => {
+                // el resultado se descarta: la funcion lo escribe en un struct temporal
+                let id = self.struct_ret[n];
+                self.sret_counter += 1;
+                let name = format!("__sret{}", self.sret_counter);
+                let size = self.struct_size(id) as u16;
+                let decl = VarDecl { name: name.clone(), ty: CType::Struct { id, size }, line: e.line, is_static: false, is_const: false, is_extern: false, is_persistent: false, is_eeprom: false, at: None, array: None, init: None };
+                self.local(&decl)?;
+                self.call_sret(n, a, Some(&Expr { kind: ExprKind::Ident(name), line: e.line }))?;
+            }
             _ => {
                 self.expression(e)?;
             }
@@ -2374,7 +2491,7 @@ impl Lower<'_> {
             return self.store(lv, result);
         }
         // se calcula en el ancho del destino cuando el resultado truncado es el mismo
-        if matches!(ty, CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) {
+        if matches!(ty, CType::Text { .. } | CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. }) {
             if !matches!(op, Add | Sub) {
                 return self.error("PYC2024", "con un puntero solo vale sumar o restar un entero");
             }
@@ -2589,6 +2706,7 @@ impl Lower<'_> {
                 _ => match self.static_type(base) {
                     CType::Text { signed } => CType::Int { bits: 8, signed },
                     CType::Ptr { bits, signed } => CType::Int { bits, signed },
+                    CType::PtrPtr { bits, signed } => CType::Ptr { bits, signed },
                     _ => INT,
                 },
             },
@@ -2617,8 +2735,8 @@ impl Lower<'_> {
                 None => UCHAR,
             },
             ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), a, b)
-                if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. })
-                    || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::StructPtr { .. }) =>
+                if matches!(self.static_type(a), CType::Text { .. } | CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. })
+                    || matches!(self.static_type(b), CType::Text { .. } | CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. }) =>
             {
                 let (ta, tb) = (self.static_type(a), self.static_type(b));
                 if ta.is_ptr() && tb.is_ptr() && *op == BinaryOp::Sub {
@@ -2631,6 +2749,7 @@ impl Lower<'_> {
             }
             ExprKind::Unary(UnaryKind::AddrOf, a) => match self.static_type(a) {
                 CType::Int { bits, signed } => CType::Ptr { bits, signed },
+                CType::Ptr { bits, signed } => CType::PtrPtr { bits, signed },
                 _ => CType::Ptr { bits: 8, signed: false },
             },
             ExprKind::Binary(op, a, b) => match op {
@@ -2945,6 +3064,13 @@ impl Lower<'_> {
     }
 
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Value> {
+        if self.byval.contains_key(name) || self.struct_ret.contains_key(name) {
+            return self.call_sret(name, args, None);
+        }
+        self.call_plain(name, args)
+    }
+
+    fn call_plain(&mut self, name: &str, args: &[Expr]) -> Result<Value> {
         let line = self.line;
         if let Some(Symbol::Var(place, CType::FnPtr { sig })) = self.lookup(name).cloned() {
             return self.call_indirect(Operand::Place(place), sig, args);
@@ -3055,11 +3181,11 @@ impl Lower<'_> {
                 let t = match self.static_type(a) {
                     CType::Int { bits, signed } if bits >= 16 => CType::Int { bits, signed },
                     CType::Int { .. } | CType::Bool | CType::Bit => INT,
-                    CType::Ptr { .. } | CType::StructPtr { .. } => UINT,
+                    CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. } => UINT,
                     CType::Text { .. } => return self.unsupported("un texto de la memoria de programa como argumento variable (pasa un arreglo de RAM o un char * de RAM)"),
                     _ => return self.unsupported("un argumento variable que no sea entero ni puntero a RAM (float, struct...)"),
                 };
-                let v = if matches!(self.static_type(a), CType::Ptr { .. } | CType::StructPtr { .. }) {
+                let v = if matches!(self.static_type(a), CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. }) {
                     self.expression(&Expr { kind: ExprKind::Cast(UINT, Box::new(a.clone())), line })?
                 } else {
                     self.expression_as(a, t)?
@@ -3107,6 +3233,19 @@ impl Lower<'_> {
 
     fn local(&mut self, v: &VarDecl) -> Result<()> {
         self.line = v.line;
+        // `struct T x = f(...);`: se declara `x` y la funcion escribe en ella
+        if let (CType::Struct { id, .. }, Some(Initializer::Expr(e)), None) = (v.ty, &v.init, &v.array) {
+            if let ExprKind::Call(n, a) = &e.kind {
+                if self.struct_ret.get(n) == Some(&id) {
+                    let mut plain = v.clone();
+                    plain.init = None;
+                    self.local(&plain)?;
+                    let target = Expr { kind: ExprKind::Ident(v.name.clone()), line: v.line };
+                    self.call_sret(n, a, Some(&target))?;
+                    return Ok(());
+                }
+            }
+        }
         if v.is_extern {
             return self.unsupported("extern dentro de una funcion");
         }
@@ -3527,4 +3666,26 @@ fn call_depth(m: &Module, f: usize, path: &mut Vec<usize>, memo: &mut [Option<us
     path.pop();
     memo[f] = Some(depth);
     Ok(depth)
+}
+
+/// En una funcion que devuelve un struct, `return e;` copia `e` al destino que recibe (`*__ret = e;`) y sale.
+fn rewrite_struct_returns(s: &mut Stmt) {
+    let line = s.line;
+    match &mut s.kind {
+        StmtKind::Return(Some(e)) => {
+            let target = Expr { kind: ExprKind::Index(Box::new(Expr { kind: ExprKind::Ident("__ret".to_string()), line }), Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line })), line };
+            let assign = Stmt { kind: StmtKind::Expr(Expr { kind: ExprKind::Assign { op: None, target: Box::new(target), value: Box::new(e.clone()) }, line }), line };
+            s.kind = StmtKind::Block(vec![assign, Stmt { kind: StmtKind::Return(None), line }]);
+        }
+        StmtKind::Block(v) => v.iter_mut().for_each(rewrite_struct_returns),
+        StmtKind::If(_, a, b) => {
+            rewrite_struct_returns(a);
+            if let Some(b) = b {
+                rewrite_struct_returns(b);
+            }
+        }
+        StmtKind::While(_, b) | StmtKind::DoWhile(b, _) | StmtKind::Switch(_, b) | StmtKind::Case(_, b) | StmtKind::Default(b) | StmtKind::Label(_, b) => rewrite_struct_returns(b),
+        StmtKind::For { body, .. } => rewrite_struct_returns(body),
+        _ => {}
+    }
 }

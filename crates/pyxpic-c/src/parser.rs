@@ -354,7 +354,18 @@ impl Parser<'_> {
             self.i += 1;
         }
         if self.text() == "*" {
-            return self.unsupported("punteros a punteros");
+            // `char **`: un puntero a una variable que guarda un puntero a RAM (dos niveles, de enteros)
+            self.i += 1;
+            while matches!(self.text(), "const" | "volatile") {
+                self.i += 1;
+            }
+            if self.text() == "*" {
+                return self.unsupported("punteros de tres niveles (char ***)");
+            }
+            return match self.pointer_to(ty, is_const)? {
+                CType::Ptr { bits, signed } => Ok(CType::PtrPtr { bits, signed }),
+                _ => self.unsupported("punteros a punteros de const char (tablas de textos), de struct o de otro tipo"),
+            };
         }
         self.pointer_to(ty, is_const)
     }
@@ -724,9 +735,6 @@ impl Parser<'_> {
                 if declared != ty && !matches!(declared, CType::Ptr { .. } | CType::StructPtr { .. }) {
                     return self.unsupported("funciones que devuelven un puntero a la memoria de programa");
                 }
-                if matches!(declared, CType::Struct { .. }) {
-                    return self.unsupported("funciones que devuelven un struct por valor");
-                }
                 return self.function(name, declared, s, line);
             }
             let mut decl = self.variable(name, declared, s, line, pre)?;
@@ -774,9 +782,8 @@ impl Parser<'_> {
         };
         let init = if self.eat("=") {
             if self.eat("{") {
-                let mut list = Vec::new();
-                self.init_list(&mut list)?;
-                Some(Initializer::List(list))
+                let entries = self.init_entries()?;
+                Some(Initializer::List(self.positional(entries, ty, array.is_some())?))
             } else {
                 Some(Initializer::Expr(self.assignment()?))
             }
@@ -790,7 +797,7 @@ impl Parser<'_> {
     fn init_list(&mut self, out: &mut Vec<Expr>) -> Result<()> {
         while !self.eat("}") {
             if self.text() == "." || self.text() == "[" {
-                return self.unsupported("inicializadores designados");
+                return self.unsupported("inicializadores designados dentro de llaves anidadas");
             }
             if self.eat("{") {
                 self.init_list(out)?;
@@ -803,6 +810,104 @@ impl Parser<'_> {
             }
         }
         Ok(())
+    }
+
+    /// La lista `{...}` de una variable (ya abierta), con sus designadores `.campo =` y `[indice] =` si los hay: cada entrada es (designador, valores).
+    fn init_entries(&mut self) -> Result<Vec<(Option<Designator>, Vec<Expr>)>> {
+        let mut entries = Vec::new();
+        while !self.eat("}") {
+            let designator = if self.eat(".") {
+                let field = self.declarator_name()?;
+                if matches!(self.text(), "." | "[") {
+                    return self.unsupported("inicializadores designados de campos dentro de campos (.a.b = ...)");
+                }
+                self.expect("=")?;
+                Some(Designator::Field(field))
+            } else if self.text() == "[" {
+                self.i += 1;
+                let e = self.conditional()?;
+                let Some(index) = self.const_value(&e) else { return self.error("el indice de un inicializador designado tiene que ser constante") };
+                self.expect("]")?;
+                if matches!(self.text(), "." | "[") {
+                    return self.unsupported("inicializadores designados anidados ([i].campo = ...)");
+                }
+                self.expect("=")?;
+                Some(Designator::Index(index as usize))
+            } else {
+                None
+            };
+            let mut values = Vec::new();
+            if self.eat("{") {
+                self.init_list(&mut values)?;
+            } else {
+                values.push(self.assignment()?);
+            }
+            entries.push((designator, values));
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        Ok(entries)
+    }
+
+    /// Cuantos valores de la lista plana ocupa un miembro de `struct`: sus elementos y, si es un `struct`, los de sus miembros (igual que al bajarlo).
+    fn slots_of(&self, ty: CType, len: Option<u32>) -> usize {
+        let one = match ty {
+            CType::Struct { id, .. } => self.struct_slot_count(id),
+            _ => 1,
+        };
+        one * len.unwrap_or(1) as usize
+    }
+
+    fn struct_slot_count(&self, id: u16) -> usize {
+        let def = &self.unit.structs[id as usize];
+        let members: Vec<&Member> = if def.is_union { def.members.iter().take(1).collect() } else { def.members.iter().collect() };
+        members.iter().map(|m| self.slots_of(m.ty, m.len)).sum()
+    }
+
+    /// La lista plana de valores, en el orden de los miembros o los elementos, con los huecos de los designadores a cero: `{ .y = 2, .x = 1 }` y
+    /// `{ [2] = 5 }`. Un valor sin designador sigue al anterior, como en C.
+    fn positional(&self, entries: Vec<(Option<Designator>, Vec<Expr>)>, ty: CType, is_array: bool) -> Result<Vec<Expr>> {
+        if entries.iter().all(|e| e.0.is_none()) {
+            return Ok(entries.into_iter().flat_map(|e| e.1).collect());
+        }
+        let line = self.t.get(self.i.saturating_sub(1)).map_or(0, |t| t.line);
+        let zero = Expr { kind: ExprKind::Int { value: 0, ty: INT }, line };
+        let mut out: Vec<Expr> = Vec::new();
+        let mut cursor = 0usize;
+        for (designator, values) in entries {
+            if let Some(d) = designator {
+                cursor = match (d, ty) {
+                    (Designator::Index(i), _) if is_array => {
+                        let per = if let CType::Struct { id, .. } = ty { self.struct_slot_count(id) } else { 1 };
+                        i * per
+                    }
+                    (Designator::Index(_), _) => return self.error("un indice designado ([i] = ...) solo se usa en un arreglo"),
+                    (Designator::Field(name), CType::Struct { id, .. }) if !is_array => {
+                        let def = &self.unit.structs[id as usize];
+                        if def.is_union {
+                            return self.unsupported("inicializadores designados de una union");
+                        }
+                        let Some(at) = def.members.iter().position(|m| m.name == name) else { return self.error(format!("el struct no tiene el campo '{name}'")) };
+                        def.members[..at].iter().map(|m| self.slots_of(m.ty, m.len)).sum()
+                    }
+                    (Designator::Field(_), _) => return self.error("un campo designado (.campo = ...) solo se usa en un struct"),
+                };
+            }
+            for v in values {
+                while out.len() < cursor {
+                    out.push(zero.clone());
+                }
+                if cursor < out.len() {
+                    out[cursor] = v;
+                } else {
+                    out.push(v);
+                }
+                cursor += 1;
+            }
+        }
+        Ok(out)
     }
 
     fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {

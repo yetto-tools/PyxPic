@@ -386,6 +386,8 @@ struct Alloc {
     globals: Vec<u16>,
     /// Direccion del primer elemento de cada arreglo de RAM.
     arrays: Vec<u16>,
+    /// Los arreglos que alguna funcion viva usa (o tienen direccion fija, son persistentes o los nombra el ensamblador en linea); los demas no ocupan RAM.
+    used_arrays: HashSet<usize>,
     locals: HashMap<usize, Vec<u16>>,
     temps: HashMap<usize, Vec<u16>>,
     used: usize,
@@ -433,6 +435,49 @@ fn mentions(text: &str, name: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == name)
 }
 
+/// Los arreglos que el programa puede tocar: los que usan las funciones vivas (`ArrGet`, `ArrSet`, `&arreglo`), los de direccion fija o persistentes, los
+/// que apuntan tablas de punteros a funcion y los que el ensamblador en linea nombra.
+fn used_arrays(m: &Module, live: &[usize], asm_texts: &[&str]) -> HashSet<usize> {
+    use pyxpic_ir::ir::{AddrTarget, Inst};
+    let mut used = HashSet::new();
+    for &fi in live {
+        for b in &m.functions[fi].blocks {
+            for i in &b.insts {
+                match i {
+                    Inst::ArrGet { arr, .. } | Inst::ArrSet { arr, .. } => {
+                        used.insert(*arr);
+                    }
+                    Inst::AddrOf { target: AddrTarget::Array(a), .. } => {
+                        used.insert(*a);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    for (t, _) in &m.absolute {
+        if let AddrTarget::Array(a) = t {
+            used.insert(*a);
+        }
+    }
+    for t in &m.persistent {
+        if let AddrTarget::Array(a) = t {
+            used.insert(*a);
+        }
+    }
+    for r in &m.init_funcs {
+        if let AddrTarget::Array(a) = r.target {
+            used.insert(a);
+        }
+    }
+    for (ai, (name, _)) in m.arrays.iter().enumerate() {
+        if asm_texts.iter().any(|t| mentions(t, name)) {
+            used.insert(ai);
+        }
+    }
+    used
+}
+
 fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options) -> Result<Alloc, CodegenError> {
     let mut blocks: Vec<Block> = Vec::new();
     let mut take = |len: usize, bank0: bool| -> usize {
@@ -460,6 +505,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
             None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name))))),
         }
     }
+    let used_arrays = used_arrays(m, live, &asm_texts);
     let arrays: Vec<usize> = m
         .arrays
         .iter()
@@ -470,6 +516,8 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
                 fixed_blocks.push((b, a, *n));
                 b
             }
+            // un arreglo que ninguna funcion viva toca (el struct local de una funcion de la biblioteca que el programa no usa) no ocupa RAM
+            None if !used_arrays.contains(&ai) => take(0, false),
             None => take(*n, false),
         })
         .collect();
@@ -559,7 +607,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     for &a in &used {
         by_bank[(a >> 7) as usize & 3] += 1;
     }
-    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: globals.into_iter().map(at).collect(), arrays: all(arrays), locals, temps, used: used.len(), by_bank })
+    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: globals.into_iter().map(at).collect(), arrays: all(arrays), used_arrays, locals, temps, used: used.len(), by_bank })
 }
 
 /// Pone cada local y temporal en la primera direccion libre de su grafo de interferencia: (item, direccion, bytes). Los mas anchos primero;
@@ -1878,7 +1926,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     }
     // los arreglos de RAM empiezan en cero (o con su inicializador): hasta 4 elementos con CLRF; mas, un bucle con FSR (sin contador)
     for (ai, (_, n)) in m.arrays.iter().enumerate() {
-        if m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Array(ai)) {
+        if m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Array(ai)) || !g.al.used_arrays.contains(&ai) {
             continue;
         }
         let base = g.al.arrays[ai];
@@ -2103,7 +2151,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     let debug = opts.debug.then(|| debug_info(m, &g, &live, &marks, &lives, &spans));
     let globals = m.globals.iter().enumerate().map(|(i, gl)| GlobalSym { name: gl.name.clone(), addr: g.al.globals[i], ty: gl.ty, is_const: gl.is_const }).collect();
     let functions = live.iter().map(|&fi| (m.functions[fi].name.clone(), addr_of[g.fn_labels[&fi]].unwrap())).collect();
-    let arrays = m.arrays.iter().enumerate().map(|(i, (n, len))| ArraySym { name: n.clone(), addr: g.al.arrays[i], len: *len }).collect();
+    let arrays = m.arrays.iter().enumerate().map(|(i, (n, len))| ArraySym { name: n.clone(), addr: g.al.arrays[i], len: if g.al.used_arrays.contains(&i) { *len } else { 0 } }).collect();
     Ok(Compiled { timing: g.timing, uart: g.uart_report, image, globals, arrays, functions, listing, flash_words, ram_bytes: g.al.used, ram_by_bank: g.al.by_bank, debug })
 }
 

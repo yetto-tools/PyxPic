@@ -64,7 +64,7 @@ fn the_report_matches_the_image_that_build_writes() {
 fn ram_arrays_and_the_hardware_stack_are_counted() {
     let dir = tmp("ram");
     let src =
-        format!("{HEAD}buf: uint8[16]\nn: uint16 = 0\n\n\ndef g() -> None:\n    n_unused: uint8 = 0\n\n\ndef f() -> None:\n    g()\n\n\ndef main() -> None:\n    f()\n    while True:\n        pass\n");
+        format!("{HEAD}buf: uint8[16]\nn: uint16 = 0\n\n\ndef g() -> None:\n    n_unused: uint8 = 0\n\n\ndef f() -> None:\n    g()\n\n\ndef main() -> None:\n    f()\n    buf[0] = 1\n    while True:\n        pass\n");
     std::fs::write(dir.join("p.py"), src).unwrap();
     let v = json(&dir, &["p.py", "--details", "--devices-dir", root().join("devices").to_str().unwrap()]);
     // el arranque llama a main (1) y main llama a f y f a g (2 mas): 3 niveles; sin interrupcion

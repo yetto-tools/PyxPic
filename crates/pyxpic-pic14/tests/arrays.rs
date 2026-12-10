@@ -56,7 +56,13 @@ fn same(src: &str) -> (Machine<'static>, Compiled, Sim) {
         assert_eq!(pic_global(&c, &s, &g.name), mach.global(&g.name).unwrap(), "global {}", g.name);
     }
     for (i, (n, _)) in m.arrays.iter().enumerate() {
-        assert_eq!(pic_array(&c, &s, n), mach.arrays[i], "arreglo {n}");
+        let on_pic = pic_array(&c, &s, n);
+        if on_pic.is_empty() {
+            // un arreglo que ninguna funcion viva toca (solo se mide con len()) no ocupa RAM: el interprete lo deja a cero
+            assert!(mach.arrays[i].iter().all(|b| *b == 0), "arreglo {n} sin usar pero con datos");
+            continue;
+        }
+        assert_eq!(on_pic, mach.arrays[i], "arreglo {n}");
     }
     (mach, c, s)
 }

@@ -27,6 +27,11 @@ pub enum CType {
         id: u16,
         size: u16,
     },
+    /// Un puntero a un puntero a entero de la RAM de datos (`char **`, `int **`): apunta a una variable que guarda una direccion de 16 bits. Dos niveles.
+    PtrPtr {
+        bits: u8,
+        signed: bool,
+    },
     /// Un puntero a un `struct` o `union` de la RAM de datos.
     StructPtr {
         id: u16,
@@ -58,6 +63,13 @@ pub struct Member {
     pub bits: Option<(u8, u8)>,
 }
 
+/// Un designador de inicializador: `.campo` o `[indice]`.
+#[derive(Clone, Debug)]
+pub enum Designator {
+    Field(String),
+    Index(usize),
+}
+
 /// La definicion de un `struct` o `union` (sin relleno: el PIC alinea a un byte).
 #[derive(Clone, Debug, Default)]
 pub struct StructDef {
@@ -82,7 +94,7 @@ impl CType {
             CType::Bool | CType::Bit => 1,
             CType::Int { bits, .. } => bits,
             CType::Text { .. } => 8,
-            CType::Ptr { .. } | CType::StructPtr { .. } => 16,
+            CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. } => 16,
             CType::Struct { .. } => 0,
             CType::FnPtr { .. } => 8,
             CType::Float => 32,
@@ -90,12 +102,13 @@ impl CType {
     }
     /// Un puntero a RAM (a un entero o a un `struct`).
     pub fn is_ptr(self) -> bool {
-        matches!(self, CType::Ptr { .. } | CType::StructPtr { .. })
+        matches!(self, CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. })
     }
     /// El tipo al que apunta un puntero a RAM.
     pub fn pointee(self) -> Option<CType> {
         match self {
             CType::Ptr { bits, signed } => Some(CType::Int { bits, signed }),
+            CType::PtrPtr { bits, signed } => Some(CType::Ptr { bits, signed }),
             CType::StructPtr { id, size } => Some(CType::Struct { id, size }),
             _ => None,
         }
@@ -110,7 +123,7 @@ impl CType {
             CType::Bool | CType::Bit => 1,
             CType::Int { bits, .. } => u32::from(bits) / 8,
             CType::Text { .. } => 2,
-            CType::Ptr { .. } | CType::StructPtr { .. } => 2,
+            CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. } => 2,
             CType::Struct { size, .. } => u32::from(size),
             CType::FnPtr { .. } => 1,
             CType::Float => 4,
@@ -122,7 +135,7 @@ impl CType {
             CType::Void => v,
             CType::Bool => i128::from(v != 0),
             CType::Text { .. } => v.rem_euclid(256),
-            CType::Ptr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
+            CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. } => v.rem_euclid(65536),
             CType::Struct { .. } => v,
             CType::FnPtr { .. } => v.rem_euclid(256),
             CType::Bit => v.rem_euclid(2),

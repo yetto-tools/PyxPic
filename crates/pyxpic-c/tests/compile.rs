@@ -411,6 +411,104 @@ void main(void) {
         &[60, 0, 0xE7, 0x03, 0xA5, 0x86, 0x01, 0x00, 72, 0, 0, 0, b'b', 43, 0],
     ),
 
+    (
+        "inicializadores designados",
+        r#"
+struct S { uint8_t a; uint16_t b; uint8_t c[2]; };
+struct S s = { .c = {7, 8}, .a = 1 };
+struct S t = { .b = 0x1234, 3 };
+uint8_t arr[5] = { [1] = 9, 8, [4] = 4 };
+void main(void) {
+    INIT();
+    struct S l = { .b = 0x0506, .a = 2 };
+    OUT(s.a); OUT16(s.b); OUT(s.c[0]); OUT(s.c[1]);
+    OUT(t.a); OUT16(t.b); OUT(t.c[0]); OUT(t.c[1]);
+    for (uint8_t i = 0; i < 5; i++) OUT(arr[i]);
+    OUT(l.a); OUT16(l.b); OUT(l.c[0]);
+    FIN();
+}
+"#,
+        &[1, 0, 0, 7, 8, 0, 0x34, 0x12, 3, 0, 0, 9, 8, 0, 4, 2, 6, 5, 0],
+    ),
+    (
+        "punteros a punteros",
+        r#"
+char buf[4] = "abc";
+uint8_t nums[3] = {10, 20, 30};
+void set(char **pp) { *pp = &buf[1]; }
+void next(char **pp) { (*pp)++; }
+void take(uint8_t **pp, uint8_t k) { OUT(*(*pp + k)); }
+uint8_t advance(char **pp) { uint8_t c = **pp; (*pp)++; return c; }
+void main(void) {
+    INIT();
+    char *q = &buf[0];
+    set(&q);
+    OUT(*q);
+    next(&q);
+    OUT(*q);
+    char **r = &q;
+    OUT((*r)[0]);
+    OUT(r[0][1]);
+    uint8_t *n = &nums[0];
+    take(&n, 2);
+    char *s = &buf[0];
+    OUT(advance(&s)); OUT(advance(&s)); OUT(s == &buf[2]);
+    FIN();
+}
+"#,
+        &[b'b', b'c', b'c', 0, 30, b'a', b'b', 1],
+    ),
+    (
+        "punteros globales con la direccion de un arreglo o de una variable",
+        r#"
+char buf[4] = "abc";
+uint8_t n = 7;
+uint8_t *pn = &n;
+char *p = buf;
+char *q = &buf[2];
+char **pp = &q;
+void main(void) {
+    INIT();
+    OUT(*p); OUT(p[1]); OUT(*q); OUT(**pp);
+    *pn = 9;
+    OUT(n);
+    p = p + 1;
+    OUT(*p);
+    FIN();
+}
+"#,
+        &[b'a', b'b', b'c', b'c', 9, b'b'],
+    ),
+    (
+        "struct por valor: parametros y retorno",
+        r#"
+struct P { uint8_t a; uint16_t b; };
+struct P mk(uint8_t a, uint16_t b) { struct P p; p.a = a; p.b = b; return p; }
+uint16_t sum(struct P p, uint8_t k) { p.a = p.a + k; return p.a + p.b; }
+struct P twice(struct P p) { struct P r; r.a = p.a * 2; r.b = p.b * 2; return r; }
+struct P pick(uint8_t first, struct P x, struct P y) { if (first) return x; return y; }
+struct P twice_of(struct P p) { return twice(p); }
+void main(void) {
+    INIT();
+    struct P q = mk(3, 1000);
+    OUT(q.a); OUT16(q.b);
+    OUT16(sum(q, 10));
+    OUT(q.a);
+    struct P r;
+    r = twice(q);
+    OUT(r.a); OUT16(r.b);
+    mk(9, 9);
+    struct P s = pick(0, q, r);
+    OUT(s.a);
+    s = pick(1, q, r);
+    OUT(s.a);
+    r = twice_of(r);
+    OUT(r.a); OUT16(r.b);
+    FIN();
+}
+"#,
+        &[3, 0xE8, 0x03, 0xF5, 0x03, 3, 6, 0xD0, 0x07, 6, 3, 12, 0xA0, 0x0F],
+    ),
 ];
 
 /// Punteros a texto en la memoria de programa y arreglos locales.
@@ -677,8 +775,10 @@ fn delays_take_exactly_the_requested_cycles() {
 #[test]
 fn unsupported_and_wrong_code_is_reported_with_its_line() {
     let cases: &[(&str, &str)] = &[
-        ("uint8_t **p;", "PYC2001"),
-        ("struct a { int x; }; void f(struct a v) {} void main(void) {}", "PYC2001"),
+        ("uint8_t ***p;", "PYC2001"),
+        // un struct por valor se pasa desde una variable; el resultado de otra funcion no se usa dentro de una expresion
+        ("struct a { int x; }; struct a g(void) { struct a r; r.x = 1; return r; } void f(struct a v) {} void main(void) { f(g()); }", "PYC2024"),
+        ("struct a { int x; }; struct a g(void) { struct a r; r.x = 1; return r; } void main(void) { int y = g().x; }", "PYC2001"),
         ("void main(void) { goto fin; }", "PYC2017"),
         ("uint8_t b[2]; uint8_t f(const uint8_t *p) { return *p; } void main(void) { f(b); }", "PYC2001"),
         ("void main(void) { const char *p = \"a\"; uint8_t v = p; }", "PYC2024"),
@@ -1053,6 +1153,65 @@ void main(void) {
 }
 "#],
         &[5, 5, 3, 5, b'e', b'a', b'b', b'c', b'd', 1, b'a', b'b', b'c', b'd', b'c', 1],
+    ),
+    (
+        "strtol y strtoul con endptr",
+        &[r#"
+#include <stdlib.h>
+#include <errno.h>
+char a[16] = "  -123xyz";
+char b[16] = "0x1fG";
+char c[16] = "12abc";
+char d[4] = "xyz";
+char *e;
+static void part1(void) {
+    OUT32(strtol(a, &e, 10)); OUT(e - a);
+    OUT32(strtoul(b, &e, 16)); OUT(e - b);
+}
+static void part2(void) {
+    OUT32(strtoul(b, &e, 0)); OUT(e - b);
+    OUT32(strtol(c, &e, 10)); OUT(*e);
+}
+static void part3(void) {
+    OUT32(strtol("77", 0, 8));
+    errno = 0;
+    OUT32(strtol("99999999999", 0, 10)); OUT(errno);
+}
+static void part4(void) {
+    OUT32(strtoul("zz", &e, 36));
+    OUT32(strtol(d, &e, 10)); OUT(e == d);
+}
+void main(void) {
+    INIT();
+    part1(); part2(); part3(); part4();
+    FIN();
+}
+"#],
+        &[0x85, 0xFF, 0xFF, 0xFF, 6, 31, 0, 0, 0, 4, 31, 0, 0, 0, 4, 12, 0, 0, 0, b'a', 63, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F, 34, 0x0F, 0x05, 0, 0, 0, 0, 0, 0, 1],
+    ),
+    (
+        "div, ldiv, udiv y uldiv",
+        &[r#"
+#include <stdlib.h>
+static void a(void) {
+    div_t q = div(-7, 2);
+    OUT16(q.quot); OUT16(q.rem);
+    ldiv_t l = ldiv(100000L, 7L);
+    OUT32(l.quot); OUT32(l.rem);
+}
+static void b(void) {
+    udiv_t u = udiv(50000u, 7u);
+    OUT16(u.quot); OUT16(u.rem);
+    uldiv_t w = uldiv(4000000000UL, 1000UL);
+    OUT32(w.quot); OUT32(w.rem);
+}
+void main(void) {
+    INIT();
+    a(); b();
+    FIN();
+}
+"#],
+        &[0xFD, 0xFF, 0xFF, 0xFF, 0xCD, 0x37, 0, 0, 5, 0, 0, 0, 0xE6, 0x1B, 6, 0, 0x00, 0x09, 0x3D, 0x00, 0, 0, 0, 0],
     ),
 ];
 
