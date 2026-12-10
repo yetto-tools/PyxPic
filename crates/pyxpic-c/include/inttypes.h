@@ -1,0 +1,82 @@
+/* <inttypes.h> de PyxPic: las macros PRI* para los formatos de printf, con las mismas expansiones que XC8 (no hay tipos de 64 bits ni scanf). */
+#ifndef _INTTYPES_H_
+#define _INTTYPES_H_
+#include <stdint.h>
+
+#define __PRI32 "l"
+#define __PRIMAX __PRI32
+#define __PRIPTR
+
+#define PRId8 "d"
+#define PRId16 "d"
+#define PRId32 __PRI32 "d"
+#define PRIdLEAST8 "d"
+#define PRIdLEAST16 "d"
+#define PRIdLEAST32 __PRI32 "d"
+#define PRIdFAST8 "d"
+#define PRIdFAST16 "d"
+#define PRIdFAST32 __PRI32 "d"
+#define PRIdMAX __PRIMAX "d"
+#define PRIdPTR __PRIPTR "d"
+
+#define PRIi8 "i"
+#define PRIi16 "i"
+#define PRIi32 __PRI32 "i"
+#define PRIiLEAST8 "i"
+#define PRIiLEAST16 "i"
+#define PRIiLEAST32 __PRI32 "i"
+#define PRIiFAST8 "i"
+#define PRIiFAST16 "i"
+#define PRIiFAST32 __PRI32 "i"
+#define PRIiMAX __PRIMAX "i"
+#define PRIiPTR __PRIPTR "i"
+
+#define PRIo8 "o"
+#define PRIo16 "o"
+#define PRIo32 __PRI32 "o"
+#define PRIoLEAST8 "o"
+#define PRIoLEAST16 "o"
+#define PRIoLEAST32 __PRI32 "o"
+#define PRIoFAST8 "o"
+#define PRIoFAST16 "o"
+#define PRIoFAST32 __PRI32 "o"
+#define PRIoMAX __PRIMAX "o"
+#define PRIoPTR __PRIPTR "o"
+
+#define PRIu8 "u"
+#define PRIu16 "u"
+#define PRIu32 __PRI32 "u"
+#define PRIuLEAST8 "u"
+#define PRIuLEAST16 "u"
+#define PRIuLEAST32 __PRI32 "u"
+#define PRIuFAST8 "u"
+#define PRIuFAST16 "u"
+#define PRIuFAST32 __PRI32 "u"
+#define PRIuMAX __PRIMAX "u"
+#define PRIuPTR __PRIPTR "u"
+
+#define PRIx8 "x"
+#define PRIx16 "x"
+#define PRIx32 __PRI32 "x"
+#define PRIxLEAST8 "x"
+#define PRIxLEAST16 "x"
+#define PRIxLEAST32 __PRI32 "x"
+#define PRIxFAST8 "x"
+#define PRIxFAST16 "x"
+#define PRIxFAST32 __PRI32 "x"
+#define PRIxMAX __PRIMAX "x"
+#define PRIxPTR __PRIPTR "x"
+
+#define PRIX8 "X"
+#define PRIX16 "X"
+#define PRIX32 __PRI32 "X"
+#define PRIXLEAST8 "X"
+#define PRIXLEAST16 "X"
+#define PRIXLEAST32 __PRI32 "X"
+#define PRIXFAST8 "X"
+#define PRIXFAST16 "X"
+#define PRIXFAST32 __PRI32 "X"
+#define PRIXMAX __PRIMAX "X"
+#define PRIXPTR __PRIPTR "X"
+
+#endif

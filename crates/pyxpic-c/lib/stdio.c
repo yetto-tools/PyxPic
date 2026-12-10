@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 #define F_SIGNED 1
 #define F_UPPER 2
@@ -12,11 +13,14 @@
 
 static char *sink;
 static unsigned int count;
+/* con limite (snprintf) se guardan como mucho `limit - 1` caracteres y se sigue contando; 0 = sin limite */
+static unsigned int limit;
 
-void __obegin(char *buf) { sink = buf; count = 0; }
+void __obegin(char *buf) { sink = buf; count = 0; limit = 0; }
+void __obegin_n(char *buf, unsigned int n) { sink = buf; count = 0; limit = n; }
 
 void __out(char c) {
-    if (sink) { *sink = c; sink++; } else { putch(c); }
+    if (sink) { if (!limit || count + 1 < limit) { *sink = c; sink++; } } else { putch(c); }
     count++;
 }
 

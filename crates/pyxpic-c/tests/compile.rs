@@ -368,6 +368,49 @@ static void espera(void) { __delay_us(50); __delay_ms(2); }
 "#,
         &[5, 6, 7, 0x8B, 0x08, 0x93, 0xFF, 0, 6, 0x60, 2, 8, 0, 4, 4, 0x14, 0x34, 0x12, 0x34, 0x12, 1],
     ),
+    (
+        "stdarg: funciones con ... leen sus argumentos de mas",
+        r#"
+#include <stdarg.h>
+static int sum(uint8_t n, ...) {
+    va_list ap;
+    int total = 0;
+    va_start(ap, n);
+    while (n--) total += va_arg(ap, int);
+    va_end(ap);
+    return total;
+}
+static long lsum(uint8_t n, ...) {
+    va_list ap;
+    long total = 0;
+    va_start(ap, n);
+    while (n--) total += va_arg(ap, long);
+    va_end(ap);
+    return total;
+}
+static uint8_t char_at(uint8_t n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    char *s = va_arg(ap, char *);
+    return s[n];
+}
+char word[4] = "abc";
+void main(void) {
+    INIT();
+    uint8_t c = 7;
+    OUT16(sum(3, 10, 20, 30));
+    OUT16(sum(2, 1000, -1));
+    OUT32(lsum(2, 100000L, 5L));
+    OUT16(sum(2, c, 'A'));
+    OUT16(sum(0));
+    OUT(char_at(1, word));
+    OUT16(sum(2, sum(2, 1, 2), sum(1, 40)));
+    FIN();
+}
+"#,
+        &[60, 0, 0xE7, 0x03, 0xA5, 0x86, 0x01, 0x00, 72, 0, 0, 0, b'b', 43, 0],
+    ),
+
 ];
 
 /// Punteros a texto en la memoria de programa y arreglos locales.
@@ -931,6 +974,86 @@ void main(void) {
 "#],
         &[88, 12, 8, 37, 88, 67, 7, 237, 79],
     ),
+    (
+        "snprintf con formato y recorte (comparada con XC8)",
+        &[r#"
+#include <stdio.h>
+char buf[32];
+static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
+void main(void) {
+    INIT();
+    int n = snprintf(buf, 32, "%d|%u|%x|%X", -42, 50000u, 0xbeef, 0xbeef); emite(); OUT(n);
+    n = snprintf(buf, 6, "abcdefghij"); emite(); OUT(n);
+    FIN();
+}
+"#],
+        b"-42|50000|beef|BEEF\x00\x13abcde\x00\x0a",
+    ),
+    (
+        "errno y assert",
+        &[r#"
+#include <errno.h>
+#include <assert.h>
+void main(void) {
+    INIT();
+    errno = EDOM;
+    OUT(errno);
+    assert(errno == 33);
+    OUT(ERANGE);
+    FIN();
+}
+"#],
+        &[33, 34],
+    ),
+    (
+        "string.h y stdlib.h: strspn, strncat, strtok, qsort, bsearch...",
+        &[r#"
+#include <string.h>
+#include <stdlib.h>
+#include <inttypes.h>
+char buf[24];
+char text[12] = "a,b;;c,d";
+struct pair { uint8_t key; uint8_t val; };
+struct pair table[4];
+int by_key(const void *a, const void *b) {
+    const struct pair *x = (const struct pair *)a;
+    const struct pair *y = (const struct pair *)b;
+    return (int)x->key - (int)y->key;
+}
+void main(void) {
+    INIT();
+    strcpy(buf, "abcabxz");
+    OUT(strspn(buf, "abc"));
+    strcpy(buf, "hello world");
+    OUT(strcspn(buf, " "));
+    char *p = strpbrk(text, ";");
+    OUT(p - text);
+    strcpy(buf, "ab");
+    strncat(buf, "cdefg", 3);
+    OUT(strlen(buf)); OUT(buf[4]);
+    char *t = strtok(text, ",;");
+    OUT(*t);
+    t = strtok(0, ",;"); OUT(*t);
+    t = strtok(0, ",;"); OUT(*t);
+    t = strtok(0, ",;"); OUT(*t);
+    t = strtok(0, ",;"); OUT(t == 0);
+    table[0].key = 30; table[0].val = 'c';
+    table[1].key = 10; table[1].val = 'a';
+    table[2].key = 40; table[2].val = 'd';
+    table[3].key = 20; table[3].val = 'b';
+    qsort((void *)&table[0], 4, sizeof(struct pair), by_key);
+    OUT(table[0].val); OUT(table[1].val); OUT(table[2].val); OUT(table[3].val);
+    struct pair want;
+    want.key = 30;
+    struct pair *f = (struct pair *)bsearch((void *)&want, (void *)&table[0], 4, sizeof(struct pair), by_key);
+    OUT(f->val);
+    want.key = 31;
+    OUT(bsearch((void *)&want, (void *)&table[0], 4, sizeof(struct pair), by_key) == 0);
+    FIN();
+}
+"#],
+        &[5, 5, 3, 5, b'e', b'a', b'b', b'c', b'd', 1, b'a', b'b', b'c', b'd', b'c', 1],
+    ),
 ];
 
 /// Compila cada archivo a objeto y enlaza como `pyxpic link` (biblioteca, llamadas indirectas y duplicacion para la interrupcion).
@@ -1073,4 +1196,69 @@ void main(void) {
 "#,
     );
     pyxpic_c::compile_object("t.c", &source, &options()).expect("los encabezados deben compilar");
+}
+
+/// Los formatos de `snprintf` y `vsprintf` al ejecutar: ancho, relleno, `long`, `%s` y una funcion variadica definida en otro archivo. XC8 no la
+/// compara: su `vsnprintf` completo no cabe en un 16F887 junto con tantos formatos.
+#[test]
+fn runtime_formats_work_across_files() {
+    let files = [
+        r#"
+#include <stdio.h>
+#include <stdarg.h>
+char buf[32];
+int fmt_into(char *out, const char *fmt, ...);
+static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
+void main(void) {
+    INIT();
+    int n;
+    snprintf(buf, 32, "%5d|%05d|%-4d|", 42, 42, 7); emite();
+    char s[4] = "xyz";
+    snprintf(buf, 32, "%c%s%%", 'A', s); emite();
+    snprintf(buf, 32, "%ld %lu %lx", 100000L, 4000000000UL, 0xCAFEBABEUL); emite();
+    snprintf(buf, 32, "%6s|%-6s|", s, s); emite();
+    n = fmt_into(buf, "%d-%d-%s", 1, -2, s); emite(); OUT(n);
+    n = snprintf(buf, 0, "ignorado %d", 5); OUT(n);
+    FIN();
+}
+"#,
+        r#"
+#include <stdio.h>
+#include <stdarg.h>
+int fmt_into(char *out, const char *fmt, ...) {
+    va_list ap;
+    int r;
+    va_start(ap, fmt);
+    r = vsprintf(out, fmt, ap);
+    va_end(ap);
+    return r;
+}
+"#,
+    ];
+    let got = run(&linked("formatos", &files).image, "formatos");
+    let want: &[u8] = b"   42|00042|7   |\x00Axyz%\x00100000 4000000000 cafebabe\x00   xyz|xyz   |\x001--2-xyz\x00\x08\x0a";
+    assert_eq!(got, want);
+}
+
+/// strlcpy, strlcat, strnlen y stpcpy: XC8 las declara en <string.h> (con _GNU_SOURCE) pero su biblioteca no las trae, asi que no se comparan con XC8.
+#[test]
+fn bsd_string_functions_that_xc8_declares_but_does_not_have() {
+    let files = [r#"
+#define _GNU_SOURCE
+#include <string.h>
+char buf[24];
+void main(void) {
+    INIT();
+    OUT16(strlcpy(buf, "hello world", 6)); OUT(buf[4]); OUT(buf[5]);
+    strcpy(buf, "abc");
+    OUT16(strlcat(buf, "defg", 6)); OUT(buf[4]); OUT(buf[5]);
+    strcpy(buf, "abcdef");
+    OUT(strnlen(buf, 4));
+    char *e = stpcpy(buf, "xyz");
+    OUT(e - buf);
+    FIN();
+}
+"#];
+    let got = run(&linked("bsd", &files).image, "bsd");
+    assert_eq!(got, [11, 0, b'o', 0, 7, 0, b'e', 0, 4, 3]);
 }

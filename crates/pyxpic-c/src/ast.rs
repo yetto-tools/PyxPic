@@ -284,6 +284,8 @@ pub struct FunctionDef {
     pub ret: CType,
     pub line: u32,
     pub params: Vec<(String, CType)>,
+    /// `f(int n, ...)`: los argumentos de mas los recoge `va_arg` de un area de RAM propia de la funcion.
+    pub variadic: bool,
     pub is_interrupt: bool,
     pub is_static: bool,
     /// `None` en un prototipo.

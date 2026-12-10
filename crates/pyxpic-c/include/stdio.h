@@ -5,11 +5,23 @@
 #ifndef _STDIO_H_
 #define _STDIO_H_
 #include <stddef.h>
+#include <stdarg.h>
 
 void putch(char c);
+/* getchar() y todo lo que lee usa getch(), que escribe el programa (como putch para la salida) */
+int getch(void);
+int getchar(void);
+
+/* con un formato que se conoce al ejecutar (los argumentos viajan por `...`): %d %i %u %x %X %c %s %% con `l`, ancho y `-`/`0`; sin %f.
+   `%s` recibe una cadena de RAM (un char *), no un literal. printf y sprintf con un formato literal no tienen esas dos limitaciones. */
+int snprintf(char *buf, size_t n, const char *fmt, ...);
+int vsnprintf(char *buf, size_t n, const char *fmt, va_list ap);
+int vsprintf(char *buf, const char *fmt, va_list ap);
+int vprintf(const char *fmt, va_list ap);
 
 /* piezas de la biblioteca que usa el compilador */
 void __obegin(char *buf);
+void __obegin_n(char *buf, unsigned int n);
 unsigned int __oend(void);
 void __out(char c);
 void __pr_num(unsigned long v, unsigned char flags, unsigned char width);

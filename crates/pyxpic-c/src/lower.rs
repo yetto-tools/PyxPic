@@ -170,6 +170,8 @@ struct Signature {
     index: usize,
     ret: CType,
     params: Vec<CType>,
+    /// `f(int n, ...)`: los argumentos de mas van a un area de RAM de la funcion (`__va_f`), que llena quien llama.
+    variadic: bool,
     is_interrupt: bool,
     defined: bool,
     line: u32,
@@ -201,6 +203,9 @@ struct Lower<'a> {
     intrinsics: BTreeMap<&'static str, usize>,
     pending_intrinsics: Vec<Function>,
     asm_counter: usize,
+    /// Los bytes de argumentos variables mas grandes que pasa una llamada a cada funcion variadica (el tamano de su area `__va_f`) y un contador de nombres.
+    va_bytes: BTreeMap<String, u32>,
+    va_counter: usize,
     /// Siguiente posicion libre de la EEPROM.
     eeprom_next: u16,
     /// Variables `__eeprom` declaradas a nivel de archivo, sin direccion todavia: XC8 las ordena por tamano al enlazar (`finalize_eeprom`).
@@ -253,6 +258,8 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         intrinsics: BTreeMap::new(),
         pending_intrinsics: Vec::new(),
         asm_counter: 0,
+        va_bytes: BTreeMap::new(),
+        va_counter: 0,
         eeprom_next: 0,
         eeprom_pending: Vec::new(),
         eeprom_final: false,
@@ -292,7 +299,7 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         }
         match l.functions.get_mut(&f.name) {
             Some(s) => {
-                if s.ret != f.ret || s.params != params {
+                if s.ret != f.ret || s.params != params || s.variadic != f.variadic {
                     return l.error("PYC2003", format!("'{}' se declara dos veces con tipos distintos", f.name));
                 }
                 if f.body.is_some() && s.defined {
@@ -302,13 +309,20 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
                 s.is_interrupt |= f.is_interrupt;
             }
             None => {
-                l.functions.insert(f.name.clone(), Signature { index: usize::MAX, ret: f.ret, params, is_interrupt: f.is_interrupt, defined: f.body.is_some(), line: f.line });
+                l.functions.insert(f.name.clone(), Signature { index: usize::MAX, ret: f.ret, params, variadic: f.variadic, is_interrupt: f.is_interrupt, defined: f.body.is_some(), line: f.line });
             }
         }
         let sig = l.sig_id(f.ret, &f.params.iter().map(|p| p.1).collect::<Vec<_>>());
         l.fn_sig_of.insert(f.name.clone(), sig);
         if f.body.is_some() {
             order.push(f);
+            // el area de los argumentos variables: un arreglo de bytes oculto cuyo tamano se fija al final, con la llamada que mas bytes pasa
+            if f.variadic && !l.globals.contains_key(&format!("__va_{}", f.name)) {
+                l.module.arrays.push((format!("__va_{}", f.name), 1));
+                l.module.array_inits.push(Vec::new());
+                let index = l.module.arrays.len() - 1;
+                l.globals.insert(format!("__va_{}", f.name), Symbol::Array { index, elem: UCHAR, len: 1 });
+            }
         }
     }
     for (k, f) in order.iter().enumerate() {
@@ -336,6 +350,12 @@ pub fn lower(file: &str, unit: &Unit, symbols: &DeviceSymbols, debug: bool, obje
         built.push(l.function(f)?);
     }
     l.module.functions = built;
+    // el area de cada funcion variadica mide lo que pasa la llamada que mas bytes de argumentos variables lleva
+    for (name, bytes) in std::mem::take(&mut l.va_bytes) {
+        if let Some(Symbol::Array { index, .. }) = l.globals.get(&format!("__va_{name}")) {
+            l.module.arrays[*index].1 = bytes.max(1) as usize;
+        }
+    }
     let extra = std::mem::take(&mut l.pending_intrinsics);
     l.module.functions.extend(extra);
     if !object {
@@ -834,7 +854,12 @@ impl Lower<'_> {
         let int = |v: i128| Expr { kind: ExprKind::Int { value: v, ty: INT }, line };
         let alias = match (name, args.len()) {
             ("strlen" | "atoi" | "atol" | "puts", 1) => self.str_space(&args[0]).map(|a| format!("__{name}_{a}")),
-            ("strcpy" | "strcat", 2) | ("strncpy", 3) => (self.str_space(&args[0]) == Some('m')).then(|| self.str_space(&args[1])).flatten().map(|b| format!("__{name}_{b}")),
+            ("strcpy" | "strcat" | "stpcpy" | "strspn" | "strcspn" | "strpbrk", 2) | ("strncpy" | "strncat" | "strlcpy" | "strlcat", 3) => {
+                (self.str_space(&args[0]) == Some('m')).then(|| self.str_space(&args[1])).flatten().map(|b| format!("__{name}_{b}"))
+            }
+            ("strnlen", 2) => self.str_space(&args[0]).map(|a| format!("__strnlen_{a}")),
+            // strtok(NULL, ...) sigue con la cadena anterior: solo el conjunto de separadores dice la variante
+            ("strtok", 2) => self.str_space(&args[1]).map(|b| format!("__strtok_{b}")),
             ("strcmp", 2) | ("strncmp", 3) => match (self.str_space(&args[0]), self.str_space(&args[1])) {
                 (Some(a), Some(b)) => Some(format!("__{name}_{a}{b}")),
                 _ => None,
@@ -1274,6 +1299,21 @@ impl Lower<'_> {
         };
         self.imports.push(ObjSymbol { name: v.name.clone(), kind, index });
         Ok(symbol)
+    }
+
+    /// El area de argumentos variables `__va_<f>` de una funcion que define otro archivo: un marcador que el enlazador une con el arreglo de la definicion.
+    fn extern_va_area(&mut self, fname: &str) {
+        use pyxpic_ir::object::{SymKind, Symbol as ObjSymbol};
+        let area = format!("__va_{fname}");
+        if self.globals.contains_key(&area) {
+            return;
+        }
+        self.module.arrays.push((area.clone(), 1));
+        self.module.array_inits.push(Vec::new());
+        let index = self.module.arrays.len() - 1;
+        self.globals.insert(area.clone(), Symbol::Array { index, elem: UCHAR, len: 1 });
+        self.extern_decl.insert(area.clone());
+        self.imports.push(ObjSymbol { name: area, kind: SymKind::Array, index });
     }
 
     /// Una funcion que define otro archivo: un marcador sin cuerpo con su firma.
@@ -2919,6 +2959,16 @@ impl Lower<'_> {
         }
         if !self.functions.contains_key(name) {
             match (name, args) {
+                ("__va_start", []) => {
+                    // `va_start(ap, ultimo)`: la direccion del area de argumentos variables de la funcion en la que se esta
+                    let fname = self.body.name.clone();
+                    if !self.functions.get(&fname).is_some_and(|s| s.variadic) {
+                        return self.error("PYC2016", "va_start solo se usa dentro de una funcion con argumentos variables (...)");
+                    }
+                    let e = |kind| Expr { kind, line };
+                    let first = e(ExprKind::Index(Box::new(e(ExprKind::Ident(format!("__va_{fname}")))), Box::new(e(ExprKind::Int { value: 0, ty: INT }))));
+                    return self.expression(&e(ExprKind::Unary(UnaryKind::AddrOf, Box::new(first))));
+                }
                 ("_delay", [cycles]) => {
                     let n = match self.evaluate(cycles)? {
                         Some(v) => self.constant_as(v, ULONG),
@@ -2958,7 +3008,7 @@ impl Lower<'_> {
             return self.error("PYC2006", format!("la funcion '{name}' no esta declarada (PyxPic todavia no trae la biblioteca de C)"));
         }
         let s = &self.functions[name];
-        let (mut index, ret, params, is_interrupt, defined) = (s.index, s.ret, s.params.clone(), s.is_interrupt, s.defined);
+        let (mut index, ret, params, is_interrupt, defined, variadic) = (s.index, s.ret, s.params.clone(), s.is_interrupt, s.defined, s.variadic);
         if !defined {
             if !self.object {
                 return self.error("PYC2006", format!("la funcion '{name}' esta declarada pero no definida (si esta en otro archivo, compilalos juntos: pyxpic build a.c b.c)"));
@@ -2968,8 +3018,15 @@ impl Lower<'_> {
         if is_interrupt {
             return self.error("PYC2009", format!("'{name}' es la interrupcion: no se puede llamar"));
         }
-        if args.len() != params.len() {
+        if variadic && args.len() < params.len() {
+            return self.error("PYC2016", format!("'{name}' espera al menos {} argumentos y recibe {}", params.len(), args.len()));
+        }
+        if !variadic && args.len() != params.len() {
             return self.error("PYC2016", format!("'{name}' espera {} argumentos y recibe {}", params.len(), args.len()));
+        }
+        if variadic && !defined {
+            // la define otro archivo: su area de argumentos se importa y el enlazador la deja del tamano de la llamada que mas bytes lleva
+            self.extern_va_area(name);
         }
         // cada argumento a un temporal propio antes de copiarlos: una llamada anidada a la misma funcion no los pisa
         let mut operands = Vec::new();
@@ -2986,9 +3043,53 @@ impl Lower<'_> {
             };
             operands.push(held);
         }
+        // los argumentos de mas, con las promociones de C, a temporales y de ahi al area de la funcion justo antes de llamar
+        let mut pushed_scope = false;
+        if variadic {
+            let area = format!("__va_{name}");
+            let mut offset = 0u32;
+            let mut stores = Vec::new();
+            self.body.scopes.push(BTreeMap::new());
+            pushed_scope = true;
+            for a in &args[params.len()..] {
+                let t = match self.static_type(a) {
+                    CType::Int { bits, signed } if bits >= 16 => CType::Int { bits, signed },
+                    CType::Int { .. } | CType::Bool | CType::Bit => INT,
+                    CType::Ptr { .. } | CType::StructPtr { .. } => UINT,
+                    CType::Text { .. } => return self.unsupported("un texto de la memoria de programa como argumento variable (pasa un arreglo de RAM o un char * de RAM)"),
+                    _ => return self.unsupported("un argumento variable que no sea entero ni puntero a RAM (float, struct...)"),
+                };
+                let v = if matches!(self.static_type(a), CType::Ptr { .. } | CType::StructPtr { .. }) {
+                    self.expression(&Expr { kind: ExprKind::Cast(UINT, Box::new(a.clone())), line })?
+                } else {
+                    self.expression_as(a, t)?
+                };
+                let o = self.operand(v, t)?;
+                let place = self.temp(t);
+                self.emit(Inst::Copy { dst: place, src: o });
+                self.va_counter += 1;
+                let temp_name = format!("__va_arg{}", self.va_counter);
+                self.declare(&temp_name, Symbol::Var(place, t))?;
+                let CType::Int { bits, signed } = t else { unreachable!() };
+                let e = |kind| Expr { kind, line };
+                let base = e(ExprKind::Unary(UnaryKind::AddrOf, Box::new(e(ExprKind::Index(Box::new(e(ExprKind::Ident(area.clone()))), Box::new(e(ExprKind::Int { value: 0, ty: INT })))))));
+                let at = e(ExprKind::Binary(BinaryOp::Add, Box::new(base), Box::new(e(ExprKind::Int { value: i128::from(offset), ty: INT }))));
+                let target = e(ExprKind::Index(Box::new(e(ExprKind::Cast(CType::Ptr { bits, signed }, Box::new(at)))), Box::new(e(ExprKind::Int { value: 0, ty: INT }))));
+                stores.push(e(ExprKind::Assign { op: None, target: Box::new(target), value: Box::new(e(ExprKind::Ident(temp_name))) }));
+                offset += t.size();
+            }
+            let max = self.va_bytes.entry(name.to_string()).or_insert(0);
+            *max = (*max).max(offset);
+            for s in &stores {
+                self.expression(s)?;
+            }
+        }
         self.line = line;
         let dst = (ret != CType::Void).then(|| self.temp(ret));
         self.emit(Inst::Call { dst, func: index, args: operands });
+        if pushed_scope {
+            self.body.scopes.pop();
+        }
         Ok(match dst {
             Some(p) => Value::Op(Operand::Place(p), ret),
             None => Value::Void,

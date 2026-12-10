@@ -55,3 +55,49 @@ char *ltoa(char *buf, long value, int base) {
     return digits(buf, (unsigned long)value, base, 0);
 }
 char *itoa(char *buf, int value, int base) { return ltoa(buf, (long)value, base); }
+
+/* errno: la variable global de <errno.h>; la biblioteca de PyxPic no la modifica (no hay funciones que fallen con EDOM o ERANGE) */
+int errno;
+
+/* El programa termina: no hay sistema al que volver, asi que se queda en un bucle (como el exit de XC8 en un PIC sin sistema) */
+void abort(void) { for (;;) { } }
+void exit(int status) { (void)status; for (;;) { } }
+
+/* qsort: ordenacion por insercion (estable, sin recursion y con RAM fija); los elementos se intercambian byte a byte.
+   El comparador recibe punteros a RAM: con `const void *` y un tipo de mas de un byte (`const int *`) funciona; un `const uint8_t *` apunta a la
+   memoria de programa en PyxPic y no sirve para leer los elementos. */
+void qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
+    uint8_t *b = (uint8_t *)base;
+    size_t i;
+    size_t j;
+    size_t k;
+    uint8_t t;
+    uint8_t *p;
+    uint8_t *q;
+    for (i = 1; i < n; i++) {
+        j = i;
+        while (j > 0) {
+            p = b + (j - 1) * size;
+            q = b + j * size;
+            if (cmp(p, q) <= 0) break;
+            for (k = 0; k < size; k++) { t = p[k]; p[k] = q[k]; q[k] = t; }
+            j--;
+        }
+    }
+}
+
+/* bsearch: busqueda binaria en un arreglo ordenado; devuelve el elemento o 0 */
+void *bsearch(const void *key, const void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
+    uint8_t *b = (uint8_t *)base;
+    size_t lo = 0;
+    size_t hi = n;
+    size_t mid;
+    int c;
+    while (lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        c = cmp(key, b + mid * size);
+        if (c == 0) return b + mid * size;
+        if (c < 0) hi = mid; else lo = mid + 1;
+    }
+    return 0;
+}

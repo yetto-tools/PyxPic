@@ -197,6 +197,7 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
     }
 
     // fase B: cada importacion con su definicion
+    let mut grow: HashMap<usize, usize> = HashMap::new();
     for (k, o) in objects.iter().enumerate() {
         for s in &o.imports {
             let Some(&(kind, new, def_obj, def_index)) = table.get(&s.name) else {
@@ -226,6 +227,13 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
                 }
                 SymKind::Array => {
                     let (want, have) = (o.module.arrays[s.index].1, objects[def_obj].module.arrays[def_index].1);
+                    // el area de argumentos variables de una funcion (`__va_f`) mide lo que pasa la llamada que mas bytes lleva, de cualquier archivo
+                    if s.name.starts_with("__va_") {
+                        let len = grow.entry(new).or_insert(have);
+                        *len = (*len).max(want);
+                        maps[k].arrays[s.index] = Some(new);
+                        continue;
+                    }
                     if want > have && want != 255 {
                         errors.push(format!("{}: '{}' se declara de {want} bytes y en {} tiene {have}", o.name, s.name, objects[def_obj].name));
                         continue;
@@ -317,6 +325,12 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
                     config.insert(name.clone(), (value.clone(), o.name.clone()));
                 }
             }
+        }
+    }
+    // las areas de argumentos variables crecen hasta la llamada que mas bytes lleva
+    for (index, len) in &grow {
+        if let Some(a) = out.arrays.get_mut(*index) {
+            a.1 = a.1.max(*len);
         }
     }
     out.device = device;

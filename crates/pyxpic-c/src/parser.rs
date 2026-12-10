@@ -541,16 +541,23 @@ impl Parser<'_> {
         }
     }
 
-    /// `( parametros )` de una funcion o de un puntero a funcion: (nombre, tipo) de cada uno.
-    fn param_list(&mut self) -> Result<Vec<(String, CType)>> {
+    /// `( parametros )` de una funcion o de un puntero a funcion: (nombre, tipo) de cada uno y si termina en `...`.
+    fn param_list(&mut self) -> Result<(Vec<(String, CType)>, bool)> {
         self.expect("(")?;
         let mut params = Vec::new();
+        let mut variadic = false;
         if self.text() == "void" && self.at(1) == ")" {
             self.i += 1;
         }
         while !self.eat(")") {
             if self.text() == "..." {
-                return self.unsupported("funciones con argumentos variables");
+                if params.is_empty() {
+                    return self.error("una funcion con argumentos variables necesita al menos un parametro antes de '...'");
+                }
+                self.i += 1;
+                variadic = true;
+                self.expect(")")?;
+                break;
             }
             let (s, ty) = self.specifiers()?;
             let (ty, pname, pre) = self.declarator(ty, s.is_const)?;
@@ -570,7 +577,7 @@ impl Parser<'_> {
                 break;
             }
         }
-        Ok(params)
+        Ok((params, variadic))
     }
 
     /// El `*`, el nombre y lo que sigue: un puntero a funcion `ret (*nombre)(parametros)` (con `[N]` si es un arreglo) o un nombre simple.
@@ -600,7 +607,11 @@ impl Parser<'_> {
             if self.text() != "(" {
                 return self.unsupported("punteros a punteros o a arreglos");
             }
-            let params: Vec<CType> = self.param_list()?.into_iter().map(|p| p.1).collect();
+            let (list, variadic) = self.param_list()?;
+            if variadic {
+                return self.unsupported("punteros a funciones con argumentos variables");
+            }
+            let params: Vec<CType> = list.into_iter().map(|p| p.1).collect();
             let sig = self.intern_sig(declared, params);
             return Ok((CType::FnPtr { sig }, name, array));
         }
@@ -795,7 +806,7 @@ impl Parser<'_> {
     }
 
     fn function(&mut self, name: String, ret: CType, s: Specifiers, line: u32) -> Result<()> {
-        let params = self.param_list()?;
+        let (params, variadic) = self.param_list()?;
         self.skip_attributes();
         let body = if self.eat(";") {
             None
@@ -810,7 +821,7 @@ impl Parser<'_> {
             }
             Some(v)
         };
-        self.unit.items.push(Item::Function(FunctionDef { name, ret, line, params, is_interrupt: s.is_interrupt, is_static: s.is_static, body }));
+        self.unit.items.push(Item::Function(FunctionDef { name, ret, line, params, variadic, is_interrupt: s.is_interrupt, is_static: s.is_static, body }));
         Ok(())
     }
 
@@ -1179,6 +1190,36 @@ impl Parser<'_> {
         }
     }
 
+    /// `va_arg(ap, tipo)` (`ap` es un `va_list`, un `uint8_t *` que apunta al area de los argumentos variables): lee el valor siguiente y avanza
+    /// `ap`. Es una forma del lenguaje porque su segundo operando es un tipo; se reduce a expresiones de C:
+    /// `*(tipo *)((ap = ap + sizeof(tipo)), ap - sizeof(tipo))`. Los argumentos de mas se pasan con las promociones de C (`char` y `short` como `int`).
+    fn va_arg(&mut self) -> Result<Expr> {
+        let line = self.line();
+        self.i += 2; // va_arg (
+        let ap = self.assignment()?;
+        self.expect(",")?;
+        if !self.is_type_start() {
+            return self.error("va_arg(ap, tipo): falta el tipo del argumento");
+        }
+        let (s, ty) = self.specifiers()?;
+        let ty = self.pointer(ty, s.is_const)?;
+        self.expect(")")?;
+        let (load, is_pointer) = match ty {
+            CType::Int { bits, signed } => (CType::Ptr { bits, signed }, false),
+            CType::Ptr { .. } | CType::StructPtr { .. } => (CType::Ptr { bits: 16, signed: false }, true),
+            _ => return self.unsupported("va_arg de ese tipo (admite enteros y punteros a RAM; un float o un texto de la memoria de programa no viajan por los argumentos variables)"),
+        };
+        let e = |kind| Expr { kind, line };
+        let size = || Box::new(e(ExprKind::SizeofType(ty)));
+        let ap_of = || Box::new(ap.clone());
+        let advance = e(ExprKind::Assign { op: None, target: ap_of(), value: Box::new(e(ExprKind::Binary(BinaryOp::Add, ap_of(), size()))) });
+        let rewind = e(ExprKind::Binary(BinaryOp::Sub, ap_of(), size()));
+        let pointer = e(ExprKind::Comma(Box::new(advance), Box::new(rewind)));
+        let zero = Box::new(e(ExprKind::Int { value: 0, ty: INT }));
+        let read = e(ExprKind::Index(Box::new(e(ExprKind::Cast(load, Box::new(pointer)))), zero));
+        Ok(if is_pointer { e(ExprKind::Cast(ty, Box::new(read))) } else { read })
+    }
+
     fn primary(&mut self) -> Result<Expr> {
         let line = self.line();
         let Some(t) = self.t.get(self.i) else { return self.error("falta una expresion") };
@@ -1203,6 +1244,7 @@ impl Parser<'_> {
                 }
                 make(ExprKind::Str(bytes))
             }
+            Kind::Ident if t.text == "va_arg" && self.at(1) == "(" => self.va_arg(),
             Kind::Ident if !KEYWORDS.contains(&t.text.as_str()) => {
                 self.i += 1;
                 make(ExprKind::Ident(t.text.clone()))

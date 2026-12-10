@@ -95,6 +95,10 @@ fn includes(o: &Options) -> Includes {
         ("float.h", include_str!("../include/float.h")),
         ("iso646.h", include_str!("../include/iso646.h")),
         ("stdnoreturn.h", include_str!("../include/stdnoreturn.h")),
+        ("stdarg.h", include_str!("../include/stdarg.h")),
+        ("inttypes.h", include_str!("../include/inttypes.h")),
+        ("errno.h", include_str!("../include/errno.h")),
+        ("assert.h", include_str!("../include/assert.h")),
     ]
     .into_iter()
     .map(|(n, t)| (n.to_string(), t.to_string()))
@@ -223,7 +227,9 @@ const LIBRARY: &[(&str, &str)] = &[
     ("<biblioteca>/stdlib.c", include_str!("../lib/stdlib.c")),
     ("<biblioteca>/ctype.c", include_str!("../lib/ctype.c")),
     ("<biblioteca>/stdio.c", include_str!("../lib/stdio.c")),
+    ("<biblioteca>/vformat.c", include_str!("../lib/vformat.c")),
     ("<biblioteca>/putch.c", include_str!("../lib/putch.c")),
+    ("<biblioteca>/getch.c", include_str!("../lib/getch.c")),
     ("<biblioteca>/float.c", include_str!("../lib/float.c")),
     ("<biblioteca>/math.c", include_str!("../lib/math.c")),
 ];

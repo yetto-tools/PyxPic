@@ -20,14 +20,14 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | `__eeprom` (escalares y arreglos) y `__EEPROM_DATA(...)` | Sí: el `.hex` sale **igual que el de XC8** (palabras desde 0x2100; las variables ordenadas por tamaño total descendente y, a igual tamaño, la declarada después primero; los bloques `__EEPROM_DATA` van antes) |
 | `__IDLOC(...)`, `__CONFIG(...)` (forma antigua de configuración) | **Falta** (`#pragma config` sí) |
 | Duplicación de funciones llamadas desde `main` y desde la interrupción | Sí (`pyxpic_ir::duplicate`): la interrupción usa su copia, como XC8 |
-| Funciones con `...` (`<stdarg.h>`) | **Falta** (`printf`/`sprintf` sí, expandidos al compilar) |
+| Funciones con `...` (`<stdarg.h>`) | Hecho (#100): `va_list`, `va_start`, `va_arg`, `va_end`, `va_copy` con enteros y punteros a RAM (no float ni textos de la memoria de programa); la funcion variadica y quien la llama pueden estar en archivos distintos. Los argumentos de mas viajan por un area de RAM propia de cada funcion, del tamano de la llamada que mas bytes lleva |
 | `#pragma` de XC8 (`intrinsic`, `warning`, `inline`, `switch`, `psect`, `printf_check`...) | Los desconocidos pasan sin efecto; falta revisarlos uno a uno |
 | Macros predefinidas | Las habituales; falta compararlas con la lista de §5.14.2 |
 | Ensamblador en línea | `asm("...")` por una rutina auxiliar (cuesta `CALL`+`RETURN`); **falta** nombrar variables de C desde el ensamblador (`_x`) |
 
 ## Biblioteca (Microchip Unified Standard Library)
 
-Hay `<string.h> <stdlib.h> <ctype.h> <stdio.h> <math.h> <limits.h> <stdint.h> <stdbool.h> <stddef.h>` (ver `docs/biblioteca-c.md`). **Faltan** `<stdarg.h>`, `<float.h>`, `<inttypes.h>`, `<errno.h>`, `<assert.h>`, `<setjmp.h>`, `<time.h>`, `<locale.h>`, `<signal.h>`, `<stdnoreturn.h>`, `<iso646.h>`, `<complex.h>` (XC8 tampoco lo admite), y de las que existen, funciones sueltas (`strtol`, `strstr`, `strtok`, `atof`, `qsort`, `bsearch`, `snprintf`...). `malloc`/`free` no existen (XC8 los tiene solo en gamas con pila de datos).
+Hay `<string.h> <stdlib.h> <ctype.h> <stdio.h> <math.h> <limits.h> <stdint.h> <stdbool.h> <stddef.h> <stdarg.h> <float.h> <iso646.h> <stdnoreturn.h> <inttypes.h> <errno.h> <assert.h>` (ver `docs/biblioteca-c.md`). **Faltan** `<setjmp.h>`, `<time.h>`, `<locale.h>`, `<signal.h>`, `<complex.h>` (XC8 tampoco lo admite), y de las que existen, funciones sueltas: `strtol`, `strtoul`, `strtod` (llevan un `char **`: punteros a punteros, #102), `div` y `ldiv` (devuelven un struct por valor, #102), `atof`, `sscanf`, `scanf`, `fprintf` y la familia de `FILE`. `strlcpy`, `strlcat`, `strnlen` y `stpcpy` existen aunque la biblioteca de XC8 solo las declara. En un `printf` con formato que se conoce al ejecutar (`snprintf`, `vsprintf`...) no hay `%f` ni `%s` con un literal de cadena (los argumentos variables no llevan floats ni textos de la memoria de programa); `printf` y `sprintf` con un formato literal no tienen esa limitacion. En `strspn`, `strcspn`, `strpbrk`, `strncat`, `strtok` y compañeras el primer argumento tiene que estar en RAM. `qsort` y `bsearch` funcionan con comparadores sobre tipos de mas de un byte (`const uint8_t *` apunta a la memoria de programa). `malloc`/`free` no existen (XC8 los tiene solo en gamas con pila de datos).
 
 ## Ensamblador PIC‑AS (guía del ensamblador DS50002974)
 

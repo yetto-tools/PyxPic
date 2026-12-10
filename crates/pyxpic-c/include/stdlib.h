@@ -8,6 +8,10 @@
 #define EXIT_FAILURE 1
 
 int abs(int v);
+void abort(void);
+void exit(int status);
+void qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
+void *bsearch(const void *key, const void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
 long labs(long v);
 int rand(void);
 void srand(unsigned int seed);
