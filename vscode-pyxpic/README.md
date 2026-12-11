@@ -16,9 +16,11 @@ Extensión para VS Code de escritorio. Usa el compilador PyxPic instalado en el 
 ## Code Configurator (tipo MCC) y asistente de proyecto
 
 `PyxPic: Abrir Code Configurator` configura el reloj, los fusibles, las patas y los periféricos de forma visual (como el
-MPLAB Code Configurator, también para los PIC clásicos que MCC no reconoce) y genera `mcc_generated_files/` con la API
-de MCC Classic en C, o el bloque de inicio en Python/BASIC de PyxPic. `PyxPic: Nuevo proyecto (asistente tipo MPLAB)`
-crea un proyecto (PIC, lenguaje, compilador y reloj), importa uno de MPLAB X o parte de un `.hex`. Los PIC salen de los
+MPLAB Code Configurator, también para los PIC clásicos que MCC no reconoce) y genera `drivers/` con la API
+de MCC Classic en C o una rutina de inicio en ensamblador al elegir **XC8 / PIC-AS**. El destino **PyxPic** genera BASIC
+o Python para los PIC compatibles. Si eliges un lenguaje diferente al del proyecto abierto, el ejemplo se genera en
+`mcc_examples/<lenguaje>/` con su propio `pyxpic.toml`. `PyxPic: Nuevo proyecto (asistente tipo MPLAB)`
+crea un proyecto (PIC, destino, lenguaje y reloj), importa uno de MPLAB X o parte de un `.hex`. Los PIC salen de los
 Device Family Packs de Microchip (`~/.mchp_packs/*.atpack`). Detalle en `docs/code-configurator.md`.
 
 ## Grabar con un K150
@@ -51,6 +53,11 @@ Pruebas (necesitan `cargo build -p pyxpic-cli`):
 - `npm run test:vscode`: dentro de un **VS Code real** con perfil y carpeta temporales (rutas con espacios, diagnósticos, compilar, cancelar, CLI ausente, Device Packs externos, BASIC, pinout, recursos y asistentes). No corre en el CI y no comprueba el aspecto visual ni la accesibilidad.
 
 ## C y ensamblador con XC8 / PIC-AS
+
+**Compilar** y **Grabar** usan la entrada del proyecto, aunque esté abierto otro archivo. Para cambiarla, usa
+**PyxPic: Establecer archivo principal…** en la paleta o en el menú contextual de un archivo de código en el Explorador.
+La extensión guarda la ruta en `[project].main` de `pyxpic.toml`. Si el manifiesto omite la entrada, busca un archivo `main`
+con extensión C, Python, BASIC o ASM en la raíz del proyecto.
 
 Con **XC8** instalado (y el Device Family Pack del chip), la extensión compila `.c` con `xc8-cc` y `.S`, `.s` o `.asm` con `pic-as`: botón **Compilar** (o **Compilar y grabar**) con el archivo abierto.
 

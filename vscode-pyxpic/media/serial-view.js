@@ -8,8 +8,14 @@
   function formatLine(item, options) {
     const t = item.t_ms;
     const stamp = options.timestamps && Number.isFinite(t) ? `[${String(Math.floor(t / 60000)).padStart(2, "0")}:${String(Math.floor(t / 1000) % 60).padStart(2, "0")}.${String(t % 1000).padStart(3, "0")}] ` : "";
-    const body = options.encoding === "hex" && item.kind === "data" ? item.hex : item.text.replace(/(\\x0D)?\\x0A$/, "");
+    let body = options.encoding === "hex" && item.kind === "data" ? item.hex : item.text.replace(/(\\x0D)?\\x0A$/, "");
+    if (options.encoding === "utf8" && item.kind === "data") body = (item.utf8 ?? decodeUtf8(item.hex)).replace(/\r?\n$/, "");
     return stamp + body;
+  }
+
+  function decodeUtf8(hex, decoder = new TextDecoder()) {
+    const bytes = (hex.match(/[0-9a-f]{2}/gi) || []).map((byte) => parseInt(byte, 16));
+    return decoder.decode(new Uint8Array(bytes), { stream: true });
   }
 
   /** El filtro de la vista: expresión regular sin distinguir mayúsculas; vacío deja pasar todo y una expresión inválida se señala. */
@@ -47,7 +53,7 @@
     return filtering ? `${shown} de ${total} líneas` : `${total} ${total === 1 ? "línea" : "líneas"}`;
   }
 
-  const api = { HISTORY_MAX, formatLine, compileFilter, remember, recall, parseBaud, countText };
+  const api = { HISTORY_MAX, formatLine, compileFilter, remember, recall, parseBaud, countText, decodeUtf8 };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -65,10 +71,11 @@
     history: Array.isArray(saved.history) ? saved.history : [],
     position: 0,
     draft: "",
+    decoder: new TextDecoder(),
   };
   state.position = state.history.length;
 
-  const controls = { encoding: $("encoding"), timestamps: $("timestamps"), filter: $("filter"), eol: $("eol"), "send-hex": $("send-hex") };
+  const controls = { encoding: $("encoding"), timestamps: $("timestamps"), filter: $("filter"), eol: $("eol"), "send-hex": $("send-hex"), reconnect: $("reconnect") };
   const persist = () => vscode.setState({
     follow: state.follow,
     history: state.history,
@@ -77,8 +84,9 @@
     filter: controls.filter.value,
     eol: controls.eol.value,
     sendHex: controls["send-hex"].checked,
+    reconnect: controls.reconnect.checked,
     port: $("port").value,
-    baud: $("baud").value,
+    baud: $("baud").value === "custom" ? $("custom-baud").value : $("baud").value,
     options: !$("options").hidden,
   });
 
@@ -87,7 +95,12 @@
   controls.filter.value = saved.filter || "";
   if (saved.eol) controls.eol.value = saved.eol;
   controls["send-hex"].checked = Boolean(saved.sendHex);
-  if (saved.baud) $("baud").value = saved.baud;
+  controls.reconnect.checked = Boolean(saved.reconnect);
+  if (saved.baud) {
+    const baud = String(saved.baud);
+    if ([...$("baud").options].some((option) => option.value === baud)) $("baud").value = baud;
+    else { $("baud").value = "custom"; $("custom-baud").value = baud; }
+  }
   if (saved.port && [...$("port").options].some((o) => o.value === saved.port)) $("port").value = saved.port;
   $("options").hidden = !saved.options;
   $("toggle-options").setAttribute("aria-expanded", String(Boolean(saved.options)));
@@ -130,7 +143,7 @@
 
   function addItem(item) {
     state.items.push(item);
-    if (state.items.length > MAX_LINES) state.items.shift();
+    if (state.items.length > MAX_LINES) { state.items.shift(); renderAll(); return; }
     const filter = currentFilter();
     if (filter.test(textOf(item))) {
       log.appendChild(rowFor(item));
@@ -148,9 +161,9 @@
     persist();
   }
 
-  function setRunning(running, text, mode) {
+  function setRunning(running, text, mode, portOpen) {
     state.running = running;
-    $("dot").dataset.state = running ? "running" : mode === "error" ? "error" : "idle";
+    $("dot").dataset.state = mode === "waiting" ? "waiting" : running ? "running" : mode === "error" ? "error" : "idle";
     $("status").textContent = text;
     const connect = $("connect");
     connect.dataset.command = running ? "stop" : "start";
@@ -159,7 +172,9 @@
     $("sim").hidden = running;
     $("port").disabled = running;
     $("baud").disabled = running;
+    $("custom-baud").disabled = running;
     $("refresh").disabled = running;
+    $("port-warning").hidden = !portOpen;
     if (!running) $("restart-hint").hidden = true;
     updateConnect();
   }
@@ -168,8 +183,10 @@
     const connect = $("connect");
     if (state.running) { connect.disabled = false; connect.title = "Cerrar el puerto"; return; }
     const noPorts = !$("port").value;
-    const badBaud = parseBaud($("baud").value) === undefined;
-    $("baud").classList.toggle("invalid", badBaud);
+    const custom = $("baud").value === "custom";
+    $("custom-baud-label").hidden = !custom;
+    const badBaud = parseBaud(custom ? $("custom-baud").value : $("baud").value) === undefined;
+    $("custom-baud").classList.toggle("invalid", badBaud);
     connect.disabled = noPorts || badBaud;
     connect.title = noPorts ? "No hay puertos: conecta el adaptador y pulsa Actualizar puertos" : badBaud ? "La velocidad debe ser un número entero positivo" : "Abrir el puerto";
   }
@@ -177,11 +194,12 @@
   function options() {
     return {
       port: $("port").value,
-      baud: parseBaud($("baud").value) || 9600,
+      baud: parseBaud($("baud").value === "custom" ? $("custom-baud").value : $("baud").value) || 9600,
       encoding: controls.encoding.value,
       timestamps: controls.timestamps.checked,
       eol: controls.eol.value,
       sendHex: controls["send-hex"].checked,
+      reconnect: controls.reconnect.checked,
     };
   }
 
@@ -195,6 +213,7 @@
     const command = button.dataset.command;
     if (command === "clear") { state.items = []; renderAll(); return; }
     if (command === "copy") { vscode.postMessage({ command: "copy", text: visibleText() }); return; }
+    if (command === "start" || command === "sim") state.decoder = new TextDecoder();
     vscode.postMessage({ command, options: options() });
   });
   $("toggle-options").addEventListener("click", () => {
@@ -217,11 +236,12 @@
     if (event.key === "Escape" && controls.filter.value) { controls.filter.value = ""; renderAll(); persist(); }
   });
   // el fin de línea y el modo de envío los aplica la CLI al abrir el puerto
-  for (const id of ["eol", "send-hex"]) {
+  for (const id of ["eol", "send-hex", "reconnect"]) {
     controls[id].addEventListener("change", () => { if (state.running) $("restart-hint").hidden = false; persist(); });
   }
   $("port").addEventListener("change", () => { updateConnect(); persist(); });
-  $("baud").addEventListener("input", () => { updateConnect(); persist(); });
+  $("baud").addEventListener("change", () => { updateConnect(); persist(); });
+  $("custom-baud").addEventListener("input", () => { updateConnect(); persist(); });
 
   const send = $("send");
   $("send-form").addEventListener("submit", (event) => {
@@ -253,8 +273,11 @@
 
   root.addEventListener("message", (event) => {
     const message = event.data;
-    if (message.type === "line") addItem({ kind: message.kind, text: message.text, raw: message.raw });
-    else if (message.type === "status") setRunning(Boolean(message.running), message.text, message.state);
+    if (message.type === "line") {
+      if (message.raw) message.raw.utf8 = decodeUtf8(message.raw.hex, state.decoder);
+      addItem({ kind: message.kind, text: message.text, raw: message.raw });
+    }
+    else if (message.type === "status") setRunning(Boolean(message.running), message.text, message.state, message.portOpen);
   });
 
   $("follow").setAttribute("aria-pressed", String(state.follow));

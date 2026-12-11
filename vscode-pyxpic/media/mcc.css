@@ -158,6 +158,12 @@ section.bottom { display: grid; grid-template-rows: auto minmax(0, 1fr); min-hei
 .bottom .tabs { padding: 0 var(--s3); border-bottom: 1px solid var(--border); }
 .bottom .scroll { padding: var(--s2) var(--s3); }
 .grid-wrap { overflow: auto; }
+.grid-filter { display: inline-flex; align-items: center; gap: var(--s2); min-height: 24px; margin-bottom: var(--s2); cursor: pointer; }
+.grid-controls { display: flex; align-items: start; flex-wrap: wrap; gap: 0 var(--s4); }
+.grid-options > summary { display: list-item; padding: 4px 0; min-height: 24px; cursor: pointer; }
+.grid-options[open] { flex-basis: 100%; margin-bottom: var(--s2); }
+.grid-options fieldset { display: flex; flex-wrap: wrap; gap: 0 var(--s4); min-width: 0; }
+.grid .port-fold { text-align: center; }
 .grid th, .grid td { padding: 0; border: 1px solid var(--border); text-align: center; }
 .grid thead th { padding: 3px 6px; }
 .grid th.port { font-weight: 700; color: var(--text); }
@@ -415,7 +421,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .brand { margin-right: 0; min-width: 0; }
 .device-group, .actions { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .device-group { flex-wrap: wrap; }
-.actions { margin-left: auto; flex-wrap: nowrap; }
+.actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .pack-button, .link-button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .link-button .ic { width: 12px; height: 12px; opacity: .8; }
 .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 4px; background: none; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }

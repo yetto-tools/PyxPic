@@ -7,65 +7,31 @@ const S = require("./state");
 const gen = require("./gen");
 const { parseXml } = require("./edc");
 
-/** Los lenguajes del asistente y quién los compila. */
+/** Los nombres de los lenguajes que muestra el asistente. */
 const LANGUAGES = [
-  { id: "c", label: "C (estilo XC8, API de MCC)", configurator: true, compilers: ["pyxpic", "xc8"] },
-  // archs: para qué arquitecturas hay generador (el ensamblador y el SDK de PyxPic son de gama media)
-  { id: "asm", label: "Ensamblador PIC-AS", configurator: true, compilers: ["pyxpic", "xc8"], archs: ["mid-range"] },
-  { id: "python", label: "Python de PyxPic", configurator: true, compilers: ["pyxpic"], pyxpicOnly: true, archs: ["mid-range"] },
-  { id: "basic", label: "BASIC de PyxPic (estilo PICAXE)", configurator: true, compilers: ["pyxpic"], pyxpicOnly: true, archs: ["mid-range"] },
+  { id: "c", label: "C (API de MCC)" },
+  { id: "asm", label: "Ensamblador PIC-AS" },
+  { id: "python", label: "Python" },
+  { id: "basic", label: "BASIC (estilo PICAXE)" },
 ];
 
 const safeName = (name) => String(name || "proyecto").trim().replace(/[^\w.-]+/g, "_") || "proyecto";
-
-/** El programa de partida en ensamblador PIC-AS (el configurador no genera ensamblador). */
-function asmTemplate(chip, state) {
-  const words = S.SYSTEM.configWords(chip, state.system);
-  const config = words.map((w) => `CONFIG ${w.settings.map((s) => `${s.field} = ${s.value}`).join(", ")}`).join("\n");
-  return `; ${chip.device} · ensamblador PIC-AS (compila con PyxPic: pyxpic asm, o con pic-as de XC8)
-PROCESSOR ${chip.device.replace(/^PIC/, "")}
-#include <xc.inc>
-
-${config}
-
-PSECT resetVec, class=CODE, delta=2
-resetVec:
-    PAGESEL main
-    goto    main
-
-PSECT code, class=CODE, delta=2
-main:
-    ; agrega aquí el programa
-    goto    $
-
-END resetVec
-`;
-}
 
 /**
  * Los archivos de un proyecto nuevo: `{ "ruta": texto }` relativos a la carpeta. `clock` es `{ source, hz }` o nada.
  * Con un lenguaje del configurador, el main sale del mismo generador que usa Generate.
  */
 function newProjectFiles({ chip, name, language, compiler, clock }) {
-  const lang = LANGUAGES.find((l) => l.id === language) || LANGUAGES[0];
-  const state = S.newState(chip, { language: lang.configurator ? lang.id : "c" });
+  const state = S.newState(chip, { language });
   if (clock?.source) state.system.clock = { source: clock.source, hz: Number(clock.hz) || state.system.clock.hz };
-  const files = {};
   const folder = safeName(name);
-  if (lang.configurator) {
-    const resolved = S.resolve(chip, state);
-    const out = gen.generate(chip, state, resolved);
-    Object.assign(files, out.files, out.once);
-    for (const [rel, patch] of Object.entries(out.patch || {})) {
-      const text = patch(files[rel], folder);
-      if (text !== undefined) files[rel] = text;
-    }
-    files[S.FILE] = S.serialize(state);
-  } else {
-    files["main.s"] = asmTemplate(chip, state);
-    files["pyxpic.toml"] = `[project]\nname = "${folder}"\nmain = "main.s"\n`;
+  const out = gen.generate(chip, state, S.resolve(chip, state));
+  const files = { ...out.files, ...out.once, [S.FILE]: S.serialize(state) };
+  for (const [rel, patch] of Object.entries(out.patch || {})) {
+    const text = patch(files[rel], folder);
+    if (text !== undefined) files[rel] = text;
   }
-  if (compiler && (lang.id === "c" || lang.id === "asm")) files[".vscode/settings.json"] = `${JSON.stringify({ "pyxpic.cAsmCompiler": compiler }, null, 2)}\n`;
+  if (compiler && (state.language === "c" || state.language === "asm")) files[".vscode/settings.json"] = `${JSON.stringify({ "pyxpic.cAsmCompiler": compiler }, null, 2)}\n`;
   return files;
 }
 
@@ -124,7 +90,7 @@ function clockChoices(chip) {
     label: `${kinds[s.kind]} · ${s.value}`,
     kind: s.kind,
     detail: s.desc,
-    hz: s.kind === "internal" ? osc.internal?.values?.map((v) => v.hz) : undefined,
+    hz: s.fixedHz ? [s.fixedHz] : s.kind === "internal" ? osc.internal?.values?.map((v) => v.hz) : undefined,
     // las frecuencias comerciales que caben en el rango del modo según el datasheet (Device Pack), y el rango
     ...(() => {
       const range = s.kind === "internal" ? undefined : S.SYSTEM.rangeFor(chip, s);
@@ -134,4 +100,4 @@ function clockChoices(chip) {
   }));
 }
 
-module.exports = { LANGUAGES, safeName, asmTemplate, newProjectFiles, parseMplabX, importToml, prebuiltFiles, clockChoices };
+module.exports = { LANGUAGES, safeName, newProjectFiles, parseMplabX, importToml, prebuiltFiles, clockChoices };

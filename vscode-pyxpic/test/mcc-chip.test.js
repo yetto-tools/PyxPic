@@ -135,10 +135,9 @@ test("catálogo: la arquitectura sale del EDC y pegar un .atpack cambia la huell
     const r = await catalog.catalog({ folders: [root], store: path.join(root, "store") });
     const by = Object.fromEntries(r.devices.map((d) => [d.name, d]));
     assert.equal(by.PIC16F877A.supported, true);
-    assert.equal(by.PIC10F200.supported, false);
-    assert.match(by.PIC10F200.reason, /gama base/);
+    assert.equal(by.PIC10F200.arch, "baseline");
+    assert.equal(by.PIC10F200.supported, true);
     assert.equal(by.PIC18F4550.arch, "pic18");
-    // PIC18: configurable con el generador C para XC8 (fase D)
     assert.equal(by.PIC18F4550.supported, true);
     // "pegar" otro pack en la carpeta: la huella cambia y el configurador vuelve a leer
     fs.writeFileSync(path.join(root, "Microchip.OTRO_DFP.2.0.0.atpack"), "x");
@@ -325,7 +324,7 @@ test("fase D: código C para PIC18 (T0CON 16 bits, TMR3, prioridades, INT0-2, BA
   const c = chip("pic18f4550");
   const s = S.newState(c, { language: "python" });
   assert.equal(s.language, "c", "PIC18: solo C por ahora");
-  assert.deepEqual(S.languagesFor(c), ["c"]);
+  assert.deepEqual(S.destinationsFor(c, true).map(({ id, languages }) => [id, languages]), [["xc8", ["c", "asm"]]]);
   s.system.clock.source = "HS";
   s.system.clock.hz = 20e6;
   for (const m of ["TMR0", "TMR1", "TMR3", "EUSART", "EXT_INT", "MEMORY"]) S.addModule(s, c, m);
@@ -341,22 +340,22 @@ test("fase D: código C para PIC18 (T0CON 16 bits, TMR3, prioridades, INT0-2, BA
   assert.equal(r.results.TMR0.data.bits, 16);
   assert.equal((r.registers.T0CON.value >> 6) & 1, 0);
   const files = generate(c, s, r, {});
-  const f = (n) => (files.files || files)[`mcc_generated_files/${n}`];
-  assert.match(f("tmr0.c"), /TMR0H = \(uint8_t\)\(timerVal >> 8\);\n    TMR0L = \(uint8_t\)timerVal;/);
-  assert.match(f("tmr3.c"), /T3CONbits\.TMR3ON = 1;/);
+  const f = (n) => (files.files || files)[`drivers/${n}`];
+  assert.match(f("timer0.c"), /TMR0H = \(uint8_t\)\(timerVal >> 8\);\n    TMR0L = \(uint8_t\)timerVal;/);
+  assert.match(f("timer3.c"), /T3CONbits\.TMR3ON = 1;/);
   assert.match(f("interrupt_manager.c"), /RCONbits\.IPEN = 1;/);
   assert.match(f("interrupt_manager.c"), /IPR1bits\.TMR1IP = 0;/);
   assert.match(f("interrupt_manager.c"), /__interrupt\(high_priority\) INTERRUPT_InterruptManagerHigh[\s\S]*INT0_ISR[\s\S]*__interrupt\(low_priority\) INTERRUPT_InterruptManagerLow[\s\S]*TMR1_ISR/);
   assert.match(f("ext_int.c"), /INTCON3bits\.INT2IE = 1;/);
   assert.match(f("memory.c"), /EECON1bits\.CFGS = 0;/);
-  assert.match(f("eusart.c"), /TXSTAbits\.TRMT/);
-  assert.match(f("mcc.c"), /INTERRUPT_Initialize\(\);/);
+  assert.match(f("uart.c"), /TXSTAbits\.TRMT/);
+  assert.match(f("system_init.c"), /INTERRUPT_Initialize\(\);/);
   assert.match(mainTemplate(c, r), /INTERRUPT_GlobalInterruptHighEnable\(\);\n    INTERRUPT_GlobalInterruptLowEnable\(\);/);
   // sin prioridades: un solo gestor, como la gama media
   s.interruptPriority.enabled = false;
   const r2 = S.resolve(c, s);
   const one = generate(c, s, r2, {});
-  assert.match((one.files || one)["mcc_generated_files/interrupt_manager.c"], /void __interrupt\(\) INTERRUPT_InterruptManager\(void\)/);
+  assert.match((one.files || one)["drivers/interrupt_manager.c"], /void __interrupt\(\) INTERRUPT_InterruptManager\(void\)/);
 });
 
 test("PIC16: TQFP/QFN del datasheet en packages.json; el compilador sigue con su pins.json DIP", () => {
@@ -562,7 +561,7 @@ test("ADC de 8 bits: el resultado sale de ADRESH o de ADRES, según el PIC", () 
     const c = chip(name);
     const s = S.newState(c);
     S.addModule(s, c, "ADC");
-    const adc = generate(c, s, S.resolve(c, s), {}).files["mcc_generated_files/adc.c"] ?? Object.entries(generate(c, s, S.resolve(c, s), {}).files).find(([k]) => k.endsWith("adc.c"))[1];
+    const adc = generate(c, s, S.resolve(c, s), {}).files["drivers/adc.c"];
     if (c.has("ADRESL")) continue;
     assert.match(adc, new RegExp(`return ${reg};`), name);
   }
@@ -580,11 +579,11 @@ test("código generado seguro: EUSART por interrupción sin desbordar el buffer 
     return generate(c, s, S.resolve(c, s), {});
   };
   // RX por interrupción: con el buffer lleno el byte nuevo se descarta, y el byte se lee antes de reiniciar el receptor
-  const uart = file(make("pic16f887", ["EUSART"], (s) => (s.modules.EUSART.interrupt = true)), "eusart.c");
+  const uart = file(make("pic16f887", ["EUSART"], (s) => (s.modules.EUSART.interrupt = true)), "uart.c");
   assert.ok(uart.includes("if (eusartRxCount >= sizeof(eusartRxBuffer))"), "buffer lleno");
   assert.ok(uart.indexOf("uint8_t received = RCREG;") < uart.indexOf("RCSTAbits.CREN = 0;"), "leer antes de reiniciar");
   // por sondeo también se lee antes de reiniciar el receptor
-  const polled = file(make("pic16f876a", ["EUSART"]), "eusart.c");
+  const polled = file(make("pic16f876a", ["EUSART"]), "uart.c");
   assert.ok(polled.indexOf("uint8_t received = RCREG;") < polled.indexOf("RCSTAbits.CREN = 0;"));
   assert.ok(polled.includes("return received;"));
   // EEPROM: espera la escritura anterior y comprueba que GIE quedó en 0

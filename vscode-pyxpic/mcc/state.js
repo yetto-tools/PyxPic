@@ -28,8 +28,24 @@ function catalogFor(chip) {
 
 const moduleById = (chip, id) => (id === "SYSTEM" ? SYSTEM : id === "PINS" ? PINS : catalogFor(chip).find((m) => m.id === id));
 
-/** Lenguajes con generador para la arquitectura del PIC: en PIC18 solo C (XC8) por ahora. */
-const languagesFor = (chip) => (chip.arch === "pic18" ? ["c"] : ["c", "python", "basic", "asm"]);
+/** El backend de Python y BASIC de PyxPic admite PIC de gama media clásica. */
+const DESTINATIONS = [
+  { id: "xc8", label: "XC8 / PIC-AS", languages: ["c", "asm"] },
+  { id: "pyxpic", label: "PyxPic", languages: ["basic", "python"] },
+];
+
+const languagesFor = (chip) => chip.arch === "mid-range" ? DESTINATIONS.flatMap(({ languages }) => languages) : DESTINATIONS[0].languages;
+
+function destinationsFor(chip, pyxpic) {
+  return DESTINATIONS
+    .filter(({ id }) => id !== "pyxpic" || pyxpic)
+    .map((destination) => ({ ...destination, languages: destination.languages.filter((language) => languagesFor(chip).includes(language)) }))
+    .filter(({ languages }) => languages.length);
+}
+
+function selectLanguage(destinations, language) {
+  return destinations.some((destination) => destination.languages.includes(language)) ? language : destinations[0].languages[0];
+}
 
 function newState(chip, { language = "c" } = {}) {
   if (!languagesFor(chip).includes(language)) language = "c";
@@ -246,4 +262,4 @@ function parse(text, chip) {
 
 const serialize = (state) => `${JSON.stringify(state, null, 2)}\n`;
 
-module.exports = { languagesFor, FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, freePin, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };
+module.exports = { languagesFor, destinationsFor, selectLanguage, FILE, VERSION, SYSTEM, PINS, catalogFor, moduleById, newState, addModule, removeModule, freePin, resetModule, resetAll, safeSystem, setValue, resolve, resetValue, parse, serialize };

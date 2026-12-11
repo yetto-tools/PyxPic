@@ -246,6 +246,7 @@ function register(vscode, context, deps = {}) {
     });
     panel.iconPath = vscode.Uri.joinPath(context.extensionUri, "media", "pyxpic.svg");
     const session = { panel, folder, chip, state, selected: "SYSTEM", entry, pyxpic: catalog.pyxpicSupports(chip.device, devicesDir) };
+    state.language = S.selectLanguage(S.destinationsFor(chip, session.pyxpic), state.language);
     panels.set(folder, session);
     panel.onDidDispose(() => panels.delete(folder));
     panel.webview.html = html(panel.webview, context.extensionUri);
@@ -262,13 +263,13 @@ function register(vscode, context, deps = {}) {
     void session.panel.webview.postMessage({ type: "view", view: buildView(session.chip, session.state, resolved, session.selected, { pyxpic: session.pyxpic, folder: path.basename(session.folder), pack: session.entry }) });
   }
 
-  let saveTimer;
   function save(session) {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => fs.writeFileSync(path.join(session.folder, S.FILE), S.serialize(session.state)), 250);
+    clearTimeout(session.saveTimer);
+    session.saveTimer = setTimeout(() => fs.writeFileSync(path.join(session.folder, S.FILE), S.serialize(session.state)), 250);
   }
 
   async function onMessage(session, m) {
+    if (session.generating) return;
     const { state, chip } = session;
     switch (m.type) {
       case "ready":
@@ -328,10 +329,14 @@ function register(vscode, context, deps = {}) {
         save(session);
         break;
       }
-      case "language":
-        if (S.languagesFor(chip).includes(m.value)) state.language = m.value;
+      case "destination":
+      case "language": {
+        const destinations = S.destinationsFor(chip, session.pyxpic);
+        const language = m.type === "destination" ? destinations.find(({ id }) => id === m.value)?.languages[0] : m.value;
+        state.language = S.selectLanguage(destinations, language ?? state.language);
         save(session);
         break;
+      }
       case "interruptPriority": {
         // PIC18: prioridades alta/baja (RCON.IPEN)
         if (chip.interrupts.priority) state.interruptPriority = { ...(state.interruptPriority || { low: [] }), enabled: !!m.enabled };
@@ -353,7 +358,12 @@ function register(vscode, context, deps = {}) {
         save(session);
         break;
       case "generate":
-        await generate(session);
+        session.generating = true;
+        try {
+          await generate(session);
+        } finally {
+          session.generating = false;
+        }
         break;
       case "changeDevice": {
         const entry = await pickDevice(chip.device);
@@ -365,6 +375,7 @@ function register(vscode, context, deps = {}) {
         session.state = S.newState(session.chip, { language: state.language });
         session.selected = "SYSTEM";
         session.pyxpic = catalog.pyxpicSupports(session.chip.device, deps.devicesDir?.());
+        session.state.language = S.selectLanguage(S.destinationsFor(session.chip, session.pyxpic), session.state.language);
         session.panel.title = `MCC · ${session.chip.device}`;
         save(session);
         break;
@@ -433,15 +444,21 @@ function register(vscode, context, deps = {}) {
   }
 
   async function generate(session) {
-    const { chip, state, folder } = session;
+    const { chip, state } = session;
+    const project = existing.detectProject(session.folder);
+    const alternate = project.language && project.language !== state.language;
+    const folder = alternate ? path.join(session.folder, "mcc_examples", state.language) : session.folder;
+    const outputProject = alternate ? existing.detectProject(folder) : project;
     const resolved = S.resolve(chip, state);
     const errors = resolved.messages.filter((m) => m.level === "error");
     if (errors.length) {
       const go = await vscode.window.showWarningMessage(`Hay ${errors.length} error(es) en la configuración (${errors[0].text}). ¿Generar de todos modos?`, { modal: true }, "Generar");
       if (go !== "Generar") return;
     }
-    const project = existing.detectProject(folder);
-    const out = gen.generate(chip, state, resolved, { main: project.language === state.language ? project.main : undefined });
+    const { dir: legacyDir, header: legacyHeader } = gen.c.LEGACY_LAYOUT;
+    const legacy = outputProject.toml?.includes(`${legacyDir}/`) || fs.existsSync(path.join(folder, legacyDir, legacyHeader));
+    const classicDrivers = fs.existsSync(path.join(folder, gen.c.DIR, "pin_manager.h"));
+    const out = gen.generate(chip, state, resolved, { main: outputProject.language === state.language ? outputProject.main : undefined, legacy, classicDrivers });
     // los nombres del C generado contra la cabecera de XC8 de este PIC: un registro o un campo que el compilador no tiene
     const problems = chip.header && state.language === "c" ? headerCheck.findProblems({ ...out.files, ...out.once }, chip.header) : [];
     if (problems.length) {
@@ -451,19 +468,26 @@ function register(vscode, context, deps = {}) {
       if (go !== "Escribir") return;
     }
     state.generated ||= {};
+    const tracked = (rel) => path.relative(session.folder, path.join(folder, rel)).replace(/\\/g, "/");
+    const trackedDir = out.dir && tracked(out.dir);
     const written = [];
     const skipped = [];
+    fs.mkdirSync(folder, { recursive: true });
     for (const [rel, text] of Object.entries(out.files)) {
       const file = path.join(folder, rel);
+      const key = tracked(rel);
       if (fs.existsSync(file)) {
         const current = fs.readFileSync(file, "utf8");
         if (current === text) {
-          state.generated[rel] = sha1(text);
+          state.generated[key] = sha1(text);
           continue;
         }
         // el usuario cambió un archivo generado: se pregunta, como el merge de MCC
-        if (state.generated[rel] && state.generated[rel] !== sha1(current)) {
-          const choice = await vscode.window.showWarningMessage(`${rel} se modificó a mano desde la última generación.`, { modal: true }, "Sobrescribir", "Ver diferencias", "Conservar el mío");
+        const previous = state.generated[key];
+        const custom = !previous && out.dir === gen.c.DIR && !current.includes("Generado por PyxPic Code Configurator");
+        if (custom || (previous && previous !== sha1(current))) {
+          const warning = custom ? `${rel} ya existe en el proyecto.` : `${rel} se modificó a mano desde la última generación.`;
+          const choice = await vscode.window.showWarningMessage(warning, { modal: true }, "Sobrescribir", "Ver diferencias", "Conservar el mío");
           if (choice === "Ver diferencias") {
             const preview = path.join(storeDir(), "preview", rel);
             fs.mkdirSync(path.dirname(preview), { recursive: true });
@@ -480,7 +504,7 @@ function register(vscode, context, deps = {}) {
       }
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text);
-      state.generated[rel] = sha1(text);
+      state.generated[key] = sha1(text);
       written.push(rel);
     }
     for (const [rel, text] of Object.entries(out.once)) {
@@ -490,9 +514,10 @@ function register(vscode, context, deps = {}) {
       written.push(rel);
     }
     // archivos generados antes que ya no corresponden (se quitó un periférico)
-    const stale = out.dir ? Object.keys(state.generated).filter((rel) => !(rel in out.files) && rel.startsWith(`${out.dir}/`)) : [];
+    const currentFiles = new Set(Object.keys(out.files).map(tracked));
+    const stale = trackedDir ? Object.keys(state.generated).filter((rel) => rel.startsWith(`${trackedDir}/`) && !currentFiles.has(rel)) : [];
     for (const rel of stale) {
-      fs.rmSync(path.join(folder, rel), { force: true });
+      fs.rmSync(path.join(session.folder, rel), { force: true });
       delete state.generated[rel];
     }
     // pyxpic.toml y el bloque del programa en Python/BASIC: se modifican en su lugar
@@ -515,7 +540,7 @@ function register(vscode, context, deps = {}) {
         let text = existing.commentDuplicates(before) ?? before;
         const changes = text !== before ? ["comentar #pragma config / _XTAL_FREQ (ahora en device_config)"] : [];
         if (rel === out.main) {
-          const merged = existing.integrateC(text);
+          const merged = existing.integrateC(text, out.include);
           text = merged.text;
           changes.push(...merged.changes);
         }
@@ -531,7 +556,7 @@ function register(vscode, context, deps = {}) {
       }
     }
     save(session);
-    const summary = `Generados ${written.length} archivo(s)${skipped.length ? `, ${skipped.length} sin tocar` : ""}${stale.length ? `, ${stale.length} borrado(s)` : ""} para ${chip.device}.`;
+    const summary = `Generados ${written.length} archivo(s)${skipped.length ? `, ${skipped.length} sin tocar` : ""}${stale.length ? `, ${stale.length} borrado(s)` : ""} para ${chip.device}${alternate ? ` en ${tracked(".")}` : ""}.`;
     const action = await vscode.window.showInformationMessage(summary, `Abrir ${out.main}`);
     if (action) await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, out.main)));
   }

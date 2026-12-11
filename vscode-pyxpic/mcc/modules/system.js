@@ -61,6 +61,7 @@ function rangeFor(chip, source, grade) {
 
 /** Las frecuencias habituales de cristal/reloj que caben en un rango (para sugerirlas). */
 const fitting = (range) => COMMON_HZ.filter((h) => h >= range.min && h <= range.max);
+const internalFrequencies = (osc, source) => source.fixedHz ? [source.fixedHz] : osc.internal?.values?.map(({ hz }) => hz);
 
 /**
  * Deja la frecuencia en un valor seguro para la fuente elegida: al pasar de HS 20 MHz a XT queda en 4 MHz, al elegir el
@@ -70,7 +71,7 @@ function fitClock(chip, cfg) {
   const source = chip.blocks.osc.sources.find((s) => s.value === cfg.clock.source);
   const hz = Number(cfg.clock.hz);
   if (source?.kind === "internal") {
-    const values = chip.blocks.osc.internal?.values?.map((v) => v.hz);
+    const values = internalFrequencies(chip.blocks.osc, source);
     if (values?.length && !values.includes(hz)) {
       cfg.clock.hz = values.includes(4e6) ? 4e6 : Math.max(...values);
       return `${calc.formatHz(cfg.clock.hz)}`;
@@ -101,7 +102,7 @@ const oscField = (chip) => chip.blocks.osc.field?.name;
 
 /** El valor (nombre) por omisión de un campo de configuración: el que da la palabra por omisión, con WDT y LVP apagados. */
 function defaultValue(word, field) {
-  const prefer = { WDTE: "OFF", LVP: "OFF", DEBUG: "OFF", CP: "OFF", CPD: "OFF", WRT: "OFF" }[field.name];
+  const prefer = { WDT: "OFF", WDTE: "OFF", XINST: "OFF", LVP: "OFF", DEBUG: "OFF", CP: "OFF", CPD: "OFF", WRT: "OFF" }[field.name];
   if (prefer && field.values.some((v) => v.name === prefer)) return prefer;
   const bits = ((word.default ?? 0x3fff) >> field.pos) & field.mask;
   return (field.values.find((v) => v.value === bits) || field.values[0]).name;
@@ -112,7 +113,7 @@ function defaults(chip) {
   const internal = osc.sources.find((s) => s.kind === "internal" && !s.clkout) || osc.sources.find((s) => s.kind === "internal");
   const xt = osc.sources.find((s) => s.crystal === "XT");
   const source = internal || xt || osc.sources[0];
-  const hz = source?.kind === "internal" && osc.internal?.values?.length ? Math.max(...osc.internal.values.map((v) => v.hz)) : 4e6;
+  const hz = source?.kind === "internal" ? Math.max(...(internalFrequencies(osc, source) ?? [4e6])) : 4e6;
   const config = {};
   for (const word of chip.config) for (const f of word.fields) if (f.name !== oscField(chip) && !f.hidden) config[f.name] = defaultValue(word, f);
   return { clock: { source: source?.value, hz, vdd: 5 }, config };
@@ -173,7 +174,7 @@ function resolve(chip, cfg) {
       messages.push({ level: "error", text: `El modo ${modeOf(source)} solo existe en ${chip.device}${ok.join(" / ")} (${shortRef(chip.blocks.osc.limits.source)}). Si tu chip es de ese grado, elígelo en "Grado de velocidad"; si no, usa otro modo.` });
     }
     else if (chip.blocks.osc.limits && !range && source.kind !== "internal") messages.push({ level: "warning", text: `El Device Pack de ${chip.device} no trae el rango del modo ${modeOf(source)}: agrégalo (${DATA}).` });
-    if (source.kind === "internal" && chip.blocks.osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están en el .atpack (el EDC solo dice que existe IRCF): créalas en su Device Pack (${DATA}).` });
+    if (source.kind === "internal" && !source.fixedHz && osc.internal?.kind === "unknown") messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} no están descritas en el .atpack: créalas en su Device Pack (${DATA}).` });
     if (source.kind === "crystal" && externalIn(chip, cfg, source)) {
       // un reloj de otro circuito en OSC1 con el modo LP/XT/HS (el 16F876A no tiene modo EC): OSC2 queda abierta
       claims.push({ fn: "OSC1", dir: "in", label: "reloj externo" }, { fn: "OSC2", dir: "in", label: "abierta" });
@@ -185,8 +186,9 @@ function resolve(chip, cfg) {
     } else if (source.kind === "internal") {
       if (source.clkout) claims.push({ fn: "CLKOUT", dir: "out", label: "CLKOUT" });
       const internal = osc.internal;
-      if (internal?.values && !internal.values.some((v) => v.hz === hz)) {
-        messages.push({ level: "error", text: `El oscilador interno no da ${calc.formatHz(hz)}; opciones: ${internal.values.map((v) => calc.formatHz(v.hz)).join(", ")}.` });
+      const values = internalFrequencies(osc, source);
+      if (values && !values.includes(hz)) {
+        messages.push({ level: "error", text: `El oscilador interno no da ${calc.formatHz(hz)}; opciones: ${values.map(calc.formatHz).join(", ")}.` });
       }
       if (internal && internal.confirmed === false) messages.push({ level: "warning", text: `Las frecuencias del oscilador interno de ${chip.device} están en su Device Pack sin confirmar con el datasheet: revísalas (oscillator.json).` });
       if (internal?.kind === "ircf") {
@@ -401,8 +403,9 @@ function form(chip, cfg) {
   const osc = chip.blocks.osc;
   const source = osc.sources.find((s) => s.value === cfg.clock.source);
   const hz = Number(cfg.clock.hz);
-  const freq = source?.kind === "internal" && osc.internal?.values
-    ? { key: "clock.hz", label: "Internal Clock", type: "select", options: osc.internal.values.map((v) => opt(v.hz, calc.formatHz(v.hz))) }
+  const internal = source?.kind === "internal" ? internalFrequencies(osc, source) : undefined;
+  const freq = internal
+    ? { key: "clock.hz", label: "Internal Clock", type: "select", options: internal.map((hz) => opt(hz, calc.formatHz(hz))) }
     : (() => {
         // solo se sugieren frecuencias dentro del rango seguro del modo, y el rango se muestra con su fuente
         const range = rangeFor(chip, source, cfg.clock.grade);

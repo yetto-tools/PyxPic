@@ -47,7 +47,8 @@ function regWrite(ctx, reg) {
   const r = ctx.registers[reg];
   if (!r) return `    // ${reg}: no existe en ${ctx.chip.device}`;
   const fields = Object.entries(r.fieldValues || {}).map(([f, v]) => `${f} ${v}`).join("; ");
-  return `    // ${fields || "valor completo"}\n    ${reg} = ${hex(r.value, r.width)};`;
+  const symbol = ctx.chip.reg(reg)?.control && reg === "TRISIO" ? "TRISGPIO" : reg;
+  return `    // ${fields || "valor completo"}\n    ${symbol} = ${hex(r.value, r.width)};`;
 }
 
 module.exports = { hex, bin, bitName, opt, pinIdent, banner, header, regWrite, guard };

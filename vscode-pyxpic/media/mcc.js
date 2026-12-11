@@ -15,10 +15,13 @@
   let popover;
   // ventanas angostas (< 900 px): la Package View se abre como panel sobre el Composer
   let showPackage = !!saved.showPackage;
+  let isolatePins = !!saved.isolatePins;
+  const hiddenGrid = new Set(saved.hiddenGrid || []);
+  let gridOptions = false;
 
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const post = (m) => vscode.postMessage(m);
-  const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed], showPackage });
+  const remember = () => vscode.setState({ bottomTab, composerTab, closed: [...closed], showPackage, isolatePins, hiddenGrid: [...hiddenGrid] });
   const level = (l) => (l === "error" ? "error" : l === "warning" ? "warning" : "info");
   // íconos dibujados con el mismo trazo que los candados de la Grid View (no emoji ni glifos Unicode)
   const PATHS = {
@@ -52,7 +55,8 @@
         ${v.device.docs?.errata?.length ? `<button class="link-button errata" data-url="${esc(v.device.docs.errata[0].url)}" title="${esc(v.device.docs.errata.map((e) => e.title).join(" · "))}">Erratas (${v.device.docs.errata.length})${icon("external")}</button>` : ""}
       </div>
       <div class="actions">
-        <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${[["c", "C (XC8 / MCC)"], ["python", "Python (PyxPic)"], ["basic", "BASIC (PyxPic)"], ["asm", "Ensamblador PIC-AS"]].filter(([value]) => !v.languages || v.languages.includes(value)).map(([value, label]) => `<option value="${value}"${v.language === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="lang"><span class="label">Destino</span> <select data-action="destination" aria-label="Destino del código generado">${v.destinations.map(({ id, label, languages }) => `<option value="${id}"${languages.includes(v.language) ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="lang"><span class="label">Lenguaje</span> <select data-action="language" aria-label="Lenguaje del código generado">${v.destinations.find(({ languages }) => languages.includes(v.language)).languages.map((value) => `<option value="${value}"${v.language === value ? " selected" : ""}>${{ c: "C (MCC)", asm: "ASM", basic: "BASIC", python: "Python" }[value]}</option>`).join("")}</select></label>
         <button class="status ${errors ? "error" : warnings ? "warning" : "ok"}" data-btab="notifications" title="Ver Notifications">${errors ? ICON.error : warnings ? ICON.warning : icon("check")}<span role="status">${status}</span></button>
         <button class="link-button pkg-toggle" data-toggle-package="1" aria-controls="package-view" aria-expanded="${showPackage}" title="Mostrar u ocultar la Package View">${icon("package")}<span class="label">Encapsulado</span></button>
         <button class="link-button reset-all" data-reset-all="1" title="Reloj y fusibles seguros, sin patas ni periféricos">${icon("reset")}<span class="label">Restablecer todo…</span></button>
@@ -288,23 +292,53 @@
       </div>`;
   }
 
-  /** Pin Manager: Grid View como la de MCC: Package / Pin No, Port ▼, bits; Module ▼ | Function | Direction. */
+  const rowKey = (r) => JSON.stringify([r.module, r.fn, r.dir, r.label]);
+
+  function gridControls(g) {
+    const option = (key, label) => `<label class="grid-filter"><input type="checkbox" data-grid-visibility="${esc(key)}"${hiddenGrid.has(key) ? "" : " checked"}> ${esc(label)}</label>`;
+    const ports = g.ports.map((p) => option(`port:${p.id}`, p.title)).join("");
+    const rows = g.rows.map((r) => option(rowKey(r), [r.module, r.fn, r.dir].filter(Boolean).join(" · "))).join("");
+    return `<div class="grid-controls">
+      <label class="grid-filter"><input type="checkbox" data-action="isolate-pins"${isolatePins ? " checked" : ""}> Solo pines configurados</label>
+      <details class="grid-options"${gridOptions ? " open" : ""}><summary>Filas y puertos</summary>
+        <fieldset><legend>Puertos</legend>${ports}</fieldset>
+        <fieldset><legend>Filas</legend>${rows}</fieldset>
+        <button data-action="grid-show-all">Mostrar todo</button>
+      </details>
+    </div>`;
+  }
+
+  /** Pin Manager: Grid View con puertos y módulos plegables. */
   function gridView(v) {
     const g = v.grid;
-    const cols = g.ports.flatMap((p) => p.pins.map((x) => ({ port: p.id, ...x })));
+    const used = new Set(g.used);
+    const eligible = isolatePins
+      ? g.ports.map((p) => ({ ...p, pins: p.pins.filter(({ name }) => used.has(name)) })).filter((p) => p.pins.length)
+      : g.ports;
+    const ports = eligible.filter((p) => !hiddenGrid.has(`port:${p.id}`)).map((p) => {
+      const folded = closed.has(`grid-port:${p.id}`);
+      return { ...p, folded, columns: folded ? [{}] : p.pins };
+    });
+    const cols = ports.flatMap((p) => p.columns);
+    const visiblePins = ports.flatMap((p) => p.pins);
+    const filter = gridControls(g);
+    if (!eligible.length) return `${filter}<p class="empty">Sin pines de puerto configurados.</p>`;
+    if (!cols.length) return `${filter}<p class="empty">No hay puertos visibles.</p>`;
     const pinNo = cols.map((c) => `<th class="pin-no" title="${esc(c.name)}">${c.pin ?? ""}</th>`).join("");
-    const portRow = g.ports.map((p) => `<th colspan="${p.pins.length}" class="port">${esc(p.title)}</th>`).join("");
-    const bitRow = cols.map((c) => `<th class="bit" title="${esc(c.name)}">${c.bit}</th>`).join("");
+    const portRow = ports.map((p) => `<th colspan="${p.columns.length}" class="port"><button class="fold port-fold" data-fold="grid-port:${esc(p.id)}" aria-expanded="${!p.folded}">${esc(p.title)} ${icon(p.folded ? "chevronRight" : "chevronDown")}</button></th>`).join("");
+    const bitRow = cols.map((c) => `<th class="bit" title="${esc(c.name)}">${c.bit ?? ""}</th>`).join("");
     // filas agrupadas por módulo: la celda del módulo abarca sus funciones y se pliega con ▼
     const groups = [];
     g.rows.forEach((r, i) => {
+      if (hiddenGrid.has(rowKey(r))) return;
+      if (isolatePins && !visiblePins.some(({ name }) => r.cells[name] && r.cells[name] !== "available")) return;
       const last = groups.at(-1);
       if (last && last.module === r.module) last.rows.push({ r, i });
       else groups.push({ module: r.module, rows: [{ r, i }] });
     });
     const cell = (r, i, c) => {
       const s = r.cells[c.name];
-      if (!s) return '<td class="none"></td>';
+      if (!s || (isolatePins && s === "available")) return '<td class="none"></td>';
       const what = rowName(r, c.name);
       const label = `${r.module} ${what} en ${c.name}: ${{ selected: "asignado", locked: "asignado", available: "disponible", conflict: "conflicto" }[s]}`;
       if (r.cellActions?.[c.name]) {
@@ -323,16 +357,16 @@
       if (folded) return `<tr class="folded">${head}<td class="fn" colspan="2">${grp.rows.length} función(es)</td>${cols.map(() => '<td class="none"></td>').join("")}</tr>`;
       return grp.rows.map(({ r, i }, n) => `<tr>${n ? "" : head}<td class="fn" title="${esc(r.label || "")}">${esc(r.fn)}</td><td class="dir">${esc(r.dir || "")}</td>${cols.map((c) => cell(r, i, c)).join("")}</tr>`).join("");
     }).join("");
-    return `<div class="grid-wrap"><table class="grid"><thead>
+    return `${filter}<div class="grid-wrap"><table class="grid"><thead>
         <tr><th colspan="2" class="pkg-head">Package: <b>${esc(v.package.name || "")}</b></th><th class="pin-no-label">Pin No:</th>${pinNo}</tr>
         <tr><th rowspan="2" class="col-head">Module</th><th rowspan="2" class="col-head">Function</th><th rowspan="2" class="col-head">Direction</th>${portRow}</tr>
         <tr>${bitRow}</tr></thead><tbody>${body}</tbody></table></div>
-      <p class="hint legend-row"><span class="available">${LOCK_OPEN}</span> disponible (clic para asignar) <span class="selected">${LOCK_CLOSED}</span> asignado <span class="conflict">${WARN}</span> conflicto. Sin PPS: cada función periférica tiene una sola pata posible.</p>`;
+      <p class="hint legend-row">${isolatePins ? "" : `<span class="available">${LOCK_OPEN}</span> disponible (clic para asignar) `}<span class="selected">${LOCK_CLOSED}</span> asignado <span class="conflict">${WARN}</span> conflicto.</p>`;
   }
 
   function configBits(v) {
-    return v.configBits.map((w) => `<h3 class="word">${esc(w.name)} <code>${esc(w.address)}</code> = <code>${esc(w.value)}</code></h3>
-      <table class="regs"><thead><tr><th>Ajuste</th><th>Valor</th><th>Descripción</th></tr></thead><tbody>${w.settings.map((s) => `<tr><th scope="row"><code>${esc(s.field)}</code></th><td><code>${esc(s.value)}</code></td><td>${esc(s.desc)}</td></tr>`).join("")}</tbody></table>`).join("");
+    return v.configBits.map((w) => `<h3 class="word">${esc(w.name)} <code>${esc(w.address)}</code> = <code>${esc(w.value)}</code> · <code>${esc(w.binary)}</code></h3>
+      <table class="regs"><thead><tr><th>Ajuste</th><th>Valor</th><th>Hex</th><th>Binario</th><th>Descripción</th></tr></thead><tbody>${w.settings.map((s) => `<tr><th scope="row"><code>${esc(s.field)}</code></th><td><code>${esc(s.value)}</code></td><td><code>${esc(s.hex)}</code></td><td><code>${esc(s.binary)}</code></td><td>${esc(s.desc)}</td></tr>`).join("")}</tbody></table>`).join("");
   }
 
   function bottom(v) {
@@ -351,7 +385,11 @@
     if (!view) return;
     const scrolls = {};
     for (const el of app.querySelectorAll(".scroll, .resources, .grid-wrap")) scrolls[el.id || el.className] = [el.scrollTop, el.scrollLeft];
-    const focused = document.activeElement?.dataset?.key ? `[data-key="${document.activeElement.dataset.key}"]` : undefined;
+    const { key, action, fold, gridVisibility } = document.activeElement?.dataset || {};
+    const focused = fold ? `[data-fold="${CSS.escape(fold)}"]`
+      : gridVisibility ? `[data-grid-visibility="${CSS.escape(gridVisibility)}"]`
+      : key ? `[data-key="${key}"]`
+      : ["destination", "language", "isolate-pins", "grid-show-all"].includes(action) ? `[data-action="${action}"]` : undefined;
     app.classList.toggle("show-package", showPackage);
     app.innerHTML = `${topbar(view)}<div class="workspace">${resources(view)}${composer(view)}${packageView(view)}</div>${bottom(view)}`;
     for (const el of app.querySelectorAll(".scroll, .resources, .grid-wrap")) {
@@ -447,7 +485,17 @@
       closePopover();
       return;
     }
-    if (t.dataset.togglePackage) {
+    if (t.dataset.fold) {
+      if (!closed.delete(t.dataset.fold)) closed.add(t.dataset.fold);
+      remember();
+      render();
+    } else if (t.dataset.action === "grid-show-all") {
+      hiddenGrid.clear();
+      for (const key of closed) if (key.startsWith("grid:") || key.startsWith("grid-port:")) closed.delete(key);
+      isolatePins = false;
+      remember();
+      render();
+    } else if (t.dataset.togglePackage) {
       showPackage = !showPackage;
       remember();
       render();
@@ -493,6 +541,7 @@
 
   document.addEventListener("toggle", (event) => {
     const d = event.target;
+    if (d.matches?.(".grid-options") && d.isConnected) gridOptions = d.open;
     if (!d.dataset?.group) return;
     if (d.open) closed.delete(d.dataset.group);
     else closed.add(d.dataset.group);
@@ -512,8 +561,22 @@
 
   document.addEventListener("change", (event) => {
     const el = event.target;
-    if (el.dataset.action === "language") {
-      post({ type: "language", value: el.value });
+    if (el.dataset.gridVisibility) {
+      gridOptions = true;
+      if (el.checked) hiddenGrid.delete(el.dataset.gridVisibility);
+      else hiddenGrid.add(el.dataset.gridVisibility);
+      remember();
+      render();
+      return;
+    }
+    if (el.dataset.action === "isolate-pins") {
+      isolatePins = el.checked;
+      remember();
+      render();
+      return;
+    }
+    if (el.dataset.action === "language" || el.dataset.action === "destination") {
+      post({ type: el.dataset.action, value: el.value });
       return;
     }
     if (el.dataset.action === "package") {

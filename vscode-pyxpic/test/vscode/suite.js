@@ -80,6 +80,16 @@ const BROKEN = BLINK.replace("pause(500)", "pause(no_existe)");
 const BASIC = "DEVICE PIC16F628A\n\nmain:\n  HIGH B.0\n  PAUSE 500\n  LOW B.0\n  PAUSE 500\n  GOTO main\n";
 
 const tests = [
+  ["el Explorador cambia la entrada principal y compila desde las notas del proyecto", async () => {
+    const manifest = await open("entrada/pyxpic.toml", '[project]\r\nmain = "main.py" # entrada\r\n[target.pico]\r\noutput = "build/pico.hex"\r\n');
+    const next = await open("entrada/aplicacion.py", BLINK);
+    const notes = await open("entrada/notas.md", "# Notas");
+    await vscode.commands.executeCommand("pyxpic.setMain", next.uri);
+    assert.match(fs.readFileSync(manifest.uri.fsPath, "utf8"), /main = "aplicacion\.py" # entrada\r\n\[target\.pico\]/);
+    const result = await vscode.commands.executeCommand("pyxpic.build");
+    assert.equal(await result?.done, path.join(path.dirname(notes.uri.fsPath), "build", "pico.hex"));
+    assert.equal(vscode.window.activeTextEditor?.document.uri.fsPath, notes.uri.fsPath);
+  }],
   ["la extensión se activa y registra sus comandos", async () => {
     const extension = vscode.extensions.getExtension("pyxpic.pyxpic-ide");
     assert.ok(extension);

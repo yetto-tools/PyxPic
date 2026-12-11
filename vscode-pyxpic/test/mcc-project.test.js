@@ -11,10 +11,10 @@ const { chip } = require("./mcc-helpers");
 
 test("asistente: proyecto nuevo en C con el configurador listo y XC8 como compilador", () => {
   const files = P.newProjectFiles({ chip: chip("pic16f877a"), name: "mi proyecto", language: "c", compiler: "xc8", clock: { source: "HS", hz: 20e6 } });
-  for (const f of ["main.c", "pyxpic.toml", "pyxpic.mcc.json", "mcc_generated_files/mcc.c", ".vscode/settings.json"]) assert.ok(files[f], f);
+  for (const f of ["main.c", "pyxpic.toml", "pyxpic.mcc.json", "drivers/system_init.c", ".vscode/settings.json"]) assert.ok(files[f], f);
   assert.match(files["pyxpic.toml"], /name = "mi_proyecto"/);
-  assert.match(files["pyxpic.toml"], /sources = \["mcc_generated_files\/\*\.c"\]/);
-  assert.match(files["mcc_generated_files/device_config.h"], /_XTAL_FREQ 20000000/);
+  assert.match(files["pyxpic.toml"], /sources = \["drivers\/\*\.c"\]/);
+  assert.match(files["drivers/device_config.h"], /_XTAL_FREQ 20000000/);
   assert.equal(JSON.parse(files[".vscode/settings.json"])["pyxpic.cAsmCompiler"], "xc8");
   assert.equal(JSON.parse(files["pyxpic.mcc.json"]).system.clock.source, "HS");
 });
@@ -111,7 +111,7 @@ test("proyecto existente en C: comenta los fusibles repetidos y conecta main con
   assert.match(commented, /^\/\/ \[PyxPic Code Configurator\].*#pragma config FOSC = HS$/m);
   assert.equal(E.commentDuplicates(commented), undefined, "lo ya comentado no se vuelve a tocar");
   const { text, changes } = E.integrateC(commented);
-  assert.match(text, /#include <xc\.h>\n#include "mcc_generated_files\/mcc\.h"/);
+  assert.match(text, /#include <xc\.h>\n#include "drivers\/system_init\.h"/);
   assert.match(text, /void main\(void\)\n\{\n    SYSTEM_Initialize\(\);\n    TRISB = 0;/);
   assert.equal(changes.length, 2);
   assert.equal(E.integrateC(text).changes.length, 0);

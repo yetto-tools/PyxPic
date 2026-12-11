@@ -1,12 +1,38 @@
 "use strict";
 
-// Capa 3 del Code Configurator: el código C (estilo XC8, API de MCC Classic) en mcc_generated_files/.
-// Cada módulo escribe sus propios archivos; aquí se juntan mcc.h/mcc.c (SYSTEM_Initialize), interrupt_manager y main.c.
+// Genera la inicialización del sistema y los archivos de cada controlador.
 
 const { SYSTEM, PINS, moduleById } = require("../state");
 const { header, banner } = require("../modules/util");
 
-const DIR = "mcc_generated_files";
+const path = require("node:path");
+const DRIVER_LAYOUT = { dir: "drivers", header: "system_init.h", source: "system_init.c", descriptiveNames: true };
+const CLASSIC_DRIVER_LAYOUT = { dir: "drivers", header: "system_init.h", source: "system_init.c" };
+const LEGACY_LAYOUT = { dir: "mcc_generated_files", header: "mcc.h", source: "mcc.c" };
+const DIR = DRIVER_LAYOUT.dir;
+const DRIVER_NAMES = { pin_manager: "gpio", eusart: "uart", tmr0: "timer0", tmr1: "timer1", tmr2: "timer2", tmr3: "timer3" };
+
+function driverName(name) {
+  return name.replace(/^(\w+)(\.[ch])$/, (_, base, ext) => (DRIVER_NAMES[base] || base) + ext);
+}
+
+function macroAliases(text) {
+  const definitions = [...text.matchAll(/^#define[ \t]+([A-Za-z_]\w*)(\([^\n)]*\))?/gm)];
+  const names = new Set(definitions.map((match) => match[1]));
+  const aliases = [];
+  for (const [, name, parameters] of definitions) {
+    const canonical = name.replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
+    if (canonical === name || names.has(canonical) || name.startsWith("_")) continue;
+    names.add(canonical);
+    aliases.push(`#define ${canonical}${parameters || ""} ${name}${parameters || ""}`);
+  }
+  if (!aliases.length) return text;
+  const marker = text.lastIndexOf("#endif //");
+  const addition = `// Nombres de macros en UPPER_SNAKE_CASE\n${aliases.join("\n")}\n\n`;
+  return marker < 0 ? text + "\n" + addition : text.slice(0, marker) + addition + text.slice(marker);
+}
+
+const includePath = (main, layout) => path.posix.relative(path.posix.dirname(main.replace(/\\/g, "/")), `${layout.dir}/${layout.header}`);
 
 /** Nombre de la función de inicio de cada módulo (como en MCC). */
 const INIT = { TMR0: "TMR0_Initialize", TMR1: "TMR1_Initialize", TMR2: "TMR2_Initialize", TMR3: "TMR3_Initialize", ADC: "ADC_Initialize", EUSART: "EUSART_Initialize", I2C: "I2C_Initialize", SPI: "SPI_Initialize", CMP: "CMP_Initialize", VREF: "VREF_Initialize", DAC: "DAC_Initialize", EXT_INT: "EXT_INT_Initialize" };
@@ -108,8 +134,7 @@ function includeOf(chip, module) {
   return m ? `${m[1].toLowerCase()}${m[2]}.h` : undefined;
 }
 
-/** `{ "mcc_generated_files/mcc.c": "...", ... }` con todo el código C del modelo ya resuelto. */
-function generate(chip, state, resolved) {
+function generate(chip, state, resolved, layout = DRIVER_LAYOUT) {
   const ctx = resolved.ctx;
   const files = {};
   const sys = SYSTEM.c(chip, state.system, ctx, resolved.results.SYSTEM);
@@ -127,14 +152,14 @@ function generate(chip, state, resolved) {
   }
   Object.assign(files, interruptManager(chip, resolved, ctx));
   const inits = modules.map(initName).filter(Boolean);
-  files["mcc.h"] = header("mcc.h", "SYSTEM_Initialize() y los encabezados de todos los módulos", ctx, `#include "device_config.h"
+  files[layout.header] = header(layout.header, "SYSTEM_Initialize() y los encabezados de todos los módulos", ctx, `#include "device_config.h"
 #include "pin_manager.h"
 #include "interrupt_manager.h"
 ${headers.map((h) => `#include "${h}"`).join("\n")}
 
 void SYSTEM_Initialize(void);
 void OSCILLATOR_Initialize(void);`);
-  files["mcc.c"] = `${banner("mcc.c", "Inicialización del sistema", ctx)}#include "mcc.h"
+  files[layout.source] = `${banner(layout.source, "Inicialización del sistema", ctx)}#include "${layout.header}"
 
 void SYSTEM_Initialize(void)
 {
@@ -145,19 +170,27 @@ ${inits.map((f) => `    ${f}();`).join("\n")}
 
 ${sys.oscillator}`;
   const out = {};
-  for (const [name, text] of Object.entries(files)) out[`${DIR}/${name}`] = text.replace(/\n{3,}/g, "\n\n");
+  for (const [name, text] of Object.entries(files)) {
+    const { descriptiveNames } = layout;
+    const filename = descriptiveNames ? driverName(name) : name;
+    const source = descriptiveNames
+      ? text.replace(/^(  |#include ")(\w+\.[ch])(?="$|$)/gm, (_, prefix, file) => prefix + driverName(file))
+      : text;
+    const formatted = source.replace(/\n{3,}/g, "\n\n");
+    out[`${layout.dir}/${filename}`] = descriptiveNames && filename.endsWith(".h") ? macroAliases(formatted) : formatted;
+  }
   return out;
 }
 
 /** El main.c de partida (solo se escribe si no existe). */
-function mainTemplate(chip, resolved) {
+function mainTemplate(chip, resolved, include = includePath("main.c", DRIVER_LAYOUT)) {
   const irq = resolved.interrupts.length > 0;
   const peie = resolved.interrupts.some((i) => i.peripheral);
   return `// PIC: ${chip.device.replace(/^PIC/, "")}
 /**
   main.c generado por PyxPic Code Configurator. Este archivo es tuyo: el configurador no lo vuelve a escribir.
 */
-#include "${DIR}/mcc.h"
+#include "${include}"
 
 void main(void)
 {
@@ -178,4 +211,4 @@ ${chip.interrupts.peie ? `    ${peie ? "" : "// "}INTERRUPT_PeripheralInterruptE
 `;
 }
 
-module.exports = { DIR, generate, mainTemplate };
+module.exports = { DIR, DRIVER_LAYOUT, CLASSIC_DRIVER_LAYOUT, LEGACY_LAYOUT, includePath, generate, mainTemplate };

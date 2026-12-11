@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const vscodeApi = require("vscode");
+const { formatLine } = require("./media/serial-view");
 
 /** La versión del formato de `pyxpic monitor --format jsonl` y `--list --format json` que esta vista entiende (docs/monitor-serial.md). */
 const FORMAT_VERSION = 1;
@@ -32,8 +33,8 @@ function parseEvent(line) {
   }
   if (event.version !== FORMAT_VERSION) return { kind: "error", text: `Evento con la versión ${event.version}, que esta extensión no entiende: actualiza la extensión o la CLI.` };
   if (event.type === "data") return { kind: "data", text: String(event.text ?? ""), hex: String(event.hex ?? ""), t_ms: event.t_ms };
-  if (event.type === "closed") return { kind: "error", text: String(event.message ?? "") };
-  return { kind: "info", text: String(event.message ?? "") };
+  if (event.type === "closed") return { kind: "error", text: String(event.message ?? ""), eventType: event.type };
+  return { kind: "info", text: String(event.message ?? ""), eventType: event.type };
 }
 
 /** Los argumentos de `pyxpic monitor` para una sesión. `opts`: { port, sim, baud, filter, seconds, eol, sendHex }. */
@@ -45,6 +46,7 @@ function buildArgs(opts) {
   if (opts.filter) args.push("--filter", opts.filter);
   if (opts.eol) args.push("--eol", opts.eol);
   if (opts.sendHex) args.push("--send-encoding", "hex");
+  if (opts.reconnect && !opts.sim) args.push("--reconnect");
   return args;
 }
 
@@ -59,46 +61,40 @@ function lineSplitter(onLine) {
   };
 }
 
-function formatLine(item, options) {
-  const t = item.t_ms;
-  const stamp = options.timestamps && Number.isFinite(t) ? `[${String(Math.floor(t / 60000)).padStart(2, "0")}:${String(Math.floor(t / 1000) % 60).padStart(2, "0")}.${String(t % 1000).padStart(3, "0")}] ` : "";
-  const body = options.encoding === "hex" && item.kind === "data" ? item.hex : item.text.replace(/(\\x0D)?\\x0A$/, "");
-  return stamp + body;
-}
-
 function html(webview, extensionUri, model) {
   const css = webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionUri, "media", "serial.css"));
+  const js = webview.asWebviewUri(vscodeApi.Uri.joinPath(extensionUri, "media", "serial-view.js"));
   const nonce = crypto.randomBytes(16).toString("base64");
   const ports = model.ports.map((p) => `<option value="${escapeHtml(p.name)}"${p.name === model.port ? " selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
-  const bauds = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => `<option${b === model.baud ? " selected" : ""}>${b}</option>`).join("");
+  const bauds = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => `<option value="${b}"${b === model.baud ? " selected" : ""}>${b}</option>`).join("");
   const error = model.portsError ? `<p class="notice error" role="alert">${escapeHtml(model.portsError)}</p>` : "";
-  const script = `const vscode=acquireVsCodeApi();const log=document.querySelector('#log');const status=document.querySelector('#status');let lines=[];
-const val=(id)=>document.querySelector('#'+id);
-function opts(){return{port:val('port').value,baud:Number(val('baud').value),encoding:val('encoding').value,timestamps:val('timestamps').checked,filter:val('filter').value,eol:val('eol').value,sendHex:val('send-hex').checked};}
-document.addEventListener('click',(e)=>{const b=e.target.closest('[data-command]');if(!b)return;const c=b.dataset.command;if(c==='clear'){lines=[];log.textContent='';return;}if(c==='copy'){vscode.postMessage({command:'copy',text:lines.join('\\n')});return;}vscode.postMessage({command:c,options:opts()});});
-document.querySelector('#send-form').addEventListener('submit',(e)=>{e.preventDefault();const t=val('send');vscode.postMessage({command:'send',text:t.value});t.value='';});
-window.addEventListener('message',(e)=>{const m=e.data;if(m.type==='line'){lines.push(m.text);if(lines.length>${MAX_LINES}){lines.shift();}const stick=log.scrollTop+log.clientHeight>=log.scrollHeight-8;const row=document.createElement('div');row.className=m.kind;row.textContent=m.text;log.appendChild(row);while(log.childElementCount>${MAX_LINES})log.firstChild.remove();if(stick)log.scrollTop=log.scrollHeight;}if(m.type==='status'){status.textContent=m.text;val('start').hidden=m.running;val('sim').hidden=m.running;val('stop').hidden=!m.running;}});`;
+  const config = JSON.stringify({ maxLines: MAX_LINES, baud: model.baud, port: model.port }).replace(/</g, "\\u003c");
+  const icon = (path) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}"/></svg>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic: Terminal serial</title></head><body><main>
 ${error}
-<form id="send-form" class="send"><input id="send" type="text" aria-label="Mensaje a enviar" placeholder="Mensaje (Enter para enviar)"><select id="eol" aria-label="Fin de línea al enviar" title="Fin de línea al enviar (se aplica al iniciar)"><option value="lf">Nueva línea</option><option value="crlf">Ambos NL y CR</option><option value="cr">Retorno de carro</option><option value="none">Sin final de línea</option></select></form>
-<section class="bar">
+<section class="toolbar">
 <label>Puerto<select id="port">${ports || "<option value=''>(sin puertos)</option>"}</select></label>
-<label>Baudios<select id="baud">${bauds}</select></label>
-<button id="start" data-command="start">Iniciar</button><button id="stop" data-command="stop" hidden>Detener</button><button id="sim" class="secondary" data-command="sim" title="Ejecuta el archivo activo en el simulador">Simular archivo</button>
-<button class="icon secondary" data-command="refresh" title="Actualizar puertos" aria-label="Actualizar puertos">&#8635;</button>
-<button class="icon secondary" data-command="clear" title="Limpiar" aria-label="Limpiar">&#10005;</button>
-<button class="icon secondary" data-command="copy" title="Copiar todo" aria-label="Copiar todo">&#10064;</button>
-<span id="status" role="status">Detenida</span>
+<button id="refresh" class="icon" data-command="refresh" title="Actualizar puertos" aria-label="Actualizar puertos">${icon("M8 2a6 6 0 0 1 5.6 4H15l-2 2-2-2h1.5A5 5 0 1 0 13 9h1a6 6 0 1 1-6-7z")}</button>
+<label>Baudios<select id="baud">${bauds}<option value="custom">Personalizado…</option></select></label><label id="custom-baud-label" hidden>Velocidad<input id="custom-baud" type="text" inputmode="numeric" aria-label="Velocidad personalizada"></label>
+<button id="connect" data-command="start"><span id="connect-label">Conectar</span></button><button id="sim" class="secondary" data-command="sim">Simular archivo</button>
+<span class="state" role="status"><span id="dot" class="dot" data-state="idle"></span><span id="status">Detenida</span></span><span class="spacer"></span>
+<button id="follow" class="icon" title="Seguir el final" aria-label="Seguir el final" aria-pressed="true">${icon("M7 1h2v9l3-3 1 1-5 5-5-5 1-1 3 3zM3 14h10v1H3z")}</button>
+<button class="icon" data-command="clear" title="Limpiar" aria-label="Limpiar">${icon("M3 4h10v1H3zm1 2h8l-1 8H5zm2-4h4l1 1H5z")}</button>
+<button class="icon" data-command="copy" title="Copiar" aria-label="Copiar">${icon("M5 1h9v11h-2V3H5zm-3 3h9v11H2zm1 1v9h7V5z")}</button>
+<button id="toggle-options" class="icon" title="Opciones" aria-label="Opciones" aria-expanded="false">${icon("M2 3h12v2H2zm0 4h12v2H2zm0 4h12v2H2z")}</button>
 </section>
-<details class="more"><summary>Opciones</summary><div class="bar">
-<label>Formato<select id="encoding"><option value="ascii">ASCII</option><option value="hex">Hexadecimal</option></select></label>
+<section id="options" class="options" hidden>
+<label>Formato<select id="encoding"><option value="ascii">ASCII</option><option value="utf8">UTF-8</option><option value="hex">Hexadecimal</option></select></label>
 <label>Filtro<input id="filter" type="text" placeholder="expresión regular"></label>
 <label class="check"><input id="timestamps" type="checkbox"> Marcas de tiempo</label>
 <label class="check"><input id="send-hex" type="checkbox"> Enviar en hexadecimal (48 65 6C)</label>
-<span class="hint">El fin de línea, el modo de envío y el filtro se aplican al iniciar. El puerto lo abre la CLI (<code>pyxpic monitor</code>): deténla antes de grabar el PIC.</span>
-</div></details>
-<div id="log" class="log" role="log" aria-live="off" tabindex="0"></div>
-</main><script nonce="${nonce}">${script}</script></body></html>`;
+<label class="check"><input id="reconnect" type="checkbox"> Reconectar automáticamente</label>
+<span id="restart-hint" class="hint" hidden>Estos cambios se aplican al reconectar.</span>
+</section>
+<div class="logbox"><div id="log" class="log" role="log" aria-live="off" tabindex="0"></div><button id="jump" class="jump secondary" hidden>Ir al final</button></div>
+<div class="footer"><span id="count"></span><span id="port-warning" class="warn" hidden>Desconecta el terminal antes de grabar si usa el mismo puerto.</span></div>
+<form id="send-form" class="send"><input id="send" type="text" aria-label="Mensaje a enviar" placeholder="Mensaje (Enter para enviar)"><select id="eol" aria-label="Fin de línea al enviar"><option value="lf">LF (salto de línea)</option><option value="crlf">CR + LF</option><option value="cr">CR (retorno de carro)</option><option value="none">None (sin final)</option></select><button type="submit">Enviar</button></form>
+</main><script nonce="${nonce}">window.PYXPIC_SERIAL = ${config};</script><script nonce="${nonce}" src="${js}"></script></body></html>`;
 }
 
 /**
@@ -110,7 +106,7 @@ function register(vscode, context, deps) {
   let child;
   const model = { ports: [], port: undefined, baud: 9600, portsError: undefined };
   const post = (message) => { void view?.webview.postMessage(message); };
-  const say = (kind, text) => post({ type: "line", kind, text });
+  const say = (kind, text, raw) => post({ type: "line", kind, text, ...(raw ? { raw } : {}) });
 
   async function refreshPorts() {
     const result = await deps.listPorts();
@@ -125,7 +121,7 @@ function register(vscode, context, deps) {
     const proc = child;
     child = undefined;
     try { proc.kill(); } catch { /* ya terminó */ }
-    post({ type: "status", text: "Detenida", running: false });
+    post({ type: "status", text: "Detenida", running: false, state: "idle" });
   }
 
   function start(opts, sim) {
@@ -134,10 +130,10 @@ function register(vscode, context, deps) {
     if (sim) {
       const file = deps.activeSource();
       if (!file) { say("error", "Abre un archivo PyxPic (.py, .bas) para simularlo."); return; }
-      args = buildArgs({ ...opts, sim: file });
+      args = buildArgs({ ...opts, filter: undefined, sim: file });
     } else {
       if (!opts.port) { say("error", "Elige un puerto (conecta el adaptador y pulsa Actualizar puertos)."); return; }
-      args = buildArgs(opts);
+      args = buildArgs({ ...opts, filter: undefined });
     }
     model.port = opts.port;
     model.baud = opts.baud;
@@ -146,24 +142,28 @@ function register(vscode, context, deps) {
       proc = deps.spawn(args);
     } catch (error) {
       say("error", `No se pudo iniciar la CLI: ${error.message}`);
+      post({ type: "status", text: "Error al iniciar", running: false, state: "error" });
       return;
     }
     child = proc;
-    post({ type: "status", text: sim ? "Simulando…" : `Conectada a ${opts.port}`, running: true });
+    post({ type: "status", text: sim ? "Simulando…" : opts.reconnect ? "Conectando…" : `Conectada a ${opts.port}`, running: true, state: !sim && opts.reconnect ? "waiting" : "running", portOpen: !sim && !opts.reconnect });
     proc.stdout.on("data", lineSplitter((line) => {
       const item = parseEvent(line);
-      say(item.kind, formatLine(item, opts));
+      say(item.kind, formatLine(item, opts), item.kind === "data" ? { text: item.text, hex: item.hex, t_ms: item.t_ms } : undefined);
+      if (!sim && opts.reconnect && ["open", "closed", "waiting"].includes(item.eventType)) {
+        post({ type: "status", text: item.eventType === "open" ? `Conectada a ${opts.port}` : "Reconectando…", running: true, state: item.eventType === "open" ? "running" : "waiting", portOpen: item.eventType === "open" });
+      }
     }));
     proc.stderr.on("data", lineSplitter((line) => say("error", line)));
     proc.on("error", (error) => {
       say("error", error.code === "ENOENT" ? "No se encontró la CLI de PyxPic: configura pyxpic.executable." : `Error de la CLI: ${error.message}`);
-      if (child === proc) { child = undefined; post({ type: "status", text: "Detenida", running: false }); }
+      if (child === proc) { child = undefined; post({ type: "status", text: "Error de la CLI", running: false, state: "error" }); }
     });
     proc.on("close", (code) => {
       if (child !== proc) return;
       child = undefined;
       say(code === 0 ? "info" : "error", code === 0 ? "Sesión terminada." : `La sesión terminó con el código ${code}.`);
-      post({ type: "status", text: "Detenida", running: false });
+      post({ type: "status", text: code === 0 ? "Detenida" : "Error de la CLI", running: false, state: code === 0 ? "idle" : "error" });
     });
   }
 

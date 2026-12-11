@@ -8,11 +8,20 @@ const { BEGIN, END } = require("./sdk");
 const { hex } = require("../modules/util");
 const S = require("../state");
 
+const codeAlignment = (chip) => chip.arch === "pic18" ? "reloc=2" : "delta=2";
+
 function block(chip, state, resolved) {
   const words = S.SYSTEM.configWords(chip, state.system);
+  const pic18 = chip.arch === "pic18";
+  const banked = pic18 ? ", b" : "";
+  const codeClass = chip.arch === "baseline" ? "ENTRY" : "CODE";
   const lines = [`; ${BEGIN} (no edites hasta la marca de fin: se regenera)`];
-  for (const w of words) lines.push(`CONFIG ${w.settings.map((s) => `${s.field} = ${s.value}`).join(", ")}`);
-  lines.push("", "PSECT mcc_code, class=CODE, delta=2", "GLOBAL mcc_initialize", "; SYSTEM_Initialize(): oscilador, patas y periféricos", "mcc_initialize:");
+  for (const { settings } of words) {
+    const values = settings.map(({ field, value }) => `${field} = ${value}`);
+    if (pic18) lines.push(...values.map((setting) => `CONFIG "${setting}"`));
+    else if (values.length) lines.push(`CONFIG ${values.join(", ")}`);
+  }
+  lines.push("", `PSECT mcc_code, class=${codeClass}, ${codeAlignment(chip)}`, "GLOBAL mcc_initialize", "; SYSTEM_Initialize(): oscilador, patas y periféricos", "mcc_initialize:");
   const order = ["SYSTEM", "PINS", ...Object.keys(resolved.results).filter((id) => id !== "SYSTEM" && id !== "PINS")];
   const done = new Set();
   for (const id of order) {
@@ -22,7 +31,10 @@ function block(chip, state, resolved) {
       if (!r || done.has(reg)) continue;
       done.add(reg);
       const fields = Object.entries(r.fieldValues).map(([f, v]) => `${f}=${v}`).join(" ");
-      lines.push(`    BANKSEL ${reg}`, `    movlw   ${hex(r.value, 8)}          ; ${id}${fields ? `: ${fields}` : ""}`, `    movwf   BANKMASK(${reg})`);
+      const load = `    movlw   ${hex(r.value, 8)}          ; ${id}${fields ? `: ${fields}` : ""}`;
+      if (chip.reg(reg)?.control) {
+        lines.push(load, `    tris    ${r.address}`);
+      } else lines.push(`    BANKSEL ${reg}`, load, `    movwf   BANKMASK(${reg})${banked}`);
     }
   }
   const enables = [];
@@ -32,10 +44,10 @@ function block(chip, state, resolved) {
   }
   for (const [reg, bit] of [...new Map(enables.map((e) => [e.join("."), e])).values()]) {
     const f = chip.field(reg, bit);
-    if (f) lines.push(`    BANKSEL ${reg}`, `    bsf     BANKMASK(${reg}), ${f.pos}   ; ${bit}`);
+    if (f) lines.push(`    BANKSEL ${reg}`, `    bsf     BANKMASK(${reg}), ${f.pos}${banked}   ; ${bit}`);
   }
   const bank0 = chip.blocks.gpio.ports[0]?.port || "STATUS";
-  lines.push(`    BANKSEL ${bank0}                ; vuelve al banco 0`, "    return", `; ${END}`);
+  lines.push(`    BANKSEL ${bank0}                ; vuelve al banco 0`, chip.arch === "baseline" ? "    retlw   0" : "    return", `; ${END}`);
   return lines.join("\n");
 }
 
@@ -59,24 +71,23 @@ function place(text, blk) {
 }
 
 function template(chip, blk) {
-  return `; ${chip.device} · ensamblador PIC-AS (compila con PyxPic, o con pic-as de XC8)
+  const align = codeAlignment(chip);
+  const page = (target) => chip.arch === "pic18" ? "" : `    PAGESEL ${target}\n`;
+  return `; ${chip.device} · ensamblador PIC-AS (MPLAB XC8)
 PROCESSOR ${chip.device.replace(/^PIC/, "")}
 #include <xc.inc>
 
 ${blk}
 
 ; absoluto (dirección 0): sin esto el psect no tiene posición y el programa no arranca sin la opción -presetVec=0h del enlazador
-PSECT resetVec, class=CODE, delta=2, abs
+PSECT resetVec, class=CODE, ${align}, abs
 resetVec:
-    PAGESEL main
-    goto    main
+${page("main")}    goto    main
 
-PSECT code, class=CODE, delta=2
+PSECT code, class=CODE, ${align}
 main:
-    PAGESEL mcc_initialize
-    call    mcc_initialize
-    PAGESEL $
-loop:
+${page("mcc_initialize")}    call    mcc_initialize
+${page("$")}loop:
     ; agrega aquí el programa
     goto    loop
 

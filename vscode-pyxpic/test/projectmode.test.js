@@ -146,6 +146,13 @@ function harness(initialFile, languageId = "python") {
       onDidSaveTextDocument: () => ({ dispose() {} }),
       getConfiguration: () => ({ get: (key) => (key === "executable" ? binary : key === "devicesDir" ? devices : key === "checkOnSave" ? true : ""), update: async (key, value, target) => { (state.updates ||= []).push([key, value, target]); } }),
       getWorkspaceFolder: () => undefined,
+      openTextDocument: async (uri) => ({
+        uri: { ...uri, scheme: "file" },
+        languageId: "python",
+        isDirty: false,
+        version: 1,
+        getText: () => fs.readFileSync(uri.fsPath, "utf8"),
+      }),
       fs: {
         stat: async (uri) => fs.statSync(uri.fsPath),
         createDirectory: async (uri) => fs.mkdirSync(uri.fsPath, { recursive: true }),
@@ -191,6 +198,24 @@ test("en un proyecto, compilar usa el perfil, no pregunta dónde guardar y abre 
   assert.match(h.shows.at(-1).text, /Proyecto: .*pyxpic\.toml/);
   assert.match(h.shows.at(-1).text, /Perfil:\s+pic16f887/);
   assert.match(h.shows.at(-1).text, /Archivo:\s+.*termometro\.hex/, "el resultado ya está en el panel cuando se muestra al terminar");
+});
+
+test("compilar desde otro archivo usa la entrada principal que declara el proyecto", async () => {
+  const dir = makeProject("entrada");
+  const manifest = path.join(dir, "pyxpic.toml");
+  const designated = path.join(dir, "programa.py");
+  fs.renameSync(path.join(dir, "main.py"), designated);
+  const original = fs.readFileSync(manifest, "utf8");
+  fs.writeFileSync(manifest, modes.withMain(original, "programa.py"));
+  const notes = path.join(dir, "notas.md");
+  fs.writeFileSync(notes, "# Notas del proyecto");
+  const h = harness(notes, "markdown");
+
+  await h.run("pyxpic.build");
+
+  assert.match(h.outputText, /PyxPic build: .*programa\.py/);
+  assert.ok(fs.existsSync(path.join(dir, "build", "entrada.hex")));
+  assert.equal(h.saveDialogs, 0);
 });
 
 test("comprobar también abre el panel de salida y usa el dispositivo y el reloj del perfil", async () => {

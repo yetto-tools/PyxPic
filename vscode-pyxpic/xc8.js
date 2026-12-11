@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 const asmfile = require("./asmfile");
+const { entryFor } = require("./projectmode");
 
 const EXE = process.platform === "win32" ? ".exe" : "";
 
@@ -24,8 +25,11 @@ function projectFiles(file) {
     const toml = path.join(dir, "pyxpic.toml");
     if (fs.existsSync(toml)) {
       let text;
-      try { text = fs.readFileSync(toml, "utf8"); } catch { return [file]; }
-      const main = /^\s*main\s*=\s*"([^"]+)"/m.exec(text)?.[1];
+      let main;
+      try {
+        text = fs.readFileSync(toml, "utf8");
+        main = entryFor(toml, text);
+      } catch { return [file]; }
       const sourceText = /^\s*sources\s*=\s*\[([^\]]*)\]/m.exec(text)?.[1] || "";
       const entries = [...(main ? [main] : []), ...[...sourceText.matchAll(/"([^"]+)"/g)].map((m) => m[1])];
       const here = path.resolve(file).toLowerCase();
@@ -184,7 +188,10 @@ function declaredDevice(file, text) {
 /** Las opciones del enlazador que piden los psect habituales: sin ellas el código no queda en el vector de reset. */
 function linkerOptions(text) {
   const options = [];
-  const psect = (names) => new RegExp(`^\\s*PSECT\\s+(${names})\\b`, "im").exec(text)?.[1];
+  const psect = (names) => {
+    const declaration = new RegExp(`^[ \\t]*PSECT[ \\t]+(${names})\\b([^;\\r\\n]*)`, "im").exec(text);
+    return declaration && !/,\s*abs\s*(?:,|$)/i.test(declaration[2]) ? declaration[1] : undefined;
+  };
   const reset = psect("resetVec|resetvec|reset_vec");
   const interrupt = psect("intEntry|intentry|isrVec|interrupt_vec");
   if (reset) options.push(`-Wl,-p${reset}=0h`);

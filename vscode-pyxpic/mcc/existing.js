@@ -8,6 +8,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { DIR, DRIVER_LAYOUT, LEGACY_LAYOUT, includePath } = require("./gen/c");
 
 const LANGUAGE_OF = { ".c": "c", ".py": "python", ".bas": "basic", ".s": "asm", ".asm": "asm", ".as": "asm" };
 const languageOf = (file) => LANGUAGE_OF[path.extname(file || "").toLowerCase()];
@@ -44,7 +45,7 @@ function projectSources(folder, tomlText, main) {
       if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.toLowerCase().endsWith(suffix)) list.push(path.join(path.dirname(entry), f).replace(/\\/g, "/"));
     }
   }
-  return [...new Set(list)].filter((f) => !/(^|\/)mcc_generated_files\//.test(f));
+  return [...new Set(list)].filter((f) => !f.startsWith(`${LEGACY_LAYOUT.dir}/`) && !f.startsWith(`${DIR}/`));
 }
 
 /**
@@ -53,7 +54,7 @@ function projectSources(folder, tomlText, main) {
  */
 function detectProject(folder, activeFile) {
   const tomlText = read(path.join(folder, "pyxpic.toml"));
-  let main = /^\s*main\s*=\s*"([^"]+)"/m.exec(tomlText || "")?.[1];
+  let main = require("../projectmode").declaredMain(tomlText || "");
   if (!main && activeFile && languageOf(activeFile) && path.resolve(activeFile).toLowerCase().startsWith(path.resolve(folder).toLowerCase())) main = path.relative(folder, activeFile).replace(/\\/g, "/");
   if (!main) main = ["main.c", "main.py", "main.bas", "main.s", "main.asm"].find((f) => fs.existsSync(path.join(folder, f)));
   const mainText = main ? read(path.join(folder, main)) : undefined;
@@ -168,7 +169,7 @@ function seed(chip, state, { texts, toml, language }) {
   return imported;
 }
 
-const MOVED = "// [PyxPic Code Configurator] ahora en mcc_generated_files/device_config:";
+const MOVED = "// [PyxPic Code Configurator] ahora en device_config:";
 
 /** Comenta `#pragma config` y `#define _XTAL_FREQ` (los genera el configurador). Devuelve el texto nuevo o `undefined`. */
 function commentDuplicates(text) {
@@ -180,18 +181,18 @@ function commentDuplicates(text) {
   return changed ? out : undefined;
 }
 
-/** Agrega `#include "mcc_generated_files/mcc.h"` y `SYSTEM_Initialize();` a un main.c que no los tiene. */
-function integrateC(text) {
+/** Conecta el programa principal con el inicializador generado. */
+function integrateC(text, include = includePath("main.c", DRIVER_LAYOUT)) {
   let out = text;
   const changes = [];
-  if (!/#\s*include\s*["<]mcc_generated_files\/mcc\.h[">]/.test(out)) {
+  if (![...out.matchAll(/^[ \t]*#\s*include\s*["<]([^">]+)[">]/gm)].some((m) => m[1].replace(/\\/g, "/") === include)) {
     const includes = [...out.matchAll(/^[ \t]*#\s*include\b.*$/gm)];
-    const line = '#include "mcc_generated_files/mcc.h"';
+    const line = `#include "${include}"`;
     if (includes.length) {
       const last = includes.at(-1);
       out = `${out.slice(0, last.index + last[0].length)}\n${line}${out.slice(last.index + last[0].length)}`;
     } else out = `${line}\n${out}`;
-    changes.push("#include \"mcc_generated_files/mcc.h\"");
+    changes.push(line);
   }
   if (!/\bSYSTEM_Initialize\s*\(/.test(out)) {
     const m = /\b(?:void|int)\s+main\s*\([^)]*\)\s*\{[ \t]*\r?\n?/.exec(out);

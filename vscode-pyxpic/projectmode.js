@@ -10,6 +10,32 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const PROJECT_FILE = "pyxpic.toml";
+const MAIN_FILES = ["main.c", "main.py", "main.bas", "main.s", "main.S", "main.asm"];
+const PROJECT_SECTION = /^[\t ]*\[project\][\t ]*(?:#[^\r\n]*)?\r?$(?:\n(?![\t ]*\[)[^\r\n]*\r?$)*/m;
+const MAIN_LINE = /^([\t ]*(?:main|"main"|'main')[\t ]*=[\t ]*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')([\t ]*(?:#[^\r\n]*)?)\r?$/m;
+
+function declaredMain(text) {
+  const value = MAIN_LINE.exec(PROJECT_SECTION.exec(text)?.[0] || "")?.[2];
+  if (!value) return undefined;
+  return value.startsWith("'") ? value.slice(1, -1) : JSON.parse(value);
+}
+
+function entryFor(projectFile, text = fs.readFileSync(projectFile, "utf8")) {
+  const folder = path.dirname(projectFile);
+  const main = declaredMain(text);
+  return main ? path.resolve(folder, main) : MAIN_FILES.map((name) => path.join(folder, name)).find((file) => fs.existsSync(file));
+}
+
+function withMain(text, main) {
+  const value = JSON.stringify(main);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const section = PROJECT_SECTION.exec(text);
+  if (!section) return `[project]${eol}main = ${value}${eol}${eol}${text}`;
+  const updated = MAIN_LINE.test(section[0])
+    ? section[0].replace(MAIN_LINE, (line, prefix, old, comment) => `${prefix}${value}${comment}${line.endsWith("\r") ? "\r" : ""}`)
+    : section[0].replace(/\r?\n|\r?$/, (breakAt) => `${eol}main = ${value}${breakAt}`);
+  return text.slice(0, section.index) + updated + text.slice(section.index + section[0].length);
+}
 
 /** El `pyxpic.toml` más cercano subiendo desde `start` (un archivo o una carpeta); `undefined` si no hay. */
 function findProject(start, exists = fs.existsSync) {
@@ -40,10 +66,10 @@ function resolve(file, { standalone = false, target, exists } = {}) {
  * Archivo suelto: `build` necesita la salida (`output`); Proyecto: la salida es la del perfil y no se pasa nada.
  * `devices` solo se añade si se conoce; en un proyecto, `devices_dir` del `pyxpic.toml` manda si no se pasa.
  */
-function invocation(kind, ctx, { output, devices } = {}) {
+function invocation(kind, ctx, { output, devices, fallbackMain } = {}) {
   const args = [kind];
   if (ctx.mode === "project") {
-    if (kind === "check") args.push(ctx.file); // se comprueba ESTE archivo con el dispositivo y el reloj del perfil
+    if (kind === "check" || fallbackMain) args.push(ctx.file);
     args.push("--project", ctx.projectFile);
     if (ctx.target) args.push("--target", ctx.target);
   } else {
@@ -102,4 +128,4 @@ function statusTooltip(ctx) {
     : "Archivo suelto: al compilar se pregunta dónde guardar el .hex. Clic para abrir un archivo o un proyecto.";
 }
 
-module.exports = { PROJECT_FILE, findProject, resolve, invocation, outputFile, parseReport, targetLabel, statusText, statusTooltip };
+module.exports = { PROJECT_FILE, declaredMain, entryFor, withMain, findProject, resolve, invocation, outputFile, parseReport, targetLabel, statusText, statusTooltip };

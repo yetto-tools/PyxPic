@@ -8,6 +8,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const catalog = require("./catalog");
 const P = require("./project");
+const S = require("./state");
 const { deviceResources } = require("./chip");
 
 function register(vscode, context, deps) {
@@ -29,7 +30,7 @@ function register(vscode, context, deps) {
     panel.onDidDispose(() => (panel = undefined));
     panel.webview.html = html(panel.webview, context.extensionUri);
     const devicesDir = deps.devicesDir?.();
-    const list = () => devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: catalog.pyxpicSupports(d.name, devicesDir), supported: d.supported !== false, reason: d.reason }));
+    const list = () => devices.map((d) => ({ name: d.name, family: catalog.family(d.name), pack: `${d.pack} ${d.version}`, pyxpic: d.arch === "mid-range" && catalog.pyxpicSupports(d.name, devicesDir), supported: d.supported !== false, reason: d.reason }));
     // de dónde salen los PIC: los .atpack encontrados y las carpetas donde se buscaron
     const packInfo = () => ({ packs: packs.map((p) => ({ name: `${p.pack} ${p.version}`, path: p.file || p.dir, error: p.error })), folders: deps.packFolders?.() || [] });
     const parent = vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : require("node:os").homedir();
@@ -52,7 +53,7 @@ function register(vscode, context, deps) {
             device: m.device,
             summary: { arch: chip.arch, memory: chip.memory, pins: chip.pins.length, package: chip.packages[0]?.name, gpio: chip.blocks.gpio.type, resources: deviceResources(chip).map((r) => r.title) },
             clocks: P.clockChoices(chip),
-            pyxpic: catalog.pyxpicSupports(chip.device, devicesDir),
+            destinations: S.destinationsFor(chip, catalog.pyxpicSupports(chip.device, devicesDir)),
           });
         } else if (m.type === "browse") {
           const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Elegir carpeta", defaultUri: vscode.Uri.file(m.current || parent) });
@@ -103,15 +104,19 @@ function register(vscode, context, deps) {
         void vscode.window.showErrorMessage(`La carpeta ${folder} ya existe y no está vacía.`);
         return;
       }
-      fs.mkdirSync(folder, { recursive: true });
       let files;
       if (m.kind === "hex") {
+        fs.mkdirSync(folder, { recursive: true });
         const hexName = path.basename(m.hexPath);
         fs.copyFileSync(m.hexPath, path.join(folder, hexName));
         files = P.prebuiltFiles({ name: m.name, device: m.device, hexName });
       } else {
         const entry = devices.find((d) => d.name === m.device);
         const chip = catalog.loadChip(entry, { store: storeDir(), devicesDir });
+        const destinations = S.destinationsFor(chip, catalog.pyxpicSupports(chip.device, devicesDir));
+        if (!destinations.some(({ id, languages }) => id === m.compiler && languages.includes(m.language))) {
+          throw new Error("El lenguaje y el destino elegidos no están disponibles para este PIC.");
+        }
         files = P.newProjectFiles({ chip, name: m.name, language: m.language, compiler: m.compiler, clock: m.clock });
       }
       for (const [rel, text] of Object.entries(files)) {
@@ -121,7 +126,7 @@ function register(vscode, context, deps) {
     }
     panel?.dispose();
     const main = ["main.c", "main.py", "main.bas", "main.s"].find((f) => fs.existsSync(path.join(folder, f)));
-    const actions = ["Abrir carpeta", ...(m.openConfigurator && m.kind === "new" && m.language !== "asm" ? ["Abrir Code Configurator"] : [])];
+    const actions = ["Abrir carpeta", ...(m.openConfigurator && m.kind === "new" ? ["Abrir Code Configurator"] : [])];
     const choice = await vscode.window.showInformationMessage(`Proyecto listo en ${folder}.`, ...actions);
     if (choice === "Abrir carpeta") await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(folder), true);
     else if (choice === "Abrir Code Configurator") {

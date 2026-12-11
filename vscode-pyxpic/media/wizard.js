@@ -7,11 +7,17 @@
   const post = (m) => vscode.postMessage(m);
   const COMPILERS = { pyxpic: "PyxPic (sin MPLAB X ni XC8)", xc8: "XC8 / PIC-AS de Microchip" };
   const KINDS = [
-    { id: "new", title: "Proyecto nuevo", text: "Elige el PIC, el lenguaje y el reloj. Con C, Python o BASIC se crea listo para el Code Configurator." },
+    { id: "new", title: "Proyecto nuevo", text: "Elige el PIC, el destino, el lenguaje y el reloj para abrirlo en el Code Configurator." },
     { id: "mplab", title: "Importar proyecto de MPLAB X", text: "Lee nbproject/configurations.xml (PIC, compilador y fuentes) y agrega pyxpic.toml en la misma carpeta." },
     { id: "hex", title: "Desde un .hex ya compilado", text: "Como «Prebuilt» de MPLAB: guarda el .hex con su PIC para verificarlo o grabarlo sin fuentes." },
   ];
-  const s = { step: 0, kind: "new", filter: "", family: "", name: "proyecto_pic", openConfigurator: true, compiler: "pyxpic", language: "c" };
+  const s = { step: 0, kind: "new", filter: "", family: "", name: "proyecto_pic", openConfigurator: true, compiler: "xc8", language: "c" };
+
+  function selectDestination(id) {
+    const destination = s.destinations.find((item) => item.id === id) || s.destinations[0];
+    s.compiler = destination.id;
+    if (!destination.languages.includes(s.language)) s.language = destination.languages[0];
+  }
 
   const steps = () => (s.kind === "new" ? ["Tipo", "Dispositivo", "Lenguaje", "Reloj", "Carpeta", "Resumen"] : s.kind === "mplab" ? ["Tipo", "Proyecto MPLAB X", "Resumen"] : ["Tipo", "Dispositivo", "Archivo .hex", "Carpeta", "Resumen"]);
   const stepName = () => steps()[s.step];
@@ -54,18 +60,15 @@
         <div><dt>RAM</dt><dd>${sum.memory.ram_bytes} B</dd></div><div><dt>EEPROM</dt><dd>${sum.memory.eeprom_bytes} B</dd></div>
         <div><dt>Encapsulado</dt><dd>${esc(sum.package)}</dd></div><div><dt>GPIO</dt><dd>${esc(sum.gpio)}</dd></div></dl>
         <p class="hint">Periféricos: ${esc(sum.resources.join(", ") || "solo GPIO")}</p>
-        <p class="hint">${s.pyxpic ? "PyxPic lo compila en C, ensamblador, Python y BASIC; también XC8." : "PyxPic todavía no tiene Device Pack de este PIC: C y ensamblador con XC8 (el Code Configurator funciona igual)."}</p>` : '<p class="empty">Elige un PIC para ver sus datos.</p>'}</aside></div>`;
+        <p class="hint">${s.destinations.map(({ label, languages }) => `${esc(label)} (${languages.map((id) => ({ c: "C", asm: "ASM", basic: "BASIC", python: "Python" }[id])).join(", ")})`).join(" · ")}</p>` : '<p class="empty">Elige un PIC para ver sus datos.</p>'}</aside></div>`;
   }
 
   function languageStep() {
-    const arch = s.summary?.arch;
-    const langs = s.languages.map((l) => ({ ...l, disabled: (l.pyxpicOnly && !s.pyxpic) || (l.archs && arch && !l.archs.includes(arch)) }));
-    const lang = langs.find((l) => l.id === s.language);
-    const compilers = (lang?.compilers || []).filter((c) => c !== "pyxpic" || s.pyxpic);
-    if (!compilers.includes(s.compiler)) s.compiler = compilers[0];
-    return `<fieldset><legend>Lenguaje</legend>${langs.map((l) => `<label class="radio${l.disabled ? " disabled" : ""}"><input type="radio" name="language" value="${l.id}"${s.language === l.id ? " checked" : ""}${l.disabled ? " disabled" : ""}> ${esc(l.label)}${l.disabled ? (l.archs && arch && !l.archs.includes(arch) ? " — aún no disponible para PIC18" : " — solo PIC con Device Pack de PyxPic") : ""}</label>`).join("")}</fieldset>
-      <fieldset><legend>Compilador</legend>${compilers.map((c) => `<label class="radio"><input type="radio" name="compiler" value="${c}"${s.compiler === c ? " checked" : ""}> ${esc(COMPILERS[c])}</label>`).join("")}</fieldset>
-      ${lang?.configurator ? `<label class="field check"><input type="checkbox" data-field="openConfigurator"${s.openConfigurator ? " checked" : ""}><span>Abrir el Code Configurator al terminar</span></label>` : ""}`;
+    const destination = s.destinations.find(({ id }) => id === s.compiler);
+    const langs = s.languages.filter(({ id }) => destination.languages.includes(id));
+    return `<fieldset><legend>Destino del código</legend>${s.destinations.map(({ id, label }) => `<label class="radio"><input type="radio" name="destination" value="${id}"${s.compiler === id ? " checked" : ""}> ${esc(label)}</label>`).join("")}</fieldset>
+      <fieldset><legend>Lenguaje</legend>${langs.map(({ id, label }) => `<label class="radio"><input type="radio" name="language" value="${id}"${s.language === id ? " checked" : ""}> ${esc(label)}</label>`).join("")}</fieldset>
+      <label class="field check"><input type="checkbox" data-field="openConfigurator"${s.openConfigurator ? " checked" : ""}><span>Abrir el Code Configurator al terminar</span></label>`;
   }
 
   function clockStep() {
@@ -114,7 +117,9 @@
     const name = stepName();
     const body = { Tipo: kindStep, Dispositivo: deviceStep, Lenguaje: languageStep, Reloj: clockStep, Carpeta: folderStep, "Proyecto MPLAB X": mplabStep, "Archivo .hex": hexStep, Resumen: summaryStep }[name]();
     const last = s.step === steps().length - 1;
-    const keep = document.activeElement?.dataset?.field;
+    const active = document.activeElement;
+    const keep = active?.dataset?.field;
+    const radio = active?.type === "radio" ? active.name : undefined;
     root.innerHTML = `<header class="wizard-head"><p class="brand"><strong>PyxPic</strong> · Nuevo proyecto</p>
       <ol class="stepper">${steps().map((st, i) => `<li class="${i === s.step ? "current" : i < s.step ? "done" : ""}"${i === s.step ? ' aria-current="step"' : ""}>${esc(st)}</li>`).join("")}</ol></header>
       <section class="wizard-main"><h1>${esc(name)}</h1>${s.error ? `<ul class="messages"><li class="error"><span>✖</span>${esc(s.error)}</li></ul>` : ""}${body}</section>
@@ -126,6 +131,7 @@
         if (el.setSelectionRange && typeof el.value === "string") el.setSelectionRange(el.value.length, el.value.length);
       }
     }
+    if (radio) root.querySelector(`input[name="${radio}"]:checked`)?.focus();
   }
 
   root.addEventListener("click", (e) => {
@@ -134,6 +140,7 @@
     if (t.dataset.kind) {
       s.kind = t.dataset.kind;
       if (s.kind === "mplab") s.compiler = "pyxpic";
+      if (s.kind === "new" && s.destinations) selectDestination(s.compiler);
     } else if (t.dataset.device) {
       s.device = t.dataset.device;
       s.summary = undefined;
@@ -167,6 +174,7 @@
   root.addEventListener("change", (e) => {
     const t = e.target;
     if (t.name === "language") s.language = t.value;
+    else if (t.name === "destination") selectDestination(t.value);
     else if (t.name === "compiler") s.compiler = t.value;
     else if (t.dataset.field === "family") s.family = t.value;
     else if (t.dataset.field === "openConfigurator") s.openConfigurator = t.checked;
@@ -189,15 +197,10 @@
     else if (m.type === "device" && m.device === s.device) {
       s.summary = m.summary;
       s.clocks = m.clocks;
-      s.pyxpic = m.pyxpic;
+      s.destinations = m.destinations;
+      selectDestination(s.compiler);
       const internal = m.clocks.find((c) => c.kind === "internal" && (!/CLK/.test(c.value) || /NOCLK/.test(c.value))) || m.clocks.find((c) => c.value === "XT") || m.clocks.find((c) => c.kind === "crystal") || m.clocks[0];
       s.clock = internal ? { source: internal.value, hz: internal.hz ? Math.max(...internal.hz) : 4000000 } : undefined;
-      if (!m.pyxpic && (s.language === "python" || s.language === "basic")) s.language = "c";
-      // PIC18: por ahora solo C para XC8
-      if (m.summary?.arch === "pic18") {
-        s.language = "c";
-        s.compiler = "xc8";
-      }
     } else if (m.type === "folder") s.parent = m.path;
     else if (m.type === "mplab") s.mplab = m;
     else if (m.type === "hex") s.hexPath = m.path;

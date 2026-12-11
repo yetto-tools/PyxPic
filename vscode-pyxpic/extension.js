@@ -118,6 +118,27 @@ function activate(context) {
     return modes.resolve(file, { standalone: standalone.has(file), target: projectFile && context.workspaceState.get(targetKey(projectFile)) });
   }
 
+  function isSource(document) {
+    return document?.uri.scheme === "file" && (SOURCE_LANGUAGES.includes(document.languageId) || isXc8(document));
+  }
+
+  async function commandDocument(kind, targetDocument, quiet = false) {
+    const current = targetDocument || activeEditor()?.document;
+    if (kind === "check" && isSource(current)) return current;
+    if (current?.uri.scheme === "file" && standalone.has(current.uri.fsPath)) return current;
+    const projectFile = activeProject(current);
+    if (!projectFile) return current;
+    try {
+      const entry = modes.entryFor(projectFile);
+      if (!entry) throw new Error("elige un archivo con «Establecer archivo principal…».");
+      if (current?.uri.fsPath === entry) return current;
+      return await vscode.workspace.openTextDocument(vscode.Uri.file(entry));
+    } catch (error) {
+      if (!quiet) void vscode.window.showErrorMessage(`PyxPic: no se pudo abrir la entrada de ${projectFile}. ${error.message}`);
+      return undefined;
+    }
+  }
+
   function refreshStatus() {
     const editor = activeEditor();
     const document = editor && editor.document;
@@ -487,8 +508,16 @@ function activate(context) {
       if (!quiet) void vscode.window.showErrorMessage("PyxPic necesita un espacio de trabajo de confianza para ejecutar el compilador.");
       return;
     }
-    const editor = activeEditor();
-    const document = targetDocument || (editor && editor.document);
+    const document = await commandDocument(kind, targetDocument);
+    if (!document) {
+      if (!quiet && !activeProject()) void vscode.window.showErrorMessage("Abre un proyecto PyxPic o un archivo de código fuente.");
+      return;
+    }
+    const ctx = contextFor(document);
+    if (kind === "build" && ctx.projectFile) {
+      const sources = (vscode.workspace.textDocuments || []).filter((open) => open.isDirty && (isSource(open) || /\.h$/i.test(open.uri.fsPath)) && open.uri.scheme === "file" && modes.findProject(open.uri.fsPath) === ctx.projectFile);
+      for (const source of sources) if (!(await source.save())) return;
+    }
     if (isXc8(document)) {
       if (kind === "build") return buildXc8(document);
       if (!quiet) void vscode.window.showInformationMessage("PyxPic: para C y ensamblador usa «Compilar»; los errores salen al compilar con XC8.");
@@ -501,7 +530,6 @@ function activate(context) {
     if (document.isDirty && !(await document.save())) return;
     const file = document.uri.fsPath;
     const version = document.version;
-    const ctx = contextFor(document);
     // un archivo suelto pregunta dónde guardar el .hex; un proyecto usa la salida de su perfil y no pregunta nada
     let saveTo;
     if (kind === "build" && ctx.mode === "file") {
@@ -514,7 +542,8 @@ function activate(context) {
     const folder = vscode.workspace.getWorkspaceFolder(document.uri);
     const cwd = ctx.mode === "project" ? path.dirname(ctx.projectFile) : folder ? folder.uri.fsPath : path.dirname(file);
     const tools = language.projectTools(file, folder ? folder.uri.fsPath : path.dirname(file), config.get("executable", "pyxpic"), config.get("devicesDir", "").trim());
-    const args = modes.invocation(kind, ctx, { output: saveTo, devices: tools.devices });
+    const fallbackMain = kind === "build" && ctx.projectFile && !modes.declaredMain(fs.readFileSync(ctx.projectFile, "utf8"));
+    const args = modes.invocation(kind, ctx, { output: saveTo, devices: tools.devices, fallbackMain });
     const key = document.uri.toString();
     const request = Symbol();
     checks.set(key, request);
@@ -698,14 +727,14 @@ function activate(context) {
     return program && { ...program, autoDevice: program.device, device: override ? `PIC${override}` : program.device };
   }
   async function activeProgramAuto() {
-    const document = activeEditor()?.document;
+    const document = await commandDocument("build", undefined, true);
     if (isXc8(document)) {
       const device = await xc8DeviceResolved(document);
       return {
         uri: document.uri,
         device,
         hex: context.workspaceState.get(hexKey(document.uri.fsPath, {})),
-        build: async () => (await buildXc8(document)).done,
+        build: async () => (await run("build", document))?.done,
       };
     }
     if (!document || document.uri.scheme !== "file" || !SOURCE_LANGUAGES.includes(document.languageId)) return undefined;
@@ -994,15 +1023,49 @@ function activate(context) {
   }
 
   /** El proyecto del archivo activo o, si no hay, el de la carpeta abierta. */
-  function activeProject() {
-    const editor = activeEditor();
-    const document = editor && editor.document;
+  function activeProject(document = activeEditor()?.document) {
     if (document && document.uri.scheme === "file") {
       const ctx = contextFor(document);
       if (ctx.projectFile) return ctx.projectFile;
     }
-    const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
-    return folder && modes.findProject(folder.uri.fsPath);
+    const projects = (vscode.workspace.workspaceFolders || []).map(({ uri }) => modes.findProject(uri.fsPath)).filter(Boolean);
+    if (new Set(projects).size === 1) return projects[0];
+  }
+
+  async function setMain(uri) {
+    const active = activeEditor()?.document;
+    const file = uri?.scheme === "file" ? uri.fsPath : undefined;
+    const projectFile = file ? modes.findProject(file) : activeProject(active);
+    if (!projectFile) {
+      void vscode.window.showInformationMessage("Abre el proyecto que contiene el archivo principal.");
+      return;
+    }
+    const folder = path.dirname(projectFile);
+    const selection = file || (await vscode.window.showOpenDialog({
+      defaultUri: vscode.Uri.file(folder),
+      filters: { "Código fuente": ["c", "py", "bas", "s", "S", "asm"] },
+      openLabel: "Establecer como principal",
+    }))?.[0]?.fsPath;
+    if (!selection) return;
+    if (!/\.(?:c|py|bas|s|asm)$/i.test(selection) || modes.findProject(selection) !== projectFile) {
+      void vscode.window.showErrorMessage("Selecciona un archivo de código fuente del mismo proyecto.");
+      return;
+    }
+    try {
+      const manifest = await vscode.workspace.openTextDocument(vscode.Uri.file(projectFile));
+      const relative = path.relative(folder, selection).split(path.sep).join("/");
+      const current = manifest.getText();
+      const next = modes.withMain(current, relative);
+      if (next !== current) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(manifest.uri, new vscode.Range(manifest.positionAt(0), manifest.positionAt(current.length)), next);
+        if (!(await vscode.workspace.applyEdit(edit)) || !(await manifest.save())) return;
+      }
+      standalone.delete(selection);
+      void vscode.window.showInformationMessage(`PyxPic: entrada principal del proyecto: ${relative}`);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`PyxPic: no se pudo cambiar la entrada principal. ${error.message}`);
+    }
   }
 
   /** `pyxpic project check --format json`: el informe de los perfiles (sale con 1 si alguno tiene errores y aun asi imprime el JSON). */
@@ -1187,6 +1250,7 @@ function activate(context) {
     vscode.commands.registerCommand("pyxpic.retarget", retarget),
     vscode.commands.registerCommand("pyxpic.openFile", openFile),
     vscode.commands.registerCommand("pyxpic.openProject", openProject),
+    vscode.commands.registerCommand("pyxpic.setMain", setMain),
     vscode.commands.registerCommand("pyxpic.selectTarget", selectTarget),
     vscode.commands.registerCommand("pyxpic.projectCheck", projectCheck),
     vscode.commands.registerCommand("pyxpic.mode", modeMenu),

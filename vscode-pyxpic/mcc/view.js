@@ -8,6 +8,7 @@ const S = require("./state");
 const { deviceResources } = require("./chip");
 const { anOf } = require("./modules/pins");
 const { manualFor } = require("./pdsc");
+const { hex, bin } = require("./modules/util");
 
 const get = (obj, key) => key.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
@@ -291,7 +292,7 @@ function registers(chip, resolved) {
     .sort((a, b) => a.address - b.address)
     .map((r) => ({
       name: r.name,
-      address: `0x${r.address.toString(16).toUpperCase().padStart(3, "0")}`,
+      address: chip.reg(r.name).control ? "—" : `0x${r.address.toString(16).toUpperCase().padStart(3, "0")}`,
       hex: r.hex,
       bin: r.bin,
       fields: Object.entries(r.fieldValues).map(([name, value]) => ({ name, value, width: chip.field(r.name, name).width })),
@@ -323,7 +324,28 @@ function withManual(chip, c) {
 }
 
 /** Todo lo que necesita el webview. `meta` aporta datos del entorno (si PyxPic compila el chip, la carpeta...). */
+function configBits(chip, words) {
+  return words.map((word, index) => {
+    const spec = chip.config[index];
+    const width = spec.width ?? { baseline: 12, pic18: 8 }[chip.arch] ?? 14;
+    const fields = new Map(spec.fields.map((field) => [field.name, field]));
+    return {
+      name: word.name,
+      address: `0x${word.address.toString(16).toUpperCase()}`,
+      value: hex(word.value, width),
+      binary: bin(word.value, width),
+      settings: word.settings.map((setting) => {
+        const field = fields.get(setting.field);
+        const bits = (word.value >>> field.pos) & field.mask;
+        const fieldWidth = Math.max(field.width, field.mask.toString(2).length);
+        return { ...setting, hex: hex(bits, fieldWidth), binary: bin(bits, fieldWidth) };
+      }),
+    };
+  });
+}
+
 function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
+  const destinations = S.destinationsFor(chip, meta.pyxpic);
   return {
     device: {
       name: chip.device,
@@ -331,14 +353,14 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
       memory: chip.memory,
       pack: chip.source?.pack ? `${chip.source.pack} ${chip.source.version}` : undefined,
       gpio: chip.blocks.gpio.type,
-      pyxpic: !!meta.pyxpic,
+      pyxpic: destinations.some(({ id }) => id === "pyxpic"),
       // de dónde salen los datos: el .atpack (EDC y .pdsc) y, para el oscilador, el Device Pack de PyxPic
       source: meta.pack ? { pack: `${meta.pack.pack} ${meta.pack.version}`, path: meta.pack.dfp } : undefined,
       docs: chip.docs ? { datasheet: chip.docs.datasheet, errata: chip.docs.errata, product: chip.docs.product } : undefined,
       oscillator: chip.blocks.osc.limits ? (chip.blocks.osc.limits.confirmed ? "datasheet" : "sin confirmar") : "sin datos",
     },
-    language: state.language,
-    languages: S.languagesFor(chip),
+    language: S.selectLanguage(destinations, state.language),
+    destinations,
     folder: meta.folder,
     resources: resources(chip, state, resolved),
     selected,
@@ -347,7 +369,7 @@ function buildView(chip, state, resolved, selected = "SYSTEM", meta = {}) {
     package: packageView(chip, state, resolved),
     pinTable: pinTable(chip, state, resolved),
     registers: registers(chip, resolved),
-    configBits: (resolved.results.SYSTEM?.data.words || []).map((w) => ({ name: w.name, address: `0x${w.address.toString(16).toUpperCase()}`, value: `0x${w.value.toString(16).toUpperCase().padStart(4, "0")}`, settings: w.settings })),
+    configBits: configBits(chip, resolved.results.SYSTEM?.data.words || []),
     messages: resolved.messages,
     ok: resolved.ok,
     fosc: resolved.fosc,

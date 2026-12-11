@@ -9,7 +9,7 @@
 const PCFG = require("./variants/adc-pcfg.json");
 
 /** `nMCLR` -> `MCLR`, `Vref` -> `VREF`: los nombres de función del EDC y de pins.json escritos igual. */
-const fnKey = (name) => String(name).replace(/^n(?=[A-Z])/, "").toUpperCase();
+const fnKey = (name) => String(name).replace(/^n(?=[A-Z])|_n$/g, "").toUpperCase();
 
 function parsePin(raw) {
   // el nombre de la pata es el de su puerto (RA1, GP0) aunque el EDC lo traiga después de otra función (ICSPCLK en el 12F752)
@@ -153,14 +153,16 @@ function oscLimits(pyxpicOsc, pyxpicDevice) {
  */
 function oscBlock(name, config, a, pyxpic = {}) {
   // el campo del oscilador: FOSC en casi todos, FOSC0 en el 12F752 (EC/INT), OSC en los PIC18 antiguos (18F452, 18F1220)
-  const isOsc = (f) => /^F?OSC\d*$/.test(f.name);
+  const isOsc = (f) => /^(?:F?OSC\d*|RSTOSC)$/.test(f.name);
   const word = config.find((w) => w.fields.some(isOsc));
   const fosc = word?.fields.find(isOsc);
-  const sources = (fosc?.values || []).map((v) => {
+  const sources = (fosc?.values || []).filter(({ name }) => !/^RESERVED/i.test(name)).map((v) => {
     const n = v.name.toUpperCase();
     // IRC/IRCIO/IRCIO67: el bloque interno en algunos PIC18 (18F2331, 18F4580: "Internal oscillator block")
-    const kind = /INT(RC|OSC|IO)|^INT$|^IRC/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^EC/.test(n) ? "external" : /RC|^ER(CLK|IO)/.test(n) ? "rc" : "other"; // ER: resistencia externa (16F627/628)
+    const kind = /INT(RC|OSC|IO)|^INT$|^IRC/.test(n) ? "internal" : /^(LP|XT|HS)/.test(n) ? "crystal" : /^(EC|EXTOSC)/.test(n) ? "external" : /RC|^ER(CLK|IO)/.test(n) ? "rc" : "other"; // ER: resistencia externa (16F627/628)
     const source = { value: v.name, kind, crystal: kind === "crystal" ? n.slice(0, 2) : undefined, clkout: /CLKOUT|CLK$/.test(n) && !/NOCLKOUT/.test(n), desc: v.desc };
+    const startup = fosc.name === "RSTOSC" && /_(\d+)([MK])HZ$/.exec(n);
+    if (startup) source.fixedHz = Number(startup[1]) * (startup[2] === "M" ? 1e6 : 1e3);
     if (pyxpic.pic18) {
       // PIC18: CLKO en RA6 según la descripción del EDC ("CLKO function on RA6", "divide-by-4 clock output"); RC y EC
       // sin "IO" también lo sacan. PLL: el x4 (HSPLL) o el de 96 MHz del USB (XTPLL_XT, ECPLL_EC...)

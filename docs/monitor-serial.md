@@ -10,6 +10,12 @@ pyxpic monitor --sim programa.py|.bas [--seconds N]    la UART del programa en e
 
 Opciones: `--data-bits 5..8`, `--parity none|even|odd`, `--stop-bits 1|2`, `--flow none|rts|xon`, `--encoding ascii|utf8|hex`, `--timestamps` (`[MM:SS.mmm]` desde que empezó la sesión), `--log archivo`, `--filter REGEX`, `--format text|jsonl`, `--eol none|cr|lf|crlf`, `--send-encoding ascii|hex`, `--send-file archivo`, `--reconnect`. Con `--sim` también valen `--devices-dir`, `--project`, `--target`, `--device`, `--config` y `--no-opt`, como en `build`.
 
+## Interfaz en VS Code (rediseño en prueba)
+
+La vista «Terminal serial» ofrece conexión, registro y envío en el panel inferior. Permite elegir velocidades habituales o escribir una personalizada. El formato ASCII, UTF-8 o hexadecimal, las marcas de tiempo y el filtro se aplican al registro recibido sin reiniciar la sesión. El fin de línea, el envío hexadecimal y la reconexión automática se aplican al conectar. Se puede copiar o limpiar el registro, seguir el final y recorrer el historial de envíos con las flechas arriba y abajo. Si el monitor usa el mismo puerto que el grabador, desconéctalo antes de grabar.
+
+Esta interfaz aún requiere revisión visual y pruebas con hardware.
+
 ## Errores
 
 | Situación | Salida |

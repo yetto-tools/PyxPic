@@ -122,7 +122,7 @@ test("generador C: archivos de MCC Classic sin huecos", () => {
     if (s.modules.EUSART) s.modules.EUSART.interrupt = true;
     const r = S.resolve(c, s);
     const files = G.generate(c, s, r);
-    for (const f of ["mcc.h", "mcc.c", "pin_manager.h", "pin_manager.c", "device_config.c", "interrupt_manager.h"]) assert.ok(files[`${G.DIR}/${f}`], `${name}: falta ${f}`);
+    for (const f of ["system_init.h", "system_init.c", "gpio.h", "gpio.c", "device_config.c", "interrupt_manager.h"]) assert.ok(files[`${G.DIR}/${f}`], `${name}: falta ${f}`);
     for (const [file, text] of Object.entries(files)) {
       assert.ok(!/undefined|NaN|\[object/.test(text), `${name} ${file} tiene un hueco:\n${text.split("\n").find((l) => /undefined|NaN|\[object/.test(l))}`);
       assert.ok(text.startsWith(`// PIC: ${c.device.replace(/^PIC/, "")}`), `${file} no declara el PIC`);
@@ -152,7 +152,7 @@ test("generador C: PyxPic compila el proyecto generado", { skip: !fs.existsSync(
         fs.writeFileSync(path.join(dir, file), text);
       }
       fs.writeFileSync(path.join(dir, "main.c"), G.mainTemplate(c, r).replace("// agrega aquí el código de la aplicación", "LED_Toggle();"));
-      fs.writeFileSync(path.join(dir, "pyxpic.toml"), '[project]\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
+      fs.writeFileSync(path.join(dir, "pyxpic.toml"), '[project]\nmain = "main.c"\nsources = ["drivers/*.c"]\n');
       execFileSync(cli, ["build", "main.c", "--devices-dir", path.join(repo, "devices"), "-o", "out.hex"], { cwd: dir, stdio: "pipe" });
       assert.ok(fs.existsSync(path.join(dir, "out.hex")), name);
     } catch (error) {
@@ -178,10 +178,10 @@ test("vista: grid, encapsulado y tabla de patas marcan el conflicto; tomlWithSou
   assert.equal(v.package.pins.find((p) => p.name === "RC6").state, "conflict");
   assert.equal(v.pinTable.find((r) => r.pin === "RB0").gpio, "out");
   assert.ok(v.resources.device.some((g) => g.items.some((i) => i.id === "EUSART" && i.added)));
-  assert.equal(tomlWithSources(undefined, "demo", "main.c"), '[project]\nname = "demo"\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
-  assert.equal(tomlWithSources('[project]\nmain = "main.c"\nsources = ["lib.c"]\n'), '[project]\nmain = "main.c"\nsources = ["lib.c", "mcc_generated_files/*.c"]\n');
-  assert.equal(tomlWithSources('[project]\nmain = "main.c"\n'), '[project]\nmain = "main.c"\nsources = ["mcc_generated_files/*.c"]\n');
-  assert.equal(tomlWithSources('sources = ["mcc_generated_files/*.c"]'), undefined);
+  assert.equal(tomlWithSources(undefined, "demo", "main.c"), '[project]\nname = "demo"\nmain = "main.c"\nsources = ["drivers/*.c"]\n');
+  assert.equal(tomlWithSources('[project]\nmain = "main.c"\nsources = ["lib.c"]\n'), '[project]\nmain = "main.c"\nsources = ["lib.c", "drivers/*.c"]\n');
+  assert.equal(tomlWithSources('[project]\nmain = "main.c"\n'), '[project]\nmain = "main.c"\nsources = ["drivers/*.c"]\n');
+  assert.equal(tomlWithSources('sources = ["drivers/*.c"]'), undefined);
 });
 
 test("generadores Python y BASIC: SDK en el 16F887, registros en el resto, bloque entre marcas", () => {
@@ -443,7 +443,7 @@ test("analógico: filas de la Grid View para comparadores, CVREF y VREF del ADC;
   s752.modules.DAC.output = true;
   const r = S.resolve(c752, s752);
   assert.ok(!r.messages.some((m) => m.level === "error"), JSON.stringify(r.messages));
-  const dac = G.generate(c752, s752, r)["mcc_generated_files/dac.c"];
+  const dac = G.generate(c752, s752, r)["drivers/dac.c"];
   assert.match(dac, /DACCON0 = 0xA0;/);
   assert.match(dac, /void DAC_SetOutput\(uint8_t inputData\)/);
   assert.ok(require("../mcc/chip").deviceResources(chip("pic16f753")).find((x) => x.id === "DAC").unsupported);

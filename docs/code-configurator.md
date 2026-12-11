@@ -5,8 +5,8 @@ MPLAB Code Configurator (MCC) de Microchip, pero también con los PIC clásicos 
 16F887, 16F628A, 16F84A, 12F675…). Se eligen el reloj, los fusibles, las patas y los periféricos con formularios, y el
 configurador genera el código:
 
-- **C (estilo XC8)** con la misma API que *MCC Classic* (`mcc_generated_files/`, `SYSTEM_Initialize()`, `LED_SetHigh()`,
-  `TMR0_Initialize()`, `EUSART_Write()`, `ADC_GetConversion()`…). Compila con PyxPic y con XC8.
+- **C (estilo XC8)** con controladores como `gpio.c`, `uart.c`, `timer0.c` y `pwm1.c` en `drivers/`, e inicialización en `system_init.c` y `system_init.h`.
+  Expone funciones como `SYSTEM_Initialize()`, `LED_SetHigh()` y `EUSART_Write()`. Compila con PyxPic y con XC8.
 - **Python** y **BASIC** de PyxPic: un bloque entre marcas al principio de `main.py` o `main.bas`.
 - **Ensamblador PIC-AS**: los fusibles y una subrutina `mcc_initialize` con las escrituras de registro.
 
@@ -14,7 +14,7 @@ configurador genera el código:
 
 | Comando | Qué hace |
 |---|---|
-| `PyxPic: Nuevo proyecto (asistente tipo MPLAB)` | Asistente: proyecto nuevo (PIC, lenguaje, compilador, reloj, carpeta), **importar un proyecto de MPLAB X** (lee `nbproject/configurations.xml`) o partir de un **`.hex`** ya compilado («Prebuilt» de MPLAB) |
+| `PyxPic: Nuevo proyecto (asistente tipo MPLAB)` | Asistente: proyecto nuevo (PIC, destino, lenguaje, reloj, carpeta), **importar un proyecto de MPLAB X** (lee `nbproject/configurations.xml`) o partir de un **`.hex`** ya compilado («Prebuilt» de MPLAB) |
 | `PyxPic: Abrir Code Configurator (tipo MCC)` | Abre el configurador de la carpeta del proyecto (también con el botón de la vista Acciones). Si no hay `pyxpic.mcc.json`, pregunta el PIC |
 | `PyxPic: Code Configurator: volver a leer los DFP de Microchip` | Vuelve a buscar los `.atpack` (después de descargar uno nuevo) |
 
@@ -36,10 +36,11 @@ La ventana tiene la distribución de MCC:
 - **Notifications**: errores y avisos (conflictos de patas, baudios con más de ±2 % de error, TAD corto, la tabla PCFG que
   deja patas analógicas de más…).
 
-**Generate** escribe el código en la carpeta del proyecto. `main.c` se crea solo la primera vez (es del usuario). Si un
-archivo de `mcc_generated_files/` se editó a mano desde la última generación, pregunta antes de sobrescribirlo (con
+Elige **Destino** y **Lenguaje** antes de usar **Generate**. Un lenguaje distinto al del programa principal se genera
+en `mcc_examples/<lenguaje>/` con su propio manifiesto de proyecto. `main.c` se crea solo la primera vez (es del usuario). Si un
+archivo de `drivers/` se editó a mano desde la última generación, pregunta antes de sobrescribirlo (con
 «Ver diferencias», como el *merge* de MCC); los de un periférico que se quitó se borran. En C agrega
-`sources = ["mcc_generated_files/*.c"]` a `pyxpic.toml`; en Python/BASIC los fusibles van a `[target.mcc]`.
+`sources = ["drivers/*.c"]` a `pyxpic.toml`; en Python/BASIC los fusibles van a `[target.mcc]`.
 
 La configuración se guarda en **`pyxpic.mcc.json`** (el equivalente del `.mc3` de MCC) junto al proyecto: al volver a abrir
 el configurador queda todo como se dejó.
@@ -57,9 +58,10 @@ el configurador queda todo como se dejó.
   Manager las muestra ocupadas). Un aviso dice qué se importó. Los periféricos que el código configura a mano no se
   importan (tampoco lo hace MCC): se agregan en *Device Resources*.
 - **Generate respeta tu código**:
-  - **C**: `mcc_generated_files/` se agrega a `sources`; el main que ya tenías no se reemplaza. Pide permiso para
+  - **C**: `drivers/` se agrega a `sources`; el main que ya tenías no se reemplaza. Pide permiso para
     comentar los `#pragma config` y `#define _XTAL_FREQ` de tus `.c` (ahora están en `device_config`) y para agregar
-    `#include "mcc_generated_files/mcc.h"` y `SYSTEM_Initialize();` al principio de `main()`.
+    `#include "drivers/system_init.h"` y `SYSTEM_Initialize();` al principio de `main()`. Los proyectos que ya tienen
+    controladores generados con los nombres anteriores conservan sus rutas al regenerar.
   - **Python/BASIC**: el bloque entre marcas va arriba (después del docstring y los comentarios iniciales) y reemplaza
     las líneas de dispositivo y reloj que ya había. Si el programa ya tiene su `@init_device` (solo puede haber uno), el
     bloque define `mcc_initialize()` sin decorador y tu función la llama en su primera línea.
@@ -128,17 +130,18 @@ El configurador **no tiene registros escritos a mano**. Funciona en cuatro capas
 3. **Generadores** (`modules/*.js`, uno por periférico, y `gen/`): C, Python y BASIC.
 4. **Interfaz** (`panel.js`, `view.js`, `media/mcc.js`, `wizard.js`, `media/wizard.js`).
 
-Hoy se leen **149 PIC** de los packs `PIC16Fxxx_DFP` y `PIC10-12Fxxx_DFP`. Un periférico cuya variante falta (por ejemplo
+El catálogo se construye con los DFP instalados. Un periférico cuya variante falta (por ejemplo
 un ADC con una tabla PCFG que todavía no está en `variants/`) aparece en *Device Resources* como no soportado en vez de
 generar código dudoso.
 
 ## Qué compila con qué
 
-| PIC | C | Python / BASIC |
+| Arquitectura | XC8 / PIC-AS | PyxPic |
 |---|---|---|
-| Con Device Pack de PyxPic (`devices/`: 16F887, 16F876A, 16F628A…) | PyxPic y XC8 | PyxPic |
-| Solo con DFP de Microchip (16F877A, 12F675…) | XC8 (el configurador funciona igual) | — |
-| PIC18 (18F4550, 18F4520, 18F452, 18F1220…) | XC8 | — (PyxPic no compila PIC18 todavía, #108) |
+| Gama base de 12 bits (PIC10F200, PIC12F508, PIC16F57) | C / ASM | — |
+| Gama media clásica (PIC12F675, PIC16F887) | C / ASM | BASIC / Python con un Device Pack de PyxPic en `devices/` |
+| Gama media mejorada (PIC16F1827) | C / ASM | — |
+| PIC18 (PIC18F4550, PIC18F4520, PIC18F452, PIC18F1220…) | C / ASM | — |
 
 Verificado: los proyectos generados con todos los módulos compilan con PyxPic (16F887, 16F876A, 16F628A, en C, Python y
 BASIC) y con XC8 4.00 (16F887, 16F876A, 16F628A, 16F877A, 16F737 y 16F88 en C; y los PIC18 18F4550, 18F4520, 18F452,
@@ -147,9 +150,8 @@ lenguajes.
 
 ## Límites conocidos
 
-- Gama media (PIC10/12/16) y PIC18 clásicos. La gama media mejorada (PIC16F1xxx: PPS, BSR) y la base de 12 bits no
-  tienen todavía generadores. En PIC18 solo se genera C (XC8); el PLL (HSPLL, el de 96 MHz del USB) llega en la fase E:
-  hasta entonces la frecuencia del reloj es la de la CPU, no la del cristal.
+- La disponibilidad de periféricos depende del DFP y de los módulos del configurador. La asignación PPS de la gama media
+  mejorada requiere configuración adicional. En PIC18, el reloj declarado indica la frecuencia de la CPU.
 - PIC18: interrupciones con prioridad (Interrupt Module → "Usar prioridades"): dos gestores,
   `INTERRUPT_InterruptManagerHigh()` (0x0008) e `INTERRUPT_InterruptManagerLow()` (0x0018); INT0 siempre es alta.
 - Los modos `CM` de los comparadores con `CMCON` se eligen por número (las patas de cada modo cambian de PIC a PIC).

@@ -197,25 +197,28 @@ function pinMacros(chip, pinName, cfg) {
   if (!port) return "";
   const p = port.pins.find((x) => x.name === pinName);
   const id = pinIdent(pinName, cfg.name);
+  const pin = chip.pins.find((x) => x.name === pinName);
   const out = port.lat ? `${port.lat}bits.${p.latBit}` : `${port.port}bits.${p.portBit}`;
   const lines = [`// get/set ${pinName}${cfg.name ? ` (${cfg.name})` : ""}`];
   const def = (name, value) => lines.push(`#define ${`${id}_${name}`.padEnd(28)} ${value}`);
-  if (port.tris) def("TRIS", `${port.tris}bits.${p.trisBit}`);
-  if (port.lat) def("LAT", out);
+  const readableTris = !pin.inputOnly && port.tris && !chip.reg(port.tris)?.control;
+  if (readableTris) def("TRIS", `${port.tris}bits.${p.trisBit}`);
+  if (port.lat && !pin.inputOnly) def("LAT", out);
   def("PORT", `${port.port}bits.${p.portBit}`);
-  const pin = chip.pins.find((x) => x.name === pinName);
   const an = anOf(pin);
   const ansReg = an !== undefined && chip.blocks.gpio.analog === "ansel" ? ["ANSEL", "ANSELH"].find((r) => chip.field(r, `ANS${an}`)) : undefined;
   if (ansReg) def("ANS", `${ansReg}bits.ANS${an}`);
   const pu = chip.blocks.gpio.pullup;
   const wpuBit = pu.kind === "per-pin" && pin.port === pu.port ? bitName(chip, pu.reg, `${pu.reg}${p.bit}`, `WPU${p.bit}`) : undefined;
   if (wpuBit) def("WPU", `${pu.reg}bits.${wpuBit}`);
-  def("SetHigh()", `do { ${out} = 1; } while(0)`);
-  def("SetLow()", `do { ${out} = 0; } while(0)`);
-  def("Toggle()", `do { ${out} = ~${out}; } while(0)`);
+  if (!pin.inputOnly) {
+    def("SetHigh()", `do { ${out} = 1; } while(0)`);
+    def("SetLow()", `do { ${out} = 0; } while(0)`);
+    def("Toggle()", `do { ${out} = ~${out}; } while(0)`);
+  }
   def("GetValue()", `${port.port}bits.${p.portBit}`);
   // RE3 sin TRISE (solo entrada): no hay dirección que cambiar
-  if (port.tris) {
+  if (readableTris) {
     def("SetDigitalInput()", `do { ${port.tris}bits.${p.trisBit} = 1; } while(0)`);
     def("SetDigitalOutput()", `do { ${port.tris}bits.${p.trisBit} = 0; } while(0)`);
   }

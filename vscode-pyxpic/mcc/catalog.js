@@ -103,9 +103,8 @@ async function catalog({ folders, store, run = runTool }) {
 /** Arquitecturas del EDC (`edc:arch`) y si el configurador tiene generadores para ellas. */
 const ARCHS = {
   "16xxxx": { arch: "mid-range", supported: true },
-  "16c5x": { arch: "baseline", reason: "gama base de 12 bits (sin interrupciones ni OPTION_REG): aún no soportada" },
-  "16Exxx": { arch: "enhanced-mid-range", reason: "gama media mejorada (PIC16F1xxx: LATx, PPS, BSR): aún no soportada" },
-  // PIC18: configurable con generador C para XC8 (PyxPic no compila PIC18 todavía, #108)
+  "16c5x": { arch: "baseline", supported: true },
+  "16Exxx": { arch: "enhanced-mid-range", supported: true },
   "18xxxx": { arch: "pic18", supported: true },
 };
 
@@ -143,9 +142,9 @@ function packSignature(folders) {
   return parts.sort().join("\n");
 }
 
-/** Familia para agrupar en listas: PIC10F, PIC12F, PIC16F8xx... */
+/** Familia para agrupar en listas: PIC10F, PIC12F, PIC16F8xx, PIC18F4xx... */
 function family(name) {
-  const m = /^PIC(1[026])(L?F|HV|C)(\d)/.exec(name);
+  const m = /^PIC(1[0268])(L?F|HV|C)(\d)/.exec(name);
   return m ? `PIC${m[1]}${m[2]}${m[3]}xx` : "Otros";
 }
 

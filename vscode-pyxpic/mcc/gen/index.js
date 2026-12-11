@@ -6,9 +6,9 @@
 
 const c = require("./c");
 
-/** Agrega `mcc_generated_files/*.c` a `sources` de pyxpic.toml (o lo crea). Devuelve el texto nuevo o `undefined` si no cambia. */
-function tomlWithSources(text, folderName, main) {
-  const entry = `"${c.DIR}/*.c"`;
+/** Agrega los controladores a `sources` de pyxpic.toml. */
+function tomlWithSources(text, folderName, main, dir = c.DIR) {
+  const entry = `"${dir}/*.c"`;
   if (text === undefined) return `[project]\nname = "${folderName}"\nmain = "${main}"\nsources = [${entry}]\n`;
   if (text.includes(entry)) return undefined;
   const sources = /^(\s*sources\s*=\s*\[)([^\]]*)\]/m.exec(text);
@@ -24,13 +24,18 @@ function tomlWithSources(text, folderName, main) {
 }
 
 const LANGUAGES = {
-  c: (chip, state, resolved, { main = "main.c" } = {}) => ({
-    dir: c.DIR,
-    files: c.generate(chip, state, resolved),
-    once: { [main]: c.mainTemplate(chip, resolved) },
-    main,
-    patch: { "pyxpic.toml": (text, folder) => tomlWithSources(text, folder, main) },
-  }),
+  c: (chip, state, resolved, { main = "main.c", legacy = false, classicDrivers = false } = {}) => {
+    const layout = legacy ? c.LEGACY_LAYOUT : classicDrivers ? c.CLASSIC_DRIVER_LAYOUT : c.DRIVER_LAYOUT;
+    const include = c.includePath(main, layout);
+    return {
+      dir: layout.dir,
+      files: c.generate(chip, state, resolved, layout),
+      once: { [main]: c.mainTemplate(chip, resolved, include) },
+      main,
+      include,
+      patch: { "pyxpic.toml": (text, folder) => tomlWithSources(text, folder, main, layout.dir) },
+    };
+  },
   python: (chip, state, resolved, options) => require("./python").generate(chip, state, resolved, options),
   basic: (chip, state, resolved, options) => require("./basic").generate(chip, state, resolved, options),
   asm: (chip, state, resolved, options) => require("./asm").generate(chip, state, resolved, options),
@@ -39,7 +44,7 @@ const LANGUAGES = {
 /** `options.main` es el programa principal del proyecto (el `main` de pyxpic.toml); sin él, main.c/main.py/main.bas/main.s. */
 function generate(chip, state, resolved, options = {}) {
   const language = LANGUAGES[state.language] ? state.language : "c";
-  return LANGUAGES[language](chip, state, resolved, options.main ? options : {});
+  return LANGUAGES[language](chip, state, resolved, options);
 }
 
 module.exports = { generate, c, tomlWithSources, LANGUAGES: Object.keys(LANGUAGES) };

@@ -7,6 +7,7 @@
 use std::fs::OpenOptions;
 use std::io::{BufRead, ErrorKind, Read, Write};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -454,12 +455,8 @@ fn event(out: &mut Output, jsonl: bool, kind: &str, message: &str) {
     }
 }
 
-/// Envia lo que se escribe en la entrada estandar (y un archivo si se pidio) por el puerto.
-fn spawn_sender(mut port: Box<dyn serialport::SerialPort>, o: &Options) -> Result<(), String> {
-    if let Some(path) = &o.send_file {
-        let data = std::fs::read(path).map_err(|e| format!("no se pudo leer '{path}': {e}"))?;
-        port.write_all(&data).map_err(|e| format!("no se pudo enviar '{path}': {e}"))?;
-    }
+/// Un unico lector de stdin comparte el puerto activo, incluso despues de una reconexion.
+fn spawn_sender(port: Arc<Mutex<Option<Box<dyn serialport::SerialPort>>>>, o: &Options) {
     let (eol, hex_mode) = (o.eol, o.send_hex);
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -476,12 +473,13 @@ fn spawn_sender(mut port: Box<dyn serialport::SerialPort>, o: &Options) -> Resul
                 d.extend_from_slice(eol.bytes());
                 d
             };
-            if port.write_all(&data).and_then(|_| port.flush()).is_err() {
-                break;
+            if let Some(port) = port.lock().unwrap().as_mut() {
+                if let Err(error) = port.write_all(&data).and_then(|_| port.flush()) {
+                    eprintln!("no se pudo enviar: {error}");
+                }
             }
         }
     });
-    Ok(())
 }
 
 fn run_port(o: &Options, name: &str) -> ExitCode {
@@ -494,6 +492,8 @@ fn run_port(o: &Options, name: &str) -> ExitCode {
     };
     let start = Instant::now();
     let now = move || start.elapsed().as_millis() as u64;
+    let sender = Arc::new(Mutex::new(None));
+    spawn_sender(Arc::clone(&sender), o);
     loop {
         let mut port = match open(o, name) {
             Ok(p) => p,
@@ -509,15 +509,18 @@ fn run_port(o: &Options, name: &str) -> ExitCode {
         };
         event(&mut out, o.jsonl, "open", &format!("{name} a {} baudios ({}{}{})", o.baud, o.data_bits, o.parity.chars().next().unwrap_or('n').to_ascii_uppercase(), o.stop_bits));
         match port.try_clone() {
-            Ok(clone) => {
-                if let Err(e) = spawn_sender(clone, o) {
-                    eprintln!("{e}");
-                    return ExitCode::from(2);
+            Ok(mut clone) => {
+                if let Some(path) = &o.send_file {
+                    let result = std::fs::read(path).map_err(|e| format!("no se pudo leer '{path}': {e}"))
+                        .and_then(|data| clone.write_all(&data).map_err(|e| format!("no se pudo enviar '{path}': {e}")));
+                    if let Err(e) = result { eprintln!("{e}"); return ExitCode::from(2); }
                 }
+                *sender.lock().unwrap() = Some(clone);
             }
             Err(e) => eprintln!("no se puede enviar por este puerto: {e}"),
         }
         let end = pump(&mut port, &settings, o.jsonl, &now, &mut |l| out.line(l));
+        *sender.lock().unwrap() = None;
         match end {
             End::Eof => return ExitCode::SUCCESS,
             End::Disconnected(why) => {

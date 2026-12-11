@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 // /2: también oscilador (frecuencia máxima), VDD por omisión, programación e ID del dispositivo
-const SCHEMA = "pyxpic-mcc-chip/2";
+const SCHEMA = "pyxpic-mcc-chip/4";
 
 /** Árbol mínimo de un XML: `{ tag, attrs, children }`, sin espacios de nombres (`edc:SFRDef` -> `SFRDef`). */
 function parseXml(text) {
@@ -91,7 +91,9 @@ function registers(tree) {
   const out = {};
   for (const def of findAll(tree, "SFRDef")) {
     const name = def.attrs.cname || def.attrs.name;
-    if (!name || def.attrs._addr === undefined) continue; // los NMMR del núcleo (WREG...) no tienen dirección
+    if (!name) continue;
+    const control = def.attrs._addr === undefined && /^TRIS(?:IO|[A-E])$/.test(name) && def.attrs.nmmrid !== undefined;
+    if (def.attrs._addr === undefined && !control) continue;
     const fields = {};
     const aliases = {};
     for (const mode of findAll(def, "SFRMode")) {
@@ -104,7 +106,9 @@ function registers(tree) {
     }
     const width = num(def.attrs.nzwidth) || 8;
     out[name] = {
-      address: num(def.attrs._addr),
+      // En la gama base, el operando de TRIS es el número del puerto, no una dirección de TRIS en RAM.
+      address: control ? (name === "TRISIO" ? 6 : 5 + name.charCodeAt(4) - 65) : num(def.attrs._addr),
+      ...(control ? { control: true } : {}),
       width,
       reset: def.attrs.por || undefined,
       access: def.attrs.access || undefined,
@@ -143,6 +147,7 @@ function configWords(tree) {
       address: num(def.attrs._addr),
       default: num(def.attrs.default),
       mask: num(def.attrs.impl),
+      width: num(def.attrs.nzwidth),
       fields,
     };
   });

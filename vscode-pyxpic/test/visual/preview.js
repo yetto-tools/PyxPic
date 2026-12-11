@@ -181,9 +181,13 @@ function onMessage(session, m) {
       if (m.scope === "all") S.resetAll(state, chip);
       else S.resetModule(state, chip, m.id);
       break;
-    case "language":
-      if (S.languagesFor(chip).includes(m.value)) state.language = m.value;
+    case "destination":
+    case "language": {
+      const destinations = S.destinationsFor(chip, true);
+      const language = m.type === "destination" ? destinations.find(({ id }) => id === m.value)?.languages[0] : m.value;
+      state.language = S.selectLanguage(destinations, language ?? state.language);
       break;
+    }
     case "interruptPriority": {
       // PIC18: prioridades alta/baja (RCON.IPEN)
       if (chip.interrupts.priority) state.interruptPriority = { ...(state.interruptPriority || { low: [] }), enabled: !!m.enabled };

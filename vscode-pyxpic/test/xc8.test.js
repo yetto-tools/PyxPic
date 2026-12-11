@@ -44,6 +44,7 @@ test("reconoce los archivos, el PIC declarado y las opciones del enlazador", () 
   assert.equal(xc8.declaredDevice("a.c", "// PIC: PIC16F887\n"), "16F887");
   assert.equal(xc8.declaredDevice("a.c", "#include <xc.h>\n"), undefined);
   assert.deepEqual(xc8.linkerOptions(ASM), ["-Wl,-presetVec=0h"]);
+  assert.deepEqual(xc8.linkerOptions(ASM.replace("delta=2", "delta=2, abs ; reset en 0")), []);
   assert.deepEqual(xc8.diagnostics("../x/bad.S:3:: error: (876) syntax error\n../bad.c:2:18: error: no x\n", "C:/p/bad.S"), [{ line: 2, column: 0, severity: "error", message: "(876) syntax error" }]);
   assert.ok(xc8.hasResetVector(":020000000528D1\n:00000001FF\n"));
   assert.ok(!xc8.hasResetVector(":080FF800031383168801FF2F8B\n:00000001FF\n"));
