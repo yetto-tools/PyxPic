@@ -102,7 +102,13 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   const bystander = path.join(path.dirname(hex), "ajeno.hex");
   fs.writeFileSync(bystander, ":00000001FF" + String.fromCharCode(10));
   await new Promise((resolve) => setTimeout(resolve, 50));
+  // y vacía todo lo que haya en build\ (archivos y carpetas), dejando la carpeta
+  const buildDir = path.join(dir, "build");
+  fs.mkdirSync(path.join(buildDir, "sub"), { recursive: true });
+  fs.writeFileSync(path.join(buildDir, "main.o"), "x");
+  fs.writeFileSync(path.join(buildDir, "sub", "main.p1"), "x");
   await commands.get("pyxpic.clean")();
+  assert.deepEqual(fs.readdirSync(buildDir), [], "build queda vacía");
   assert.ok(!fs.existsSync(hex), "el .hex generado se borra");
   assert.ok(fs.existsSync(bystander), "un .hex que PyxPic no generó no se toca");
   fs.rmSync(bystander);
@@ -110,7 +116,7 @@ test("los comandos comprueban y compilan con la CLI real y muestran sus errores"
   done = completed();
   await commands.get("pyxpic.clean")();
   await done;
-  assert.match(messages.pop(), /no hay archivos \.hex/);
+  assert.match(messages.pop(), /nada que limpiar/);
   fs.writeFileSync(source, "def main(\n");
   done = completed();
   await commands.get("pyxpic.check")();

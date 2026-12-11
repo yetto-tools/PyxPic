@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "pyxpic-c"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pyxpic-device",
  "pyxpic-frontend",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "pyxpic-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pyxpic-c",
  "pyxpic-device",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "pyxpic-device"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pyxpic-frontend",
  "serde",
@@ -261,14 +261,14 @@ dependencies = [
 
 [[package]]
 name = "pyxpic-frontend"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "pyxpic-ir"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pyxpic-frontend",
  "serde",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "pyxpic-pic14"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pyxpic-device",
  "pyxpic-frontend",
