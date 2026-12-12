@@ -355,7 +355,7 @@ function activate(context) {
     }
     return { devicesDir: data.tools.devices };
   }
-  const pinoutView = pinout.register(vscode, context, currentHardware);
+  const pinoutView = pinout.register(vscode, context, currentHardware, require("./pinout-dfp").create(vscode, context));
   // la lista de variables de un .bas (como la del IDE de PICAXE): la CLI (`pyxpic vars`) lee el texto del editor, guardado o no
   const basicDocument = () => {
     const document = activeEditor()?.document;
@@ -769,7 +769,7 @@ function activate(context) {
     else delete process.env.PYXPIC_DFP;
   };
   syncDfpFolders();
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("pyxpic.dfpPath")) syncDfpFolders(); }));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("pyxpic.dfpPath")) syncDfpFolders(); if (e.affectsConfiguration("pyxpic.dfpPath") || e.affectsConfiguration("pyxpic.dfpDisabled")) pinoutView.refresh(); }));
   // Code Configurator (tipo MCC): reloj, fusibles, patas y periféricos de forma visual; genera mcc_generated_files/
   mcc.register(vscode, context, { devicesDir: () => environment(activeEditor()?.document).tools.devices });
 

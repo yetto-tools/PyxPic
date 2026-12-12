@@ -61,6 +61,14 @@ function defaultFolders(configured, home = os.homedir()) {
 async function extractEdc(pack, store, run = runTool) {
   if (pack.kind === "dir") return pack.dir;
   const target = path.join(store, "dfp", `${pack.pack}.${pack.version}`);
+  // Pinout y Code Configurator pueden pedirlo a la vez: la segunda llamada espera a la primera
+  if (!extracting.has(target)) extracting.set(target, extract(pack, target, run).finally(() => extracting.delete(target)));
+  return extracting.get(target);
+}
+
+const extracting = new Map();
+
+async function extract(pack, target, run) {
   // edc/ y el .pdsc (enlaces al datasheet, erratas y manuales de cada PIC); una extracción vieja sin .pdsc se repite
   if (fs.existsSync(path.join(target, "edc")) && pdscFile(target) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "ini")) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "cfgdata"))) return target;
   fs.rmSync(target, { recursive: true, force: true });

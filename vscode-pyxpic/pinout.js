@@ -88,7 +88,7 @@ function pinLabel(pin) {
 const KIND_LABELS = { digital: "Digital", analog: "Digital y analógico", power: "Alimentación", input: "Solo entrada" };
 
 /** Lo que se dice de un pin sin funciones alternas: un pin de alimentación no es GPIO. */
-const noFunctions = (pin) => (pin.power ? "Alimentación" : pin.port ? "GPIO digital" : "Sin funciones alternas");
+const noFunctions = (pin) => (pin.name === "NC" ? "No conectado" : pin.power ? "Alimentación" : pin.port ? "GPIO digital" : "Sin funciones alternas");
 
 function pinKind(pin) {
   const functions = Array.isArray(pin.functions) ? pin.functions : [];
@@ -104,7 +104,7 @@ function pinInfo(pin, electrical) {
   const gpio = !pin.power && pin.port && Number.isInteger(pin.bit);
   const channel = functions.find((name) => /^AN\d+$/.test(name));
   const registers = gpio ? [`${portRegister(pin.port)}<${pin.bit}>`, `${trisRegister(pin.port)}<${pin.bit}>`, pin.weak_pullup ? registerBit(pin.weak_pullup) : undefined, pin.interrupt_on_change ? `${registerBit(pin.interrupt_on_change)} (interrupción por cambio)` : undefined, channel ? `canal analógico ${channel}` : undefined].filter(Boolean).join(" · ") : "";
-  const snippet = gpio && /^R[A-Z]\d$/.test(pin.name) ? `from pyxpic.periph.gpio import ${pin.name}` : "";
+  const snippet = gpio && !pin.no_snippet && /^R[A-Z]\d$/.test(pin.name) ? `from pyxpic.periph.gpio import ${pin.name}` : "";
   const info = { registers, current: "", levels: "", pullup: "", snippet };
   if (!electrical) return info;
   const { io, supply, weak_pullup: pullup } = electrical;
@@ -148,7 +148,7 @@ function pinButton(pin, side, selected = false, electrical) {
     `title="${escapeHtml(tooltip)}"`,
     `aria-label="Pin ${escapeHtml(pin.number)}: ${escapeHtml(pin.port ? `${portRegister(pin.port)}, ${pinLabel(pin)}` : pinLabel(pin))}"`,
   ].join(" ");
-  return `<button class="pin pin-${side} ${kind}${kind === "power" ? (/^A?VSS/.test(pin.name) ? " gnd" : " pos") : ""}${selected ? " selected" : ""}" type="button" aria-pressed="${selected}" ${attributes}><span class="pin-copy"><strong>${escapeHtml(pin.name)}</strong><small>${escapeHtml(functions.join(" · ") || (pin.power ? "Alimentación" : "GPIO"))}</small></span><span class="pin-number">${escapeHtml(pin.number)}</span></button>`;
+  return `<button class="pin pin-${side} ${kind}${kind === "power" ? (/^A?VSS/.test(pin.name) ? " gnd" : " pos") : ""}${selected ? " selected" : ""}" type="button" aria-pressed="${selected}" ${attributes}><span class="pin-copy"><strong>${escapeHtml(pin.name)}</strong><small>${escapeHtml(functions.join(" · ") || (pin.name === "NC" ? "No conectado" : pin.power ? "Alimentación" : "GPIO"))}</small></span><span class="pin-number">${escapeHtml(pin.number)}</span></button>`;
 }
 
 function packageDiagram(packageInfo, deviceName, selectedPin) {
@@ -177,19 +177,26 @@ function detailRow(key, label, text) {
   return `<p class="detail-row" id="detail-${key}-row"${text ? "" : " hidden"}><span>${label}</span>${key === "snippet" ? `<code id="detail-${key}">${escapeHtml(text)}</code>` : `<b id="detail-${key}">${escapeHtml(text)}</b>`}</p>`;
 }
 
+/** Los PIC de los .atpack que no están ya arriba: solo el nombre, se leen al elegirlos. */
+function dfpOptions(model) {
+  const listed = new Set(model.catalog.map((entry) => entry.name));
+  const rest = (model.dfpNames || []).filter((name) => !listed.has(name));
+  return rest.length ? `<optgroup label="Desde los .atpack">${rest.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}</optgroup>` : "";
+}
+
 function readyHtml(model) {
   const packageInfo = model.packages[0];
   const first = packageInfo.pins[0];
   const automaticLabel = model.detectedName ? `Automático · ${model.detectedName}` : "Automático · sin detectar";
   const packageSelector = `<label class="package-picker" for="package-picker"><span>Encapsulado</span><select id="package-picker" data-command="selectPackage">${model.packages.map((entry) => `<option value="${escapeHtml(entry.name)}"${entry.name === packageInfo.name ? " selected" : ""}>${escapeHtml(entry.name)} · ${escapeHtml(entry.pin_count)} pines</option>`).join("")}</select></label>`;
-  const selector = `<label class="device-picker" for="device-picker"><span>Visualizar PIC</span><select id="device-picker" data-command="selectDevice"><option value=""${model.selectionMode === "automatic" ? " selected" : ""}>${escapeHtml(automaticLabel)}</option>${model.catalog.map((entry) => `<option value="${escapeHtml(entry.name)}"${model.selectionMode === "manual" && entry.name === model.device.name ? " selected" : ""}>${escapeHtml(entry.name)} · ${escapeHtml(entry.family)}</option>`).join("")}</select><small>Solo cambia esta vista; no modifica el proyecto.</small></label>`;
+  const selector = `<label class="device-picker" for="device-picker"><span>Visualizar PIC</span><select id="device-picker" data-command="selectDevice"><option value=""${model.selectionMode === "automatic" ? " selected" : ""}>${escapeHtml(automaticLabel)}</option>${model.catalog.map((entry) => `<option value="${escapeHtml(entry.name)}"${model.selectionMode === "manual" && entry.name === model.device.name ? " selected" : ""}>${escapeHtml(entry.name)} · ${escapeHtml(entry.family)}</option>`).join("")}${dfpOptions(model)}</select><small>Solo cambia esta vista; no modifica el proyecto.</small></label>`;
   const notice = model.notice ? `<p class="notice">${escapeHtml(model.notice)}</p>` : "";
   return `<header class="pinout-head"><h1>${escapeHtml(model.device.name)}</h1><p>${escapeHtml(model.source)}</p><small>${escapeHtml(model.device.family)} · ${escapeHtml(packageInfo.name)} · ${escapeHtml(packageInfo.pin_count)} pines</small></header>
   ${notice}${selector}${packageSelector}
   <section class="legend" aria-label="Tipos de pin"><span><i class="digital"></i>Digital</span><span><i class="analog"></i>Analógico</span><span><i class="vdd"></i>VDD (+)</span><span><i class="vss"></i>VSS (−)</span><span><i class="input"></i>Solo entrada</span></section>
   <section class="diagram-wrap">${packageDiagram(packageInfo, model.device.name, first)}</section>
   <section class="pin-detail" aria-live="polite"><div class="detail-title"><span>Pin <strong id="detail-number">${escapeHtml(first.number)}</strong></span><h2 id="detail-name">${escapeHtml(first.name)}</h2></div><p class="detail-kind" id="detail-kind" data-kind="${pinKind(first)}">${KIND_LABELS[pinKind(first)]}</p><p class="detail-row" id="detail-functions-row"><span>Funciones</span><b id="detail-functions">${escapeHtml((first.functions || []).join(", ") || noFunctions(first))}</b></p>${DETAIL_ROWS.map(([key, label]) => detailRow(key, label, pinInfo(first, packageInfo.electrical)[key])).join("")}</section>
-  <p class="source">Fuente del Device Pack: ${escapeHtml(packageInfo.source)}</p>`;
+  <p class="source">Fuente del Device Pack: ${escapeHtml(packageInfo.source)}</p>${model.generate ? `<button type="button" data-command="generatePack">${model.generate === "pack" ? "Generar Device Pack desde el .atpack" : "Guardar pins.json desde el .atpack"}</button>` : ""}`;
 }
 
 function html(webview, extensionUri, model, expanded = false) {
@@ -199,31 +206,71 @@ function html(webview, extensionUri, model, expanded = false) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${css}"><title>PyxPic: Pinout</title></head><body${expanded ? ' data-expanded="1"' : ""}><main>${content}</main><script nonce="${nonce}">const vscode=acquireVsCodeApi();const fit=()=>{const wrap=document.querySelector('.diagram-wrap');const pkg=wrap&&wrap.querySelector('.package');if(!pkg)return;const z=Math.min(document.body.dataset.expanded?2.5:1,wrap.clientWidth/500);pkg.style.width=z!==1?'500px':'';pkg.style.zoom=z!==1?String(z):'';};new ResizeObserver(fit).observe(document.body);fit();const labels={digital:'Digital',analog:'Digital y analógico',power:'Alimentación',input:'Solo entrada'};document.addEventListener('change',(event)=>{const picker=event.target.closest('select[data-command]');if(!picker)return;vscode.postMessage({command:picker.dataset.command,device:picker.dataset.command==='selectDevice'?picker.value:undefined,packageName:picker.dataset.command==='selectPackage'?picker.value:undefined});});document.addEventListener('click',(event)=>{const command=event.target.closest('[data-command]');if(command&&command.tagName!=='SELECT'){vscode.postMessage({command:command.dataset.command});return;}const pin=event.target.closest('.pin');if(!pin)return;const old=document.querySelector('.pin.selected');if(old){old.classList.remove('selected');old.setAttribute('aria-pressed','false');}pin.classList.add('selected');pin.setAttribute('aria-pressed','true');document.querySelector('#detail-number').textContent=pin.dataset.number;document.querySelector('#detail-name').textContent=pin.dataset.name;document.querySelector('#detail-functions').textContent=pin.dataset.functions;for(const key of ['registers','current','levels','pullup','snippet']){document.querySelector('#detail-'+key).textContent=pin.dataset[key];document.querySelector('#detail-'+key+'-row').hidden=!pin.dataset[key];}const kind=document.querySelector('#detail-kind');kind.textContent=labels[pin.dataset.kind];kind.dataset.kind=pin.dataset.kind;const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;document.querySelectorAll('.pin-detail > *').forEach((part,index)=>part.animate(calm?[{opacity:.4},{opacity:1}]:[{opacity:0,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:calm?120:170,delay:calm?0:index*25,easing:'cubic-bezier(0.16, 1, 0.3, 1)',fill:'backwards'}));});</script></body></html>`;
 }
 
-function register(vscode, context, currentDevice) {
+function register(vscode, context, currentDevice, dfp) {
   let view;
   let panel;
   let latestRequest;
-  let visibleCatalog = [];
+  let visibleNames = [];
+  let shown;
+  let warm = false;
   const render = async () => {
     if (!view && !panel) return;
     const request = Symbol();
     latestRequest = request;
     const current = await currentDevice();
     if (latestRequest !== request) return;
-    visibleCatalog = catalogDevices(current.devicesDir);
+    const local = catalogDevices(current.devicesDir);
     const selected = context.workspaceState.get("pyxpic.pinout.deviceOverride");
     const selectedPackage = context.workspaceState.get("pyxpic.pinout.packageOverride");
-    const model = resolveModel({ catalog: visibleCatalog, detected: current.detected, selectedName: selected, selectedPackage, notice: current.notice });
-    if (view) view.webview.html = html(view.webview, context.extensionUri, model);
-    if (panel) panel.webview.html = html(panel.webview, context.extensionUri, model, true);
+    const show = (model) => {
+      shown = { model, devicesDir: current.devicesDir };
+      if (view) view.webview.html = html(view.webview, context.extensionUri, model);
+      if (panel) panel.webview.html = html(panel.webview, context.extensionUri, model, true);
+    };
+    const build = (catalog) => resolveModel({ catalog, detected: current.detected, selectedName: selected, selectedPackage, notice: current.notice });
+    visibleNames = local.map((entry) => entry.name);
+    if (!dfp) return show(build(local));
+    // la primera lectura de los .atpack tarda: mientras, se ve lo que ya se sabe
+    const wanted = selected || current.detected?.name;
+    const has = (entries) => wanted && entries.find((entry) => entry.name.toLowerCase() === wanted.toLowerCase());
+    // cada asignación recarga el webview: el aviso de espera solo sale en la primera lectura
+    if (!warm) show(!wanted || has(local) ? build(local) : { kind: "empty", message: `Buscando ${wanted} en los .atpack…` });
+    let entries = [];
+    let failure;
+    let extra;
+    try {
+      entries = await dfp.list();
+      warm = true;
+      const entry = !has(local) && has(entries);
+      const loaded = entry && dfp.load(entry, current.devicesDir);
+      if (loaded) extra = { name: loaded.device.name, family: loaded.device.family, model: loaded };
+    } catch (error) {
+      failure = error.message;
+    }
+    if (latestRequest !== request) return;
+    visibleNames = [...new Set([...visibleNames, ...entries.map((entry) => entry.name)])];
+    const model = build(extra ? [...local, extra] : local);
+    if (failure && model.kind === "ready") model.notice = `No se pudieron leer los .atpack: ${failure}`;
+    show(model.kind === "ready" ? { ...model, dfpNames: entries.map((entry) => entry.name) } : model);
   };
   const onMessage = async (message) => {
     if (message?.command === "selectDevices") await vscode.commands.executeCommand("pyxpic.selectDevices");
-    if (message?.command === "selectDevice" && typeof message.device === "string" && (message.device === "" || visibleCatalog.some((entry) => entry.name === message.device))) {
+    if (message?.command === "selectDevice" && typeof message.device === "string" && (message.device === "" || visibleNames.includes(message.device))) {
       await context.workspaceState.update("pyxpic.pinout.deviceOverride", message.device || undefined);
     }
     if (message?.command === "selectPackage" && typeof message.packageName === "string") {
       await context.workspaceState.update("pyxpic.pinout.packageOverride", message.packageName || undefined);
+    }
+    if (message?.command === "generatePack" && shown?.model.generate) {
+      const { model, devicesDir } = shown;
+      if (model.generate === "pack") await vscode.commands.executeCommand("pyxpic.generateDevicePack", model.device.name);
+      else {
+        try {
+          await vscode.window.showTextDocument(vscode.Uri.file(require("./pinout-dfp").savePins(devicesDir, model)));
+        } catch (error) {
+          void vscode.window.showErrorMessage(`No se pudo guardar el pins.json: ${error.message}`);
+        }
+      }
     }
     await render();
   };
