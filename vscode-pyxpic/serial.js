@@ -44,6 +44,13 @@ function buildArgs(opts) {
   else args.push("--port", opts.port, "--baud", String(opts.baud || 9600));
   args.push("--format", "jsonl");
   if (opts.filter) args.push("--filter", opts.filter);
+  // parámetros de la trama y del flujo: solo se pasan los que no son los de la CLI por omisión (8N1, sin control de flujo)
+  if (!opts.sim) {
+    if (opts.dataBits && Number(opts.dataBits) !== 8) args.push("--data-bits", String(opts.dataBits));
+    if (opts.parity && opts.parity !== "none") args.push("--parity", opts.parity);
+    if (opts.stopBits && Number(opts.stopBits) !== 1) args.push("--stop-bits", String(opts.stopBits));
+    if (opts.flow && opts.flow !== "none") args.push("--flow", opts.flow);
+  }
   if (opts.eol) args.push("--eol", opts.eol);
   if (opts.sendHex) args.push("--send-encoding", "hex");
   if (opts.reconnect && !opts.sim) args.push("--reconnect");
@@ -85,11 +92,21 @@ ${error}
 </section>
 <section id="options" class="options" hidden>
 <label>Formato<select id="encoding"><option value="ascii">ASCII</option><option value="utf8">UTF-8</option><option value="hex">Hexadecimal</option></select></label>
+<label title="Bits de datos de cada carácter">Datos<select id="data-bits"><option value="8" selected>8</option><option value="7">7</option><option value="6">6</option><option value="5">5</option></select></label>
+<label title="Bit de paridad">Paridad<select id="parity"><option value="none" selected>Ninguna</option><option value="even">Par</option><option value="odd">Impar</option></select></label>
+<label title="Bits de parada">Parada<select id="stop-bits"><option value="1" selected>1</option><option value="2">2</option></select></label>
+<label title="Control de flujo">Flujo<select id="flow"><option value="none" selected>Ninguno</option><option value="rts">RTS/CTS (hardware)</option><option value="xon">XON/XOFF (software)</option></select></label>
 <label>Filtro<input id="filter" type="text" placeholder="expresión regular"></label>
 <label class="check"><input id="timestamps" type="checkbox"> Marcas de tiempo</label>
+<label class="check" title="La CLI entrega lo que lee del puerto en trozos (un PIC lento manda byte a byte): se juntan hasta el salto de línea"><input id="join-lines" type="checkbox" checked> Unir bytes en líneas</label>
+<label class="check" title="Dibuja los últimos bytes recibidos como pulsos cuadrados de UART"><input id="show-wave" type="checkbox"> Ver señal (pulsos cuadrados)</label>
 <label class="check"><input id="send-hex" type="checkbox"> Enviar en hexadecimal (48 65 6C)</label>
 <label class="check"><input id="reconnect" type="checkbox"> Reconectar automáticamente</label>
 <span id="restart-hint" class="hint" hidden>Estos cambios se aplican al reconectar.</span>
+</section>
+<section id="wave" class="wave" hidden aria-label="Señal UART reconstruida">
+<div class="wave-bar"><span>Señal reconstruida de los bytes recibidos, no una captura · <b id="wave-frame">8N1</b> a <b id="wave-baud"></b> baudios · <i>S</i> inicio, <i>0-7</i> datos (primero el bit 0), <i>F</i> fin</span><label>Zoom <input id="wave-zoom" type="range" min="8" max="28" value="16"></label></div>
+<div id="wave-scroll" class="wave-scroll"><svg id="wave-svg" class="wave-svg" role="img" aria-label="Pulsos cuadrados de los últimos bytes recibidos"></svg></div>
 </section>
 <div class="logbox"><div id="log" class="log" role="log" aria-live="off" tabindex="0"></div><button id="jump" class="jump secondary" hidden>Ir al final</button></div>
 <div class="footer"><span id="count"></span><span id="port-warning" class="warn" hidden>Desconecta el terminal antes de grabar si usa el mismo puerto.</span></div>
