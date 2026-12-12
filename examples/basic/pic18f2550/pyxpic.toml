@@ -1,0 +1,5 @@
+[project]
+main = "main.bas"
+
+[target.f2550]
+device = "PIC18F2550"

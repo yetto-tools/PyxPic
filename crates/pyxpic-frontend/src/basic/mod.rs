@@ -23,6 +23,9 @@ pub fn to_module(source: &str, d: &mut Diagnostics, target: &crate::target::Targ
 /// El PIC que declara el programa (`DEVICE PIC16F887`), sin analizar nada mas.
 pub fn declared_device(source: &str) -> Option<String> {
     let mut d = Diagnostics::default();
+    if let Some((name, _)) = crate::pragma::scan(source, &mut d).device {
+        return Some(name);
+    }
     parse::parse(source, &mut d).into_iter().find_map(|s| match s.kind {
         parse::BStmtKind::Device(n) => Some(n),
         _ => None,

@@ -54,6 +54,9 @@ pub fn locate_pack(name: &str, extra: Option<&str>) -> Result<DevicePack, (Strin
     }
     avail.sort();
     avail.dedup();
+    if name.to_ascii_uppercase().starts_with("PIC18") {
+        return Err((format!("PyxPic todavía no compila PIC18 ('{name}'): solo PIC12 y PIC16 de gama media (`pyxpic devices`). Para este PIC usa C o ensamblador con XC8"), 1));
+    }
     Err((format!("dispositivo '{name}' desconocido: no hay Device Pack en {} (disponibles: {})", roots.join(", "), if avail.is_empty() { "ninguno".to_string() } else { avail.join(", ") }), 1))
 }
 
@@ -857,14 +860,25 @@ fn redeclare(lang: Language, src: &str, device: &str) -> Option<String> {
         .split_inclusive('\n')
         .map(|line| {
             let head = line.trim_start().to_ascii_lowercase();
-            let is_decl = match lang {
-                Language::Basic => head.starts_with("device"),
-                _ => head.starts_with("from pyxpic.device import"),
+            let pragma = head.strip_prefix("#pragma").is_some_and(|r| r.trim_start().starts_with("device"));
+            let is_decl = pragma
+                || match lang {
+                    Language::Basic => head.starts_with("device"),
+                    _ => head.starts_with("from pyxpic.device import"),
+                };
+            // `#pragma device 16F887` puede ir sin el prefijo PIC: se cambia tal como estaba escrito
+            let upper = line.to_ascii_uppercase();
+            let full = old.to_ascii_uppercase();
+            let bare = full.trim_start_matches("PIC");
+            let found = match upper.rfind(&full) {
+                Some(at) => Some((at, full.len(), device)),
+                None if pragma => upper.rfind(bare).map(|at| (at, bare.len(), device.trim_start_matches("PIC"))),
+                None => None,
             };
-            match line.to_ascii_uppercase().rfind(&old.to_ascii_uppercase()) {
-                Some(at) if is_decl && !done => {
+            match found {
+                Some((at, len, new)) if is_decl => {
                     done = true;
-                    format!("{}{device}{}", &line[..at], &line[at + old.len()..])
+                    format!("{}{new}{}", &line[..at], &line[at + len..])
                 }
                 _ => line.to_string(),
             }

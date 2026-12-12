@@ -147,11 +147,13 @@ function completions(prefix) {
 }
 
 function isPyxPic(text) {
-  return /^\s*from\s+pyxpic(?:\.[A-Za-z_]\w*)+\s+import\s+/m.test(text);
+  return /^\s*from\s+pyxpic(?:\.[A-Za-z_]\w*)+\s+import\s+|^[ \t]*#pragma[ \t]+device[ \t]/m.test(text);
 }
 
 function declaredDevice(text) {
   // Python: from pyxpic.device import PIC16F887; BASIC: DEVICE PIC16F887. El nombre puede acabar en letra (16F628A).
+  const pragma = /^[ \t]*#pragma[ \t]+device[ \t]+(?:PIC)?(\d+[A-Z]+\d+(?:[A-Z]+\d+)?[A-Z]?)\b/m.exec(text);
+  if (pragma) return `PIC${pragma[1].toUpperCase()}`;
   const match = /^\s*from\s+pyxpic\.device\s+import\s+(PIC\d+[A-Z]+\d+[A-Z]?)\s*$/m.exec(text) || /^\s*DEVICE\s+(PIC\d+[A-Z]+\d+[A-Z]?)\s*(?:'.*)?$/im.exec(text);
   return match ? match[1].toUpperCase() : undefined;
 }

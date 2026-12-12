@@ -172,7 +172,7 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
 fn clock_settings(module: &pyxpic_ir::ir::Module, settings: &mut Vec<(String, String)>) -> Result<(), String> {
     let Some(cs) = &module.clock_source else { return Ok(()) };
     if settings.iter().any(|(n, _)| n == "FOSC") {
-        return Err(format!("el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)", cs.kind.name(), cs.fosc));
+        return Err(format!("el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... o #pragma config FOSC (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)", cs.kind.name(), cs.fosc));
     }
     settings.push(("FOSC".to_string(), cs.fosc.to_string()));
     for (n, v) in &cs.extra_config {
@@ -718,6 +718,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     if devices_dir.is_none() {
         devices_dir = project.as_ref().and_then(|p| p.devices_dir.as_ref()).map(|d| d.to_string_lossy().into_owned());
     }
+    let cli_settings: std::collections::BTreeSet<String> = settings.iter().map(|(n, _)| n.clone()).collect();
     if let Some((_, t)) = &profile {
         // la linea de comandos manda sobre el perfil
         let asked: std::collections::BTreeSet<String> = settings.iter().map(|(n, _)| n.clone()).collect();
@@ -807,6 +808,14 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         None => pyxpic_frontend::Language::from_path(&file),
     };
     let declared = pyxpic_frontend::declared_device_in(lang, &src);
+    // `#pragma config` del fuente: manda sobre el perfil, y `--config` sobre el
+    for (name, value) in pyxpic_frontend::pragma::scan(&src, &mut Default::default()).config {
+        match settings.iter().position(|(n, _)| *n == name) {
+            Some(i) if !cli_settings.contains(&name) => settings[i].1 = value,
+            Some(_) => {}
+            None => settings.push((name, value)),
+        }
+    }
     // el fuente manda: si declara un dispositivo y el perfil pide otro, es un error; si no declara ninguno, vale el del perfil
     let profile_device = profile.as_ref().and_then(|(_, t)| t.device.clone());
     if let (Some(d), Some(pd), Some((tn, _)), Some(pj)) = (&declared, &profile_device, &profile, &project) {

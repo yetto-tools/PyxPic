@@ -69,6 +69,12 @@ pub fn lex(src: &str, d: &mut Diagnostics) -> Vec<Token> {
                 push(&mut out, T::Newline, i, i + 1);
                 i += 1;
             }
+            // `#pragma ...` es una linea de directiva (crate::pragma); otro `#` sigue siendo el de `#dato`
+            b'#' if b[i..].starts_with(b"#pragma") => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
             b'\'' | b';' => {
                 while i < b.len() && b[i] != b'\n' {
                     i += 1;

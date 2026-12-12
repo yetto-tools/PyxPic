@@ -122,7 +122,7 @@ fn every_shipped_example_declares_its_device_in_the_code() {
     assert!(files.len() >= 20, "se esperaban los ejemplos: {}", files.len());
     let missing: Vec<String> = files
         .iter()
-        .filter(|p| !std::fs::read_to_string(p).unwrap().lines().any(|l| l.starts_with("from pyxpic.device import ")))
+        .filter(|p| !std::fs::read_to_string(p).unwrap().lines().any(|l| l.starts_with("from pyxpic.device import ") || l.starts_with("#pragma device ")))
         .map(|p| p.strip_prefix(root()).unwrap().display().to_string())
         .collect();
     assert!(missing.is_empty(), "estos ejemplos no declaran el dispositivo: {missing:?}");
