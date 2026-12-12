@@ -88,3 +88,9 @@ header small, .source { display: block; grid-column: 1 / -1; margin-top: 2px; co
   .pin-copy small { font-size: 10px; }
   .port-label { font-size: 10px; }
 }
+
+/* Polaridad de la alimentación: VDD (+) rojo y VSS (-) negro (con borde claro para verse sobre tema oscuro) */
+.pin.pos .pin-number { border-color: #8f1d21; background: #d1242f; color: #fff; }
+.pin.gnd { --kind: var(--text); }
+.pin.gnd .pin-number { border-color: #8b949e; background: #000; color: #fff; }
+.legend .vdd { color: #d1242f; } .legend .vss { color: #000; box-shadow: 0 0 0 1px #8b949e; }

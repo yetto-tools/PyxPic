@@ -262,7 +262,7 @@ legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
 /*
  * TQFP y QFN dibujados como los diagramas del datasheet (el PDIP y el PLCC no cambian): plástico oscuro con el punto de la
  * pata 1; TQFP con patas largas que salen del cuerpo y llevan su número; QFN con pads al borde del cuerpo, los números
- * dentro y la almohadilla central. VDD en rojo, VSS en azul y NC en gris. Los estados (en uso, analógica, conflicto)
+ * dentro y la almohadilla central. VDD en rojo, VSS en negro y NC en gris (ver el final del archivo). Los estados (en uso, analógica, conflicto)
  * pintan la pata, como en el PDIP. Es la ilustración de un objeto físico: los colores del plástico y del metal son fijos.
  */
 .quad.tqfp, .quad.qfn { --lw: calc(var(--q) - 4px); --lead: 26px; --plastic: #26292e; --plastic-edge: #111315; --on-plastic: #f0f3f6; --on-plastic-dim: #9ba3af; --lead-fill: #c9d1d9; --lead-edge: #7d8590; --gold: #d4af37; --gold-edge: #9a7d1c; }
@@ -280,8 +280,6 @@ legend { padding: 0 var(--s1); color: var(--muted); font-size: 12px; }
 .quad.tqfp .quad-name, .quad.qfn .quad-name { color: var(--on-plastic); }
 .quad.tqfp .quad-name span, .quad.qfn .quad-name span { color: var(--on-plastic-dim); font-family: var(--vscode-font-family); font-weight: 400; }
 .quad.tqfp .quad-name .sub, .quad.qfn .quad-name .sub { font-size: 9px; letter-spacing: .08em; }
-.quad.tqfp .pkg-pin .pname.pwr, .quad.qfn .pkg-pin .pname.pwr { color: var(--vscode-charts-red, #cf222e); }
-.quad.tqfp .pkg-pin .pname.gnd, .quad.qfn .pkg-pin .pname.gnd { color: var(--vscode-charts-blue, #0969da); }
 .quad.tqfp .pkg-pin .pname.nc, .quad.qfn .pkg-pin .pname.nc { color: var(--muted); }
 /* TQFP: la pata es una lengüeta larga con su número (con 15 o más por lado no cabe y los números van en el cuerpo) */
 .quad.tqfp .pkg-pin .pbox { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: var(--lead); height: var(--lw); border: 1px solid var(--lead-edge); border-radius: 2px; background: var(--lead-fill); color: #24292f; font: 700 min(9px, calc(var(--lw) - 2px)) var(--mono); }
@@ -492,3 +490,11 @@ button.link { padding: 0; border: 0; background: none; color: var(--vscode-textL
 .quad.xdense .pkg-pin.top .pbox, .quad.xdense .pkg-pin.bottom .pbox { width: 8px; height: 12px; }
 .quad .pkg-pin.left .pname, .quad .pkg-pin.right .pname { font-size: 10px; }
 .quad.dense .pkg-pin.top .pname, .quad.dense .pkg-pin.bottom .pname { font-size: 10px; }
+
+/* Polaridad de la alimentación en todos los encapsulados: VDD (+) rojo y VSS (-) negro. El negro lleva borde claro para verse sobre tema oscuro. */
+.pkg-pin .pname.pwr { color: #e5484d; font-weight: 600; }
+.pkg-pin .pname.gnd { color: var(--text); font-weight: 600; }
+#package-view .pkg-pin.power.pwr .pbox { border-color: #8f1d21; background: #d1242f; }
+#package-view .pkg-pin.power.gnd .pbox { border-color: #8b949e; background: #000; }
+.legend .vdd::before { background: #d1242f; }
+.legend .vss::before { background: #000; box-shadow: 0 0 0 1px #8b949e; }

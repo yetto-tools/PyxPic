@@ -1,0 +1,33 @@
+device PIC16F873A
+hwtool sim
+set oscillator.frequency 4
+program C:/Users/Erick/AppData/Local/Temp/pyxpic-mplab-test/pic16f873a_gpio.hex
+reset MCLR
+echo === INIT (60 instrucciones)
+stepi 60
+echo TRISA TRISB ADCON1 (0x85 0x86 0x9F)
+x /1xb 0x85
+x /1xb 0x86
+x /1xb 0x9F
+echo === RA0 BAJO
+write pin RA0 low
+stepi 60
+print pin RA0
+print pin RB0
+x /1xb 0x05
+x /1xb 0x06
+echo === RA0 ALTO
+write pin RA0 high
+stepi 60
+print pin RA0
+print pin RB0
+x /1xb 0x05
+x /1xb 0x06
+echo === RA0 BAJO DE NUEVO
+write pin RA0 low
+stepi 60
+print pin RA0
+print pin RB0
+x /1xb 0x05
+x /1xb 0x06
+quit

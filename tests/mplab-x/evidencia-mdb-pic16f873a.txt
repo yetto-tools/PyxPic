@@ -1,0 +1,24 @@
+/*=== INIT (60 instrucciones)*/
+Stop at
+/*TRISA TRISB ADCON1 (0x85 0x86 0x9F)*/
+3f   
+fe   
+06   
+/*=== RA0 BAJO*/
+Stop at
+RA0	Din	LOW	(RA0)/AN0
+RB0	Dout	LOW	(RB0)/INT
+00   
+00   
+/*=== RA0 ALTO*/
+Stop at
+RA0	Din	HIGH	(RA0)/AN0
+RB0	Dout	HIGH	(RB0)/INT
+01   
+01   
+/*=== RA0 BAJO DE NUEVO*/
+Stop at
+RA0	Din	LOW	(RA0)/AN0
+RB0	Dout	LOW	(RB0)/INT
+00   
+00   

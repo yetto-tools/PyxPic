@@ -148,7 +148,7 @@ function pinButton(pin, side, selected = false, electrical) {
     `title="${escapeHtml(tooltip)}"`,
     `aria-label="Pin ${escapeHtml(pin.number)}: ${escapeHtml(pin.port ? `${portRegister(pin.port)}, ${pinLabel(pin)}` : pinLabel(pin))}"`,
   ].join(" ");
-  return `<button class="pin pin-${side} ${kind}${selected ? " selected" : ""}" type="button" aria-pressed="${selected}" ${attributes}><span class="pin-copy"><strong>${escapeHtml(pin.name)}</strong><small>${escapeHtml(functions.join(" · ") || (pin.power ? "Alimentación" : "GPIO"))}</small></span><span class="pin-number">${escapeHtml(pin.number)}</span></button>`;
+  return `<button class="pin pin-${side} ${kind}${kind === "power" ? (/^A?VSS/.test(pin.name) ? " gnd" : " pos") : ""}${selected ? " selected" : ""}" type="button" aria-pressed="${selected}" ${attributes}><span class="pin-copy"><strong>${escapeHtml(pin.name)}</strong><small>${escapeHtml(functions.join(" · ") || (pin.power ? "Alimentación" : "GPIO"))}</small></span><span class="pin-number">${escapeHtml(pin.number)}</span></button>`;
 }
 
 function packageDiagram(packageInfo, deviceName, selectedPin) {
@@ -186,7 +186,7 @@ function readyHtml(model) {
   const notice = model.notice ? `<p class="notice">${escapeHtml(model.notice)}</p>` : "";
   return `<header class="pinout-head"><h1>${escapeHtml(model.device.name)}</h1><p>${escapeHtml(model.source)}</p><small>${escapeHtml(model.device.family)} · ${escapeHtml(packageInfo.name)} · ${escapeHtml(packageInfo.pin_count)} pines</small></header>
   ${notice}${selector}${packageSelector}
-  <section class="legend" aria-label="Tipos de pin"><span><i class="digital"></i>Digital</span><span><i class="analog"></i>Analógico</span><span><i class="power"></i>Alimentación</span><span><i class="input"></i>Solo entrada</span></section>
+  <section class="legend" aria-label="Tipos de pin"><span><i class="digital"></i>Digital</span><span><i class="analog"></i>Analógico</span><span><i class="vdd"></i>VDD (+)</span><span><i class="vss"></i>VSS (−)</span><span><i class="input"></i>Solo entrada</span></section>
   <section class="diagram-wrap">${packageDiagram(packageInfo, model.device.name, first)}</section>
   <section class="pin-detail" aria-live="polite"><div class="detail-title"><span>Pin <strong id="detail-number">${escapeHtml(first.number)}</strong></span><h2 id="detail-name">${escapeHtml(first.name)}</h2></div><p class="detail-kind" id="detail-kind" data-kind="${pinKind(first)}">${KIND_LABELS[pinKind(first)]}</p><p class="detail-row" id="detail-functions-row"><span>Funciones</span><b id="detail-functions">${escapeHtml((first.functions || []).join(", ") || noFunctions(first))}</b></p>${DETAIL_ROWS.map(([key, label]) => detailRow(key, label, pinInfo(first, packageInfo.electrical)[key])).join("")}</section>
   <p class="source">Fuente del Device Pack: ${escapeHtml(packageInfo.source)}</p>`;
