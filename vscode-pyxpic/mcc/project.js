@@ -45,6 +45,7 @@ function parseMplabX(xml) {
   const tree = parseXml(xml);
   const confName = [...walkNames(tree)].find(Boolean);
   return {
+    folders: logicalFolders(xml),
     device: value("targetDevice")?.toUpperCase(),
     toolchain: value("languageToolchain"),
     toolchainVersion: value("languageToolchainVersion"),
@@ -53,6 +54,28 @@ function parseMplabX(xml) {
     headers: items.filter((p) => /\.h$/i.test(p)),
     mcc: items.some((p) => /mcc_generated_files\//i.test(p)),
   };
+}
+
+/**
+ * Las carpetas lógicas del proyecto (Header Files, Source Files, Important Files…) como las muestra MPLAB X:
+ * `[{ name, label, items: [ruta relativa], folders: [...] }]`. Se lee con expresiones porque `parseXml` no guarda el texto de los nodos.
+ */
+function logicalFolders(xml) {
+  const root = { name: "root", label: "root", items: [], folders: [] };
+  const stack = [root];
+  for (const m of xml.matchAll(/<logicalFolder\b([^>]*)>|<\/logicalFolder>|<itemPath>\s*([^<]*?)\s*<\/itemPath>/gi)) {
+    if (m[0].startsWith("</")) {
+      if (stack.length > 1) stack.pop();
+    } else if (m[2] !== undefined) {
+      if (m[2]) stack[stack.length - 1].items.push(m[2].replace(/\\/g, "/"));
+    } else if (!/\/>\s*$/.test(m[0])) {
+      const attr = (n) => new RegExp(`${n}="([^"]*)"`, "i").exec(m[1])?.[1];
+      const folder = { name: attr("name") || "", label: attr("displayName") || attr("name") || "", items: [], folders: [] };
+      stack[stack.length - 1].folders.push(folder);
+      stack.push(folder);
+    }
+  }
+  return root.folders[0]?.name === "root" || !root.folders.length ? (root.folders[0]?.folders || []) : root.folders;
 }
 
 function* walkNames(node) {
@@ -70,7 +93,7 @@ name = "${safeName(folderName)}"
 ${main ? `main = "${main}"\n` : ""}${rest.length ? `sources = [${rest.map((s) => `"${s}"`).join(", ")}]\n` : ""}default_target = "mplab"
 
 [target.mplab]
-device = "${info.device.replace(/^PIC/, "")}"
+device = "${info.device}"
 `;
 }
 

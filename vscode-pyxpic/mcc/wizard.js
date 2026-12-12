@@ -81,6 +81,49 @@ function register(vscode, context, deps) {
     });
   }
 
+  /** pyxpic.toml junto al proyecto de MPLAB X (sin mover nada) y, si se sabe el compilador, su ajuste de la carpeta. */
+  function writeImport(folder, info, compiler) {
+    fs.writeFileSync(path.join(folder, "pyxpic.toml"), P.importToml(info, path.basename(folder)));
+    if (!compiler) return;
+    fs.mkdirSync(path.join(folder, ".vscode"), { recursive: true });
+    const settings = path.join(folder, ".vscode", "settings.json");
+    const current = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, "utf8") || "{}") : {};
+    fs.writeFileSync(settings, `${JSON.stringify({ ...current, "pyxpic.cAsmCompiler": compiler }, null, 2)}\n`);
+  }
+
+  /** «PyxPic: Importar proyecto de MPLAB X…»: elegir la carpeta .X, ver qué se leyó y agregar pyxpic.toml en el sitio. */
+  async function importMplab(uri) {
+    const picked = uri?.fsPath
+      ? [uri]
+      : await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Importar", title: "Carpeta del proyecto MPLAB X (la que tiene nbproject)" });
+    if (!picked?.[0]) return;
+    const folder = picked[0].fsPath;
+    const xml = path.join(folder, "nbproject", "configurations.xml");
+    if (!fs.existsSync(xml)) {
+      void vscode.window.showErrorMessage(`${folder} no tiene nbproject/configurations.xml: no es un proyecto de MPLAB X.`);
+      return;
+    }
+    const info = P.parseMplabX(fs.readFileSync(xml, "utf8"));
+    if (!info.device) {
+      void vscode.window.showErrorMessage("No se encontró el PIC (targetDevice) en configurations.xml.");
+      return;
+    }
+    const compiler = /xc8/i.test(info.toolchain || "") ? "xc8" : undefined;
+    const summary = `${info.device} · ${info.toolchain || "compilador desconocido"}${info.toolchainVersion ? ` ${info.toolchainVersion}` : ""} · ${info.sources.length} fuente(s)`;
+    const detail = info.sources.length ? info.sources.join(", ") : "Sin fuentes .c / .s: se importa solo el PIC";
+    const go = await vscode.window.showQuickPick([{ label: "$(check) Importar", description: summary, detail }, { label: "$(close) Cancelar" }], { title: `Importar ${path.basename(folder)}`, placeHolder: "Se agrega pyxpic.toml en la carpeta del proyecto; no se mueve ni se borra nada." });
+    if (!go || !go.label.includes("Importar")) return;
+    if (fs.existsSync(path.join(folder, "pyxpic.toml"))) {
+      const replace = await vscode.window.showWarningMessage(`${folder} ya tiene pyxpic.toml.`, { modal: true }, "Reemplazar");
+      if (replace !== "Reemplazar") return;
+    }
+    writeImport(folder, info, compiler);
+    const isOpen = (vscode.workspace.workspaceFolders || []).some((f) => path.resolve(f.uri.fsPath) === path.resolve(folder));
+    const choice = await vscode.window.showInformationMessage(`Proyecto importado: ${summary}.`, ...(isOpen ? ["Abrir Code Configurator"] : ["Abrir carpeta"]));
+    if (choice === "Abrir carpeta") await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(folder), true);
+    else if (choice === "Abrir Code Configurator") await deps.openConfigurator({ folder });
+  }
+
   async function create(m, devices, devicesDir) {
     let folder;
     if (m.kind === "mplab") {
@@ -91,13 +134,7 @@ function register(vscode, context, deps) {
         const go = await vscode.window.showWarningMessage(`${folder} ya tiene pyxpic.toml.`, { modal: true }, "Reemplazar");
         if (go !== "Reemplazar") return;
       }
-      fs.writeFileSync(toml, P.importToml(m.info, path.basename(folder)));
-      if (m.compiler) {
-        fs.mkdirSync(path.join(folder, ".vscode"), { recursive: true });
-        const settings = path.join(folder, ".vscode", "settings.json");
-        const current = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, "utf8") || "{}") : {};
-        fs.writeFileSync(settings, `${JSON.stringify({ ...current, "pyxpic.cAsmCompiler": m.compiler }, null, 2)}\n`);
-      }
+      writeImport(folder, m.info, m.compiler);
     } else {
       folder = path.join(m.parent, P.safeName(m.name));
       if (fs.existsSync(folder) && fs.readdirSync(folder).length) {
@@ -135,8 +172,8 @@ function register(vscode, context, deps) {
     } else if (main) await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, main)));
   }
 
-  context.subscriptions.push(vscode.commands.registerCommand("pyxpic.mcc.newProject", open));
-  return { open };
+  context.subscriptions.push(vscode.commands.registerCommand("pyxpic.mcc.newProject", open), vscode.commands.registerCommand("pyxpic.mcc.importMplab", importMplab));
+  return { open, importMplab };
 }
 
 function html(webview, extensionUri) {

@@ -11,6 +11,7 @@ const language = require("./language");
 const project = require("./project");
 const modes = require("./projectmode");
 const sidebar = require("./sidebar");
+const mplabTree = require("./mplabtree");
 const k150 = require("./k150");
 const configure = require("./configure");
 const asmfile = require("./asmfile");
@@ -331,6 +332,7 @@ function activate(context) {
   for (const document of vscode.workspace.textDocuments) refreshFuses(document);
 
   sidebarView = sidebar.register(vscode, context);
+  mplabTree.register(vscode, context);
   async function currentHardware() {
     const document = activeEditor()?.document;
     const data = environment(document);

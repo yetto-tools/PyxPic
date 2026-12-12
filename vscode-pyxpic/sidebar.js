@@ -10,6 +10,7 @@ const sections = [
     { label: "Inicio de PyxPic", command: "pyxpic.welcome", icon: "home" },
     { label: "Crear proyecto", command: "pyxpic.newProject", icon: "new-file" },
     { label: "Nuevo proyecto (asistente tipo MPLAB)…", command: "pyxpic.mcc.newProject", icon: "new-folder" },
+    { label: "Importar proyecto de MPLAB X…", command: "pyxpic.mcc.importMplab", icon: "folder-library" },
     { label: "Code Configurator (tipo MCC)", command: "pyxpic.mcc.open", icon: "circuit-board" },
     { label: "Abrir proyecto…", command: "pyxpic.openProject", icon: "folder-opened" },
     { label: "Establecer archivo principal…", command: "pyxpic.setMain", icon: "file-code" },
