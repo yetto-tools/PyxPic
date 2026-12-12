@@ -227,11 +227,11 @@
     const right = pins.slice(half).reverse();
     const pin = (p, side) => {
       const title = `${[p.name, ...p.functions].join(" / ")}${p.use ? `\nUso: ${p.use}` : ""}`;
-      // VDD en rojo, VSS en azul y NC en gris en los encapsulados de 4 lados (como en los diagramas del datasheet)
-      const kind = /^A?VDD|^VUSB|^VCAP/.test(p.name) ? " pwr" : /^A?VSS/.test(p.name) ? " gnd" : p.name === "NC" ? " nc" : "";
+      // polaridad de la alimentación en todos los encapsulados: VDD (+) en rojo, VSS (-) en negro; NC en gris
+      const kind = /^A?VDD|^VUSB/.test(p.name) ? " pwr" : /^A?VSS/.test(p.name) ? " gnd" : p.name === "NC" ? " nc" : "";
       const label = `<span class="pname${kind}">${esc(p.name)}</span>`;
       const box = `<span class="pbox" aria-hidden="true" data-n="${p.pin}"></span>`;
-      return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" || side === "top" ? label + box : box + label}</button>`;
+      return `<button class="pkg-pin ${side} ${p.state}${p.analog ? " analog" : ""}${kind}" data-pin="${esc(p.name)}" title="${esc(title)}" aria-label="Pata ${p.pin}: ${esc(p.name)}${p.use ? `, ${esc(p.use)}` : ""}"${p.power ? " disabled" : ""}>${side === "left" || side === "top" ? label + box : box + label}</button>`;
     };
     const nums = (list, side) => list.map((p) => `<span class="pnum ${side}">${p.pin}</span>`).join("");
     // solo los encapsulados con datos válidos de este PIC; con uno solo se muestra su nombre, sin selector
@@ -241,7 +241,7 @@
       ? `<select class="pkg-select" data-action="package" aria-label="Encapsulado" title="Encapsulados con datos del datasheet para ${esc(v.device.name)}">${choices.map(option).join("")}</select>`
       : `<small>${esc(v.package.name || "")}${v.package.source === "edc" && !/^PDIP/.test(v.package.name) ? " · orden del EDC" : ""}</small>`;
     const head = `<h2 class="pkg-title"><span>Package View</span>${name}</h2>`;
-    const legend = '<ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="power">alimentación</li><li class="free">libre</li></ul>';
+    const legend = '<ul class="legend"><li class="used">en uso</li><li class="analog">analógica</li><li class="conflict">conflicto</li><li class="vdd">VDD (+)</li><li class="vss">VSS (−)</li><li class="free">libre</li></ul>';
     const origin = v.package.origin ? ` title="${esc(v.package.origin)}"` : "";
     if (v.package.layout?.kind === "quad") return `<aside class="package" id="package-view"${origin}>${head}${quad(v, pin)}${legend}</aside>`;
     return `<aside class="package" id="package-view"${origin}>${head}
