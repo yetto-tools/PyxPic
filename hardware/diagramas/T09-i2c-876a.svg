@@ -183,35 +183,211 @@
 <polyline points="801.0,542.0 841.0,542.0 841.0,622.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
 <polyline points="801.0,542.0 841.0,542.0 841.0,622.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="841.0" cy="622.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
-<polyline points="787.0,243.0 821.0,243.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,243.0 821.0,243.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,221.0 821.0,221.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,221.0 821.0,221.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,199.0 821.0,199.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,199.0 821.0,199.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,177.0 821.0,177.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,177.0 821.0,177.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,155.0 821.0,155.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,155.0 821.0,155.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,133.0 821.0,133.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,133.0 821.0,133.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,111.0 821.0,111.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,111.0 821.0,111.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,89.0 821.0,89.0" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="787.0,89.0 821.0,89.0" fill="none" stroke="#16a34a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="821.0,89.0 821.0,243.0" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="821.0,89.0 821.0,243.0" fill="none" stroke="#16a34a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="821.0,166.0 843.0,166.0" fill="none" stroke="#fff" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="821.0,166.0 843.0,166.0" fill="none" stroke="#16a34a" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<line x1="828.0" y1="174.0" x2="836.0" y2="158.0" stroke="#16a34a" stroke-width="2" stroke-linecap="round"/>
-<text x="832.0" y="154.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >8</text>
-<rect x="843.0" y="132.0" width="190.0" height="68.0" rx="6" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
-<text x="938.0" y="154.0" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >8 × (330 Ω + LED)</text>
-<text x="938.0" y="172.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >cada resistencia a su LED</text>
-<text x="938.0" y="188.0" font-size="11" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >y cada LED a GND</text>
-<polyline points="1033.0,166.0 1049.0,166.0 1049.0,622.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="1033.0,166.0 1049.0,166.0 1049.0,622.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1049.0" cy="622.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<g transform="translate(787.0 89.0) scale(0.7) translate(-787.0 -89.0)">
+<polyline points="787.0,89.0 797.0,89.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,89.0 797.0,89.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,89.0 865.0,89.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,89.0 865.0,89.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 89.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="89.0" x2="899.0" y2="89.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="89.0" x2="855.0" y2="89.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,74.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="89.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="79.0" x2="902.0" y2="99.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="80.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="80.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="121.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,89.0 943.0,89.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,89.0 943.0,89.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="89.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 111.0) scale(0.7) translate(-787.0 -111.0)">
+<polyline points="787.0,111.0 797.0,111.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,111.0 797.0,111.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,111.0 865.0,111.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,111.0 865.0,111.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 111.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="111.0" x2="899.0" y2="111.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="111.0" x2="855.0" y2="111.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,96.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="111.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="101.0" x2="902.0" y2="121.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="102.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="102.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="143.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,111.0 943.0,111.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,111.0 943.0,111.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="111.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 133.0) scale(0.7) translate(-787.0 -133.0)">
+<polyline points="787.0,133.0 797.0,133.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,133.0 797.0,133.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,133.0 865.0,133.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,133.0 865.0,133.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 133.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="133.0" x2="899.0" y2="133.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="133.0" x2="855.0" y2="133.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,118.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="133.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="123.0" x2="902.0" y2="143.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="124.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="124.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="165.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,133.0 943.0,133.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,133.0 943.0,133.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="133.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 155.0) scale(0.7) translate(-787.0 -155.0)">
+<polyline points="787.0,155.0 797.0,155.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,155.0 797.0,155.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,155.0 865.0,155.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,155.0 865.0,155.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 155.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="155.0" x2="899.0" y2="155.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="155.0" x2="855.0" y2="155.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,140.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="155.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="145.0" x2="902.0" y2="165.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="146.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="146.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="187.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,155.0 943.0,155.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,155.0 943.0,155.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="155.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 177.0) scale(0.7) translate(-787.0 -177.0)">
+<polyline points="787.0,177.0 797.0,177.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,177.0 797.0,177.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,177.0 865.0,177.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,177.0 865.0,177.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 177.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="177.0" x2="899.0" y2="177.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="177.0" x2="855.0" y2="177.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,162.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="177.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="167.0" x2="902.0" y2="187.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="168.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="168.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="209.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,177.0 943.0,177.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,177.0 943.0,177.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="177.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 199.0) scale(0.7) translate(-787.0 -199.0)">
+<polyline points="787.0,199.0 797.0,199.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,199.0 797.0,199.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,199.0 865.0,199.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,199.0 865.0,199.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 199.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="199.0" x2="899.0" y2="199.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="199.0" x2="855.0" y2="199.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,184.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="199.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="189.0" x2="902.0" y2="209.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="190.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="190.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="231.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,199.0 943.0,199.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,199.0 943.0,199.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="199.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 221.0) scale(0.7) translate(-787.0 -221.0)">
+<polyline points="787.0,221.0 797.0,221.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,221.0 797.0,221.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,221.0 865.0,221.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,221.0 865.0,221.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 221.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="221.0" x2="899.0" y2="221.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="221.0" x2="855.0" y2="221.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,206.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="221.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="211.0" x2="902.0" y2="231.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="212.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="212.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="253.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,221.0 943.0,221.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,221.0 943.0,221.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="221.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<g transform="translate(787.0 243.0) scale(0.7) translate(-787.0 -243.0)">
+<polyline points="787.0,243.0 797.0,243.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="787.0,243.0 797.0,243.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,243.0 865.0,243.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="865.0,243.0 865.0,243.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g transform="translate(831.0 243.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<line x1="917.0" y1="243.0" x2="899.0" y2="243.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="883.0" y1="243.0" x2="855.0" y2="243.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M904.0,228.0 a15,15 0 1 0 0,30 z" fill="#b91c1c"/>
+<circle cx="891.0" cy="243.0" r="13" fill="url(#led)" stroke="#991b1b" stroke-width="1.5"/>
+<line x1="902.0" y1="233.0" x2="902.0" y2="253.0" stroke="#7f1d1d" stroke-width="2"/>
+<text x="913.0" y="234.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="867.0" y="234.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="891.0" y="275.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" ></text>
+<polyline points="927.0,243.0 943.0,243.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="927.0,243.0 943.0,243.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="943.0" cy="243.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+</g>
+<polyline points="896.2,89.0 896.2,622.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="896.2,89.0 896.2,622.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="896.2" cy="622.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<text x="838.8" y="271.0" font-size="11" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >8 × (330 Ω + LED)</text>
+<text x="838.8" y="286.0" font-size="10.5" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >cátodos a GND común</text>
 <rect x="1247.0" y="308.0" width="110.0" height="70.0" rx="6" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5" />
 <text x="1302.0" y="338.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Alimentación</text>
 <text x="1302.0" y="355.0" font-size="12" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >3,3 V</text>

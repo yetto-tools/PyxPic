@@ -376,10 +376,33 @@ class Montaje:
         return cajas
 
     def _dib_bus_led(self, h, it, ctx):
-        for s, xc, ym, xext in self._bus(h, it, ctx, C_OUT):
-            xg = xext + s * 16
-            h.cable([(xext, ym), (xg, ym), (xg, ctx["bus_abajo"])], C_GND)
-            h.nodo(xg, ctx["bus_abajo"], C_GND)
+        """Un puerto con un LED por pin: cada pata lleva su resistencia de 330 Ω y su LED, y todos los catodos van a una tierra comun
+        (una barra vertical con un nodo por LED que baja al riel de GND). Una fila por pin, a la altura de su pata y a escala 0,7: las patas
+        de un DIP estan a 22 px y a tamaño real los LED se pisarian."""
+        Y, xo, sg = ctx["Y"], ctx["xo"], ctx["sg"]
+        k = 0.7
+        for l in ("izq", "der"):
+            ns = [n for n in it["pines"] if self._lado(n) == l]
+            if not ns:
+                continue
+            s, x0 = sg[l], xo[l]
+            xr, xl, xk, xg = x0 + s * 44, x0 + s * 104, x0 + s * 140, x0 + s * 156   # en coordenadas de la fila (antes de la escala)
+            ys = sorted(Y[n] for n in ns)
+            for y in ys:
+                h.add(f'<g transform="translate({x0:.1f} {y:.1f}) scale({k}) translate({-x0:.1f} {-y:.1f})">')
+                h.cable([(x0, y), (xr - s * 34, y)], C_OUT)
+                h.cable([(xr + s * 34, y), (xl - s * 26, y)], C_OUT)
+                P.resistencia(h, xr, y, "330", etq=False)
+                P.led(h, xl, y, "", espejo=(s > 0))
+                h.cable([(xk, y), (xg, y)], C_GND)
+                h.nodo(xg, y, C_GND)
+                h.add("</g>")
+            xb = x0 + (xg - x0) * k        # la barra de tierra, ya a escala
+            h.cable([(xb, ys[0]), (xb, ctx["bus_abajo"])], C_GND, 4)
+            h.nodo(xb, ctx["bus_abajo"], C_GND)
+            xc = x0 + s * k * 74
+            h.txt(xc, ys[-1] + 28, f"{len(ns)} × (330 Ω + LED)", 11, TXT, "middle", "bold")
+            h.txt(xc, ys[-1] + 43, "cátodos a GND común", 10.5, MUTE, "middle")
 
     def _dib_bus_sw(self, h, it, ctx):
         for s, xc, ym, xext in self._bus(h, it, ctx, C_SIG):
