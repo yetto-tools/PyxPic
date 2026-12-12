@@ -252,6 +252,7 @@ dependencies = [
 name = "pyxpic-dfp"
 version = "0.1.0"
 dependencies = [
+ "pyxpic-device",
  "regex",
  "roxmltree",
  "serde",

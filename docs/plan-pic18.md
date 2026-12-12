@@ -1,14 +1,14 @@
 # Plan: compilar PIC18F desde Python y BASIC (#108)
 
-**Estado: propuesto, sin empezar.** Primer chip: PIC18F2550. Primera meta: que `examples/python/pic18f2550` y
+**Estado: fase A hecha.** El pack de cada PIC18 se genera al vuelo desde el `.atpack` (314 de 323 del DFP pasan `device validate`; fallan los de 64/80 patas con un puerto repetido en el EDC y el PIC18F14K22LIN). Contrastado: memoria contra los `.ini` de XC8 en los 323 y los fusibles del ejemplo en C contra el `.hex` de XC8 en el 18F2550. Falta revisar el pack contra DS39632E y tomar reloj máximo y VDD del EDC (hoy son iguales para todos: 40 MHz y 4,2 a 5,5 V). Primer chip: PIC18F2550. Primera meta: que `examples/python/pic18f2550` y
 `examples/basic/pic18f2550` generen un `.hex` que haga lo mismo que `examples/c/pic18f2550` (XC8).
 
 ## Punto de partida
 
 - El frontend y la IR (`pyxpic-frontend`, `pyxpic-ir`) no dependen del núcleo y se reutilizan.
 - El backend solo admite `cpu.core = "pic14"` (`pyxpic_pic14::is_supported`) y el CLI llama a `pyxpic_pic14` directamente.
-- `pyxpic-dfp` solo genera Device Packs de gama media. `devices/pic18f2550` tiene `pins.json`, `oscillator.json` y
-  `datasheet.json`, pero no `device.json`, `memory.json`, `config.json`, `registers.json` ni `peripherals.json`.
+- `pyxpic-dfp` genera el pack de un PIC18 desde el `.atpack` (fase A). `devices/pic18f2550` solo tiene `pins.json`, `oscillator.json` y
+  `datasheet.json`, que usa el Code Configurator.
 - El Code Configurator ya lee los PIC18 del `.atpack` (ver [plan-pic18-configurator.md](plan-pic18-configurator.md)); genera C para XC8.
 
 ## Fases

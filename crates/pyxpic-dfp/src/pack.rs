@@ -26,10 +26,10 @@ impl BuiltPack {
     }
 }
 
-struct Reg {
+pub(crate) struct Reg {
     name: String,
     addresses: Vec<i64>,
-    bits: Vec<Option<String>>,
+    pub(crate) bits: Vec<Option<String>>,
     por: String,
 }
 
@@ -37,7 +37,7 @@ fn hex3(v: i64) -> String {
     format!("0x{v:03X}")
 }
 
-fn regs_of(chip: &Chip) -> (HashMap<String, Reg>, Vec<String>, HashMap<i64, String>) {
+pub(crate) fn regs_of(chip: &Chip) -> (HashMap<String, Reg>, Vec<String>, HashMap<i64, String>) {
     let mut regs: HashMap<String, Reg> = HashMap::new();
     let mut order = Vec::new();
     let mut covered: HashMap<i64, String> = HashMap::new();
@@ -163,7 +163,7 @@ fn power_rail(name: &str) -> Option<&'static str> {
     }
 }
 
-fn pins_of(chip: &Chip) -> Vec<Map<String, Value>> {
+pub(crate) fn pins_of(chip: &Chip) -> Vec<Map<String, Value>> {
     let re_r = Regex::new(r"^R([A-Z])(\d)$").unwrap();
     let re_gp = Regex::new(r"^(G)P(\d)$").unwrap();
     let mut pins = Vec::new();
@@ -265,7 +265,7 @@ fn config_field(f: N, start: i64) -> Value {
     Value::Object(field)
 }
 
-fn config_of(chip: &Chip) -> Value {
+pub(crate) fn config_of(chip: &Chip) -> Value {
     let mut words = Vec::new();
     for d in &chip.config {
         let mut fields = Vec::new();
@@ -320,7 +320,7 @@ fn peripheral(name: &str, kind: &str, desc: &str, registers: Vec<String>, extra:
     Value::Object(d)
 }
 
-fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Value>]) -> (Vec<Value>, Map<String, Value>, Vec<String>) {
+pub(crate) fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Value>]) -> (Vec<Value>, Map<String, Value>, Vec<String>) {
     let has = |n: &str| regs.contains_key(n);
     let bit = |n: &str| regs.values().any(|r| r.bits.iter().any(|b| b.as_deref() == Some(n)));
     let mut free: BTreeSet<String> = BTreeSet::new();
@@ -382,7 +382,7 @@ fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Value>]) -> (
         "TIMER0",
         "timer",
         "Temporizador/contador de 8 bits con preescalador",
-        reg(&["TMR0", "OPTION_REG"]),
+        reg(&["TMR0", "OPTION_REG", "TMR0L", "TMR0H", "T0CON"]),
         vec![("bits", json!(8)), ("interrupts", json!(interrupt("T0IF", "T0IE"))), ("pins", pins_of_fns(take(&mut free, "T0CKI"), &fixed("in"), Some(("claimed_by", json!([])))))],
     ));
     counts.insert("timers_8bit".into(), json!(1));
@@ -499,12 +499,12 @@ fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Value>]) -> (
             if enhanced { "EUSART" } else { "USART" },
             "serial",
             &format!("Transmisor/receptor serie {}", if enhanced { "EUSART" } else { "USART" }),
-            reg(&["TXSTA", "RCSTA", "BAUDCTL", "SPBRG", "SPBRGH", "TXREG", "RCREG"]),
+            reg(&["TXSTA", "RCSTA", "BAUDCTL", "SPBRG", "SPBRGH", "BAUDCON", "TXREG", "RCREG"]),
             vec![("enable", en("SPEN")), ("interrupts", json!(ints)), ("pins", pins_of_fns(take(&mut free, "TX|RX|CK|DT"), &dir, None))],
         ));
         counts.insert(if enhanced { "eusart" } else { "usart" }.into(), json!(1));
     }
-    if has("SSPCON") {
+    if has("SSPCON") || has("SSPCON1") {
         let mut ints = interrupt("SSPIF", "SSPIE");
         ints.extend(interrupt("BCLIF", "BCLIE"));
         let dir = table(&[("SDI", "in"), ("SDO", "out"), ("SS", "in")]);
@@ -512,7 +512,7 @@ fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Value>]) -> (
             "MSSP",
             "serial",
             "Puerto serie sincrono (SPI o I2C)",
-            reg(&["SSPCON", "SSPCON2", "SSPSTAT", "SSPBUF", "SSPADD", "SSPMSK"]),
+            reg(&["SSPCON", "SSPCON1", "SSPCON2", "SSPSTAT", "SSPBUF", "SSPADD", "SSPMSK"]),
             vec![("enable", en("SSPEN")), ("interrupts", json!(ints)), ("pins", pins_of_fns(take(&mut free, "SCK|SDI|SDO|SS|SCL|SDA"), &dir, None)), ("modes", json!(["SPI", "I2C"]))],
         ));
         counts.insert("mssp".into(), json!(1));
@@ -621,11 +621,65 @@ fn oscillator(chip: &Chip, regs: &HashMap<String, Reg>, pins: &[Map<String, Valu
     }))
 }
 
+/// `registers.json`: los registros y las direcciones de las zonas SFR (`zones`, `[inicio, fin)`) que no tienen ninguno.
+pub(crate) fn registers_json(chip: &Chip, regs: &HashMap<String, Reg>, order: &[String], covered: &HashMap<i64, String>, zones: &[(i64, i64)]) -> Value {
+    // las direcciones de las zonas SFR sin registro
+    let mut unimpl = Vec::new();
+    for &(start, end) in zones {
+        for a in start..end {
+            if !covered.contains_key(&a) {
+                unimpl.push(json!(hex3(a)));
+            }
+        }
+    }
+    let mut reg_list = Vec::new();
+    // un nombre de bit nombra un solo bit: si el EDC lo repite en otro registro (SEG0 en el LCD, PH0 en el PWM) queda en el primero
+    let mut bit_names = HashSet::new();
+    // PIC18: los puertos se quedan con sus nombres (RB0 es tambien un bit de los registros CAN) y ningun bit se llama como un registro
+    let ports: HashMap<&String, &String> = if chip.pic18 {
+        regs.values().filter(|r| r.name.starts_with("PORT")).flat_map(|r| r.bits.iter().flatten().map(move |b| (b, &r.name))).collect()
+    } else {
+        HashMap::new()
+    };
+    for n in order {
+        let r = &regs[n];
+        let mut item = Map::new();
+        item.insert("name".into(), json!(r.name));
+        item.insert("addresses".into(), json!(r.addresses.iter().map(|a| hex3(*a)).collect::<Vec<_>>()));
+        let bits: Vec<Option<&String>> = r
+            .bits
+            .iter()
+            .map(|b| b.as_ref().filter(|b| !(chip.pic18 && (regs.contains_key(*b) || ports.get(*b).is_some_and(|owner| *owner != n)))).filter(|b| bit_names.insert((*b).clone())))
+            .collect();
+        item.insert("bits".into(), json!(bits));
+        item.insert("por".into(), json!(r.por));
+        item.insert("page".into(), json!(1));
+        if n == "INDF" || n == "EECON2" {
+            item.insert("physical".into(), json!(false));
+        }
+        reg_list.push(Value::Object(item));
+    }
+    json!({
+        "schema_version": 1,
+        "source": format!("EDC del DFP ({}.PIC); `page` no viene en el EDC y vale 1", chip.name),
+        "unimplemented": unimpl,
+        "registers": reg_list,
+    })
+}
+
 /// Genera el Device Pack de un PIC a partir del texto de su EDC. `origin` es el archivo del que sale (se cita su nombre) e `ini` el `.ini` de XC8.
 pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Result<BuiltPack, String> {
+    build_with_pins(edc_xml, origin, ini, None)
+}
+
+/// Como [`build`]; en un PIC18, `pins` (el `pins.json` del datasheet) sustituye al orden de patas del EDC.
+pub fn build_with_pins(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>, pins: Option<&Value>) -> Result<BuiltPack, String> {
     let doc = Document::parse_with_options(edc_xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| format!("EDC no valido: {e}"))?;
     let mut chip = chip::read(&doc, origin)?;
     chip.ini = ini;
+    if chip.pic18 {
+        return crate::pic18::build(&chip, pins.and_then(crate::pic18::datasheet_pins));
+    }
     let (regs, order, covered) = regs_of(&chip);
     let (banks, size, sfr, own, common) = data_zones(&chip);
     let pins = pins_of(&chip);
@@ -697,38 +751,8 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
         },
         "eeprom": {"bytes": chip.eeprom},
     });
-    // las direcciones de las zonas SFR sin registro
-    let mut unimpl = Vec::new();
-    for r in &sfr {
-        for a in hex_of(r, "start")..=hex_of(r, "end") {
-            if !covered.contains_key(&a) {
-                unimpl.push(json!(hex3(a)));
-            }
-        }
-    }
-    let mut reg_list = Vec::new();
-    // un nombre de bit nombra un solo bit: si el EDC lo repite en otro registro (SEG0 en el LCD, PH0 en el PWM) queda en el primero
-    let mut bit_names = HashSet::new();
-    for n in &order {
-        let r = &regs[n];
-        let mut item = Map::new();
-        item.insert("name".into(), json!(r.name));
-        item.insert("addresses".into(), json!(r.addresses.iter().map(|a| hex3(*a)).collect::<Vec<_>>()));
-        let bits: Vec<Option<&String>> = r.bits.iter().map(|b| b.as_ref().filter(|b| bit_names.insert((*b).clone()))).collect();
-        item.insert("bits".into(), json!(bits));
-        item.insert("por".into(), json!(r.por));
-        item.insert("page".into(), json!(1));
-        if n == "INDF" || n == "EECON2" {
-            item.insert("physical".into(), json!(false));
-        }
-        reg_list.push(Value::Object(item));
-    }
-    let registers = json!({
-        "schema_version": 1,
-        "source": format!("EDC del DFP ({}.PIC); `page` no viene en el EDC y vale 1", chip.name),
-        "unimplemented": unimpl,
-        "registers": reg_list,
-    });
+    let zones: Vec<(i64, i64)> = sfr.iter().map(|r| (hex_of(r, "start"), hex_of(r, "end") + 1)).collect();
+    let registers = registers_json(&chip, &regs, &order, &covered, &zones);
     let io = pins.iter().filter(|p| p.contains_key("port") && !p.contains_key("input_only")).count();
     let mut counts_json = Map::new();
     if chip.eeprom != 0 {

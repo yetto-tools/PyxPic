@@ -252,7 +252,13 @@ async function loadHeader(entry, { run = runTool } = {}) {
 
 /** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */
 function pyxpicSupports(name, devicesDir) {
-  return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
+  if (!devicesDir) return false;
+  try {
+    // un PIC18 ya tiene Device Pack (del .atpack), pero el compilador todavía no genera código para él
+    return JSON.parse(fs.readFileSync(path.join(devicesDir, name.toLowerCase(), "device.json"), "utf8")).cpu?.core !== "pic18";
+  } catch {
+    return false;
+  }
 }
 
 /** Quita del catálogo los PIC de los packs que el usuario dejó de usar (`pyxpic.dfpDisabled`, por nombre de pack) y marca esos packs. */

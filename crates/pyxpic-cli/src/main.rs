@@ -106,6 +106,9 @@ fn comparator_pins(pack: &DevicePack) -> std::collections::BTreeSet<(char, u8)> 
 
 /// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
 fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<pyxpic_pic14::Options, String> {
+    if pack.device.cpu.core == "pic18" {
+        return Err(format!("PyxPic todavía no compila PIC18 ('{}'): solo PIC12 y PIC16 de gama media (`pyxpic devices`). Para este PIC usa C o ensamblador con XC8", pack.device.name));
+    }
     if !pyxpic_pic14::is_supported(&pack.device.cpu.core) {
         return Err(format!("el backend PIC14 no genera codigo para {} (nucleo {})", pack.device.name, pack.device.cpu.core));
     }

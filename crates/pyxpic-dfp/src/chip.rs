@@ -67,6 +67,7 @@ pub struct Gpr<'a> {
 
 pub struct Chip<'a> {
     pub name: String,
+    pub pic18: bool,
     pub origin: String,
     pub stack: i64,
     pub words: i64,
@@ -81,20 +82,21 @@ pub struct Chip<'a> {
     pub ini: BTreeMap<String, String>,
 }
 
-/// Lee el EDC. Solo se admite la gama media clásica (`arch="16xxxx"`).
+/// Lee el EDC de un PIC de gama media clásica (`arch="16xxxx"`) o PIC18 (`18xxxx`).
 pub fn read<'a>(doc: &'a Document<'a>, origin: &str) -> Result<Chip<'a>, String> {
     let r = doc.root_element();
     let name = attr(r, "name").unwrap_or("").to_string();
     let arch = attr(r, "arch").unwrap_or("None");
-    if arch != "16xxxx" {
-        return Err(format!("{name}: arquitectura '{arch}'; solo se admite la gama media clasica (16xxxx)"));
+    if arch != "16xxxx" && arch != "18xxxx" {
+        return Err(format!("{name}: arquitectura '{arch}'; solo se admiten la gama media clasica (16xxxx) y PIC18 (18xxxx)"));
     }
     let traits = descend(r, "MemTraits");
     let traits = traits.first().ok_or_else(|| format!("{name}: el EDC no trae MemTraits"))?;
     let stack = num(attr(*traits, "hwstackdepth"), 8);
     let words = descend(r, "CodeSector")
         .into_iter()
-        .filter(|c| attr(*c, "issection") == Some("true") && attr(*c, "sectionname").unwrap_or("").starts_with("PROG"))
+        // los PIC18 traen un CodeSector sin nombre de sección, y su tamaño va en bytes
+        .filter(|c| arch == "18xxxx" || attr(*c, "issection") == Some("true") && attr(*c, "sectionname").unwrap_or("").starts_with("PROG"))
         .map(|c| num(attr(c, "endaddr"), 0))
         .max()
         .unwrap_or(0);
@@ -110,8 +112,13 @@ pub fn read<'a>(doc: &'a Document<'a>, origin: &str) -> Result<Chip<'a>, String>
             SfrSector { bank: num(attr(s, "bank"), 0), begin: num(attr(s, "beginaddr"), 0), end: num(attr(s, "endaddr"), 0), mirrors: children(s, "Mirror"), defs, region: attr(s, "regionid") }
         })
         .collect();
+    // PIC18: la RAM de doble puerto (USB) viene como DPRDataSector; la vista del modo extendido repite el Access Bank
+    let extended = |g: &N| g.ancestors().any(|a| a.tag_name().name() == "ExtendedModeOnly");
+    let dual = if arch == "18xxxx" { descend(r, "DPRDataSector") } else { Vec::new() };
     let gprs = descend(r, "GPRDataSector")
         .into_iter()
+        .chain(dual)
+        .filter(|g| !extended(g))
         .map(|g| Gpr { bank: num(attr(g, "bank"), 0), begin: num(attr(g, "beginaddr"), 0), end: num(attr(g, "endaddr"), 0), shadow: attr(g, "shadowidref"), region: attr(g, "regionid") })
         .collect();
     let mut pins = Vec::new();
@@ -121,7 +128,7 @@ pub fn read<'a>(doc: &'a Document<'a>, origin: &str) -> Result<Chip<'a>, String>
         }
     }
     let userid = descend(r, "UserIDSector").into_iter().map(|u| (num(attr(u, "beginaddr"), 0), num(attr(u, "endaddr"), 0))).collect();
-    Ok(Chip { name, origin: origin.to_string(), stack, words, eeprom, sfrs, gprs, pins, config: descend(r, "DCRDef"), userid, ini: BTreeMap::new() })
+    Ok(Chip { name, pic18: arch == "18xxxx", origin: origin.to_string(), stack, words, eeprom, sfrs, gprs, pins, config: descend(r, "DCRDef"), userid, ini: BTreeMap::new() })
 }
 
 /// `[(campo, bit_inicial)]` de un modo del EDC. El EDC no da la posición de un campo: se reparten en orden desde el bit 0 y cada

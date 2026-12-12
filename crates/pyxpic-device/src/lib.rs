@@ -742,14 +742,17 @@ impl Oscillator {
 
 impl DevicePack {
     pub fn load(dir: &Path) -> Result<DevicePack, LoadError> {
+        let device: DeviceInfo = read(dir, "device.json")?;
+        // el oscillator.json de un PIC18 es el del Code Configurator (PLL, PLLDIV, CPUDIV): el compilador lo leerá cuando tenga backend (docs/plan-pic18.md, E)
+        let oscillator = if device.cpu.core != "pic18" && dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None };
         Ok(DevicePack {
-            device: read(dir, "device.json")?,
+            device,
             memory: read(dir, "memory.json")?,
             pins: read(dir, "pins.json")?,
             config: read(dir, "config.json")?,
             registers: read(dir, "registers.json")?,
             peripherals: read(dir, "peripherals.json")?,
-            oscillator: if dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None },
+            oscillator,
             xc_inc: if dir.join("xc_inc.json").exists() { Some(read(dir, "xc_inc.json")?) } else { None },
             mpasm: if dir.join("mpasm.json").exists() { Some(read(dir, "mpasm.json")?) } else { None },
             c_headers: std::fs::read_dir(dir.join("include"))
@@ -898,7 +901,9 @@ impl DevicePack {
             e.push("memory.json: el vector de interrupcion debe ser posterior al de reset".into());
         }
         let d = &m.data;
-        if d.sfr.len() as u32 != d.banks || d.bank_size == 0 {
+        if self.is_pic18() {
+            self.validate_flat_cover(e);
+        } else if d.sfr.len() as u32 != d.banks || d.bank_size == 0 {
             e.push("memory.json: debe haber un rango sfr por banco".into());
         } else {
             self.validate_bank_cover(e);
@@ -932,6 +937,28 @@ impl DevicePack {
         }
         if m.eeprom.bytes != self.device.peripherals.get("eeprom_bytes").copied().unwrap_or(m.eeprom.bytes) {
             e.push("memory.json/device.json: eeprom.bytes no coincide con peripherals.eeprom_bytes".into());
+        }
+    }
+
+    fn is_pic18(&self) -> bool {
+        self.device.cpu.core == "pic18"
+    }
+
+    /// PIC18: un solo espacio de datos (bancos x tamaño) cubierto exactamente por GPR, SFR y huecos; `sfr` no va por banco.
+    fn validate_flat_cover(&self, e: &mut Vec<String>) {
+        let d = &self.memory.data;
+        let mut parts: Vec<(u32, u32)> = d.gpr.iter().chain(&d.sfr).chain(&d.unimplemented).map(|r| (r.start.0, r.end.0)).collect();
+        parts.sort_unstable();
+        let mut next = 0;
+        for (start, end) in parts {
+            if start != next || end < start {
+                e.push(format!("memory.json: {start:#05x}..{end:#05x} deja un hueco o se solapa (se esperaba desde {next:#05x})"));
+                return;
+            }
+            next = end + 1;
+        }
+        if next != d.banks * d.bank_size {
+            e.push(format!("memory.json: la memoria de datos no queda cubierta (llega hasta {:#05x})", next.wrapping_sub(1)));
         }
     }
 
@@ -1004,12 +1031,15 @@ impl DevicePack {
                         }
                     }
                     (None, None, true) => {
-                        if !matches!(p.name.as_str(), "VDD" | "VSS") {
+                        // VUSB: el regulador del USB de los PIC18
+                        if !matches!(p.name.as_str(), "VDD" | "VSS") && !(p.name == "VUSB" && self.is_pic18()) {
                             e.push(format!("{ctx}: pin de alimentacion desconocido '{}'", p.name));
                         }
                     }
                     // pines dedicados, fuera de todo puerto (PIC16F876A: MCLR, OSC1 y OSC2)
                     (None, None, false) if matches!(p.name.as_str(), "MCLR" | "OSC1" | "OSC2") => {}
+                    // PIC18: ademas VUSB, VCAP, VDDCORE... patas dedicadas propias de cada familia
+                    (None, None, false) if self.is_pic18() => {}
                     _ => e.push(format!("{ctx}: pin {} debe ser de E/S (port+bit), de alimentacion o dedicado (MCLR, OSC1, OSC2)", p.number)),
                 }
             }
@@ -1050,7 +1080,8 @@ impl DevicePack {
     fn validate_registers(&self, e: &mut Vec<String>) {
         let rg = &self.registers;
         let ident = |s: &str| !s.is_empty() && !s.starts_with(|c: char| c.is_ascii_digit()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        let in_sfr = |a: u32| self.memory.data.sfr.iter().enumerate().any(|(b, r)| a >= r.start.0 && a <= r.end.0 && a / self.memory.data.bank_size == b as u32);
+        let pic18 = self.is_pic18();
+        let in_sfr = |a: u32| self.memory.data.sfr.iter().enumerate().any(|(b, r)| a >= r.start.0 && a <= r.end.0 && (pic18 || a / self.memory.data.bank_size == b as u32));
         let mut names: BTreeSet<&str> = BTreeSet::new();
         let mut by_addr: BTreeMap<u32, Vec<&Register>> = BTreeMap::new();
         for r in &rg.registers {
@@ -1154,7 +1185,9 @@ impl DevicePack {
                         })
                     };
                     // PORTA..PORTE: bits RA0 (o PORTA0) y TRISA0; GPIO (PIC12): bits GP0 (o GPIO0) y TRISIO0
-                    if !bit_ok(&port_reg, true) || !p.input_only && !bit_ok(&tris_reg, false) {
+                    // PIC18: un pin sin bit en TRIS es solo de entrada (RC4 y RC5 de los PIC18 con USB)
+                    let no_tris_bit = pic18 && rg.get(&tris_reg).is_some_and(|r| p.bit.and_then(|b| r.bits.get(b as usize)).is_some_and(Option::is_none));
+                    if !bit_ok(&port_reg, true) || !p.input_only && !no_tris_bit && !bit_ok(&tris_reg, false) {
                         e.push(format!("registers.json: el pin {} no tiene su bit con nombre en {port_reg}/{tris_reg}", p.name));
                     }
                 }
@@ -1265,7 +1298,7 @@ impl DevicePack {
         }
         // un modulo con un bit de encendido por comparador (C1ON, C2ON) los cuenta; el que se configura por modo (CMCON) no declara ninguno
         let by_mode = |c: &Peripheral| c.enable.is_empty() && c.registers.iter().any(|r| r == "CMCON");
-        if pr.get("COMPARATORS").map_or(want("comparators") != 0, |c| !by_mode(c) && c.enable.len() as u32 != want("comparators")) {
+        if pr.get("COMPARATORS").map_or(want("comparators") != 0, |c| !by_mode(c) && !(self.is_pic18() && c.enable.is_empty()) && c.enable.len() as u32 != want("comparators")) {
             e.push("peripherals.json/device.json: la cantidad de comparadores no coincide".into());
         }
         let n = |name: &str| u32::from(pr.get(name).is_some());

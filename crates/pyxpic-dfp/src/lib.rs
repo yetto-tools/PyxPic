@@ -8,13 +8,14 @@
 mod chip;
 mod extras;
 mod pack;
+mod pic18;
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub use pack::{build, BuiltPack};
+pub use pack::{build, build_with_pins, BuiltPack};
 
 /// Un DFP: uno o varios `.atpack` y carpetas con `edc/`.
 pub struct Dfp {
@@ -157,7 +158,10 @@ impl Dfp {
         let chip = if chip.starts_with("PIC") { chip } else { format!("PIC{chip}") };
         let (xml, origin) = self.read_edc(&chip)?;
         let ini = self.ini(&chip);
-        let built = build(&xml, &origin, ini)?;
+        // el pins.json del datasheet de un PIC18 no se pisa: el resto del pack se genera a partir de sus pines
+        let own_pins = std::fs::read_to_string(out.join("pins.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+        let built = build_with_pins(&xml, &origin, ini, own_pins.as_ref())?;
+        let pic18 = built.files.iter().any(|(n, v)| n == "device.json" && v["cpu"]["core"] == "pic18");
         let (family, version) = family_and_version(&origin);
         let lower = chip.to_lowercase();
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -173,6 +177,10 @@ impl Dfp {
         };
         for (name, value) in &built.files {
             write(name, BuiltPack::render(value).as_bytes(), &mut files)?;
+        }
+        // PIC18: sin mpasm.json, xc_inc.json ni cabecera hasta que haya ensamblador y C para PIC18
+        if pic18 {
+            return Ok(Generated { files, warnings: built.warnings, gpio_port: false });
         }
         let mpasm = extras::mpasm(&xml, &format!("{chip}.PIC"), &family, &version)?;
         write("mpasm.json", extras::render(&mpasm, b" ", false).as_bytes(), &mut files)?;

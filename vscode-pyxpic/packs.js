@@ -119,7 +119,7 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run, h
   // una carpeta sin device.json puede traer el pins.json del datasheet: el generador también lo pisaría
   const overwrite = chips.filter((c) => have.has(c) || fs.existsSync(path.join(packDir(devicesDir, c), "pins.json")));
   if (overwrite.length) {
-    const answer = await vscode.window.showWarningMessage(`${overwrite.join(", ")} ya tiene datos en su carpeta (pins.json del datasheet o cambios a mano): se sobrescriben.`, { modal: true }, "Sobrescribir");
+    const answer = await vscode.window.showWarningMessage(`${overwrite.join(", ")} ya tiene datos en su carpeta: lo que haya cambiado a mano se sobrescribe (el pins.json de un PIC18 se conserva).`, { modal: true }, "Sobrescribir");
     if (answer !== "Sobrescribir") return;
   }
   const result = await run([...base, source, ...chips, "--out", devicesDir, ...(overwrite.length ? ["--force"] : [])], devicesDir);

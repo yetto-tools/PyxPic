@@ -806,7 +806,9 @@ pub fn devices_cmd(args: &[String]) -> ExitCode {
             _ => return crate::usage(),
         }
     }
-    let packs = all_packs(devices_dir.as_deref());
+    let mut packs = all_packs(devices_dir.as_deref());
+    // los PIC18 tienen pack pero todavia no backend (docs/plan-pic18.md)
+    packs.retain(|p| p.device.cpu.core != "pic18");
     if json {
         use serde_json::json;
         let devices: Vec<_> = packs
