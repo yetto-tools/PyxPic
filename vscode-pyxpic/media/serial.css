@@ -72,3 +72,19 @@ svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
   #port { min-width: 110px; }
   .state { order: 9; flex: 1 1 100%; }
 }
+
+/* señal UART reconstruida (pulsos cuadrados) */
+.wave { flex: none; border-bottom: 1px solid var(--border); background: var(--vscode-editor-background); }
+.wave-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 12px; color: var(--muted); font-size: 11px; }
+.wave-bar i { font-style: normal; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-foreground); }
+.wave-bar label { display: inline-flex; align-items: center; gap: 6px; }
+.wave-scroll { flex: none; overflow-x: auto; overflow-y: hidden; padding: 0 0 4px; }
+.wave-svg { display: block; min-width: 100%; fill: none; }
+.wave-line { fill: none; stroke: var(--vscode-charts-green, #3fb950); stroke-width: 1.8; stroke-linejoin: miter; }
+.wave-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
+.wave-frame { stroke: var(--muted); stroke-width: 1; }
+.wave-byte { fill: var(--vscode-foreground); font: 11px var(--vscode-editor-font-family, monospace); }
+.wave-bit { fill: var(--muted); font: 9px var(--vscode-editor-font-family, monospace); }
+.wave-bit.start, .wave-bit.stop { fill: var(--vscode-charts-orange, #d29922); }
+.wave-note { fill: var(--muted); font: 12px var(--vscode-font-family); }
+

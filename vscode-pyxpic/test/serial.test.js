@@ -59,7 +59,7 @@ test("el HTML permite solo el script con nonce y escapa los nombres de puerto", 
   assert.match(nonce, /^[A-Za-z0-9+/=]+$/);
   assert.ok(out.includes(`<script nonce="${nonce}">`));
   assert.ok(!out.includes("<b>x</b>") && out.includes("&lt;b&gt;"));
-  for (const id of ["dot", "status", "port", "refresh", "baud", "connect", "connect-label", "sim", "follow", "toggle-options", "options", "encoding", "timestamps", "filter", "eol", "send-hex", "restart-hint", "log", "jump", "count", "port-warning", "send-form", "send"]) assert.ok(out.includes(`id="${id}"`), id);
+  for (const id of ["dot", "status", "port", "refresh", "baud", "connect", "connect-label", "sim", "follow", "toggle-options", "options", "encoding", "timestamps", "filter", "eol", "send-hex", "data-bits", "parity", "stop-bits", "flow", "join-lines", "show-wave", "wave", "wave-zoom", "wave-svg", "restart-hint", "log", "jump", "count", "port-warning", "send-form", "send"]) assert.ok(out.includes(`id="${id}"`), id);
   assert.ok(out.includes(`src="ext/media/serial-view.js"`));
   for (const value of ["115200", "custom", "utf8", "hex", "none"]) assert.ok(out.includes(`value="${value}"`));
   assert.ok(out.includes('id="reconnect"'));
@@ -157,4 +157,53 @@ test("la CLI ausente se explica al listar los puertos", async () => {
   const h = harness({ listPorts: async () => ({ error: new Error("spawn pyxpic ENOENT"), stdout: "" }), spawn: () => fakeProcess(), activeSource: () => undefined });
   await tick();
   assert.match(h.view.webview.html, /No se encontró la CLI de PyxPic/);
+});
+
+test("createAssembler arma líneas con los trozos que llegan byte a byte y entiende CR, LF y CRLF", () => {
+  const { createAssembler } = require("../media/serial-view");
+  const hex = (text) => [...Buffer.from(text, "latin1")].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+  const a = createAssembler();
+  // «Cancion 2\r\n» llegando de a un byte: nada se completa hasta el LF y la línea en curso se ve mientras tanto
+  const lines = [];
+  [..."Cancion 2\r\n"].forEach((ch, i) => {
+    lines.push(...a.push(hex(ch), 10));
+    if (i === 6) assert.equal(a.pending().text, "Cancion");
+  });
+  assert.deepEqual(lines.map((l) => l.text), ["Cancion 2"]);
+  assert.equal(lines[0].hex.endsWith("0D 0A"), true);
+  assert.equal(a.pending(), undefined);
+  // varias líneas en un trozo, y un CR solo termina la línea cuando llega otro byte
+  assert.deepEqual(a.push(hex("uno\ndos\r"), 20).map((l) => l.text), ["uno"]);
+  assert.equal(a.pending().text, "dos");
+  assert.deepEqual(a.push(hex("tres\n"), 30).map((l) => l.text), ["dos", "tres"]);
+  // lo que no se imprime sale como \xHH; flush entrega lo pendiente
+  assert.deepEqual(a.push("01 41", 40), []);
+  assert.equal(a.pending().text, "\\x01A");
+  assert.equal(a.flush().hex, "01 41");
+  assert.equal(a.flush(), undefined);
+  // una línea sin fin que crece se corta en el máximo
+  assert.equal(createAssembler(4).push("41 41 41 41 41", 0).length, 1);
+});
+
+test("uartBits y wavePath dibujan la trama 8N1: inicio en 0, datos con el bit 0 primero y fin en 1", () => {
+  const { uartBits, wavePath } = require("../media/serial-view");
+  // 0x41 = 0100 0001: el bit 0 sale primero
+  assert.deepEqual(uartBits(0x41).map((b) => b.level), [0, 1, 0, 0, 0, 0, 0, 1, 0, 1]);
+  assert.deepEqual(uartBits(0x41).map((b) => b.label), ["S", "0", "1", "2", "3", "4", "5", "6", "7", "F"]);
+  // paridad par de 0x41 (dos unos) = 0; impar = 1; dos bits de fin
+  assert.equal(uartBits(0x41, { parity: "even" })[9].level, 0);
+  assert.equal(uartBits(0x41, { parity: "odd" })[9].level, 1);
+  assert.equal(uartBits(0x41, { stopBits: 2 }).length, 11);
+  // la línea parte arriba (reposo), baja en el inicio y suma 10 bits de ancho por trama
+  const { d, width } = wavePath([uartBits(0x41)], 10, 5, 25, 0);
+  assert.equal(width, 100);
+  assert.ok(d.startsWith("M0 5V25H10V5H20"));
+  assert.equal(wavePath([], 10, 5, 25).width, 0);
+});
+
+test("buildArgs pasa bits de datos, paridad, parada y flujo solo si no son los de por omisión (8N1, sin flujo)", () => {
+  assert.deepEqual(serial.buildArgs({ port: "COM3", baud: 9600, dataBits: 8, parity: "none", stopBits: 1, flow: "none" }), ["monitor", "--port", "COM3", "--baud", "9600", "--format", "jsonl"]);
+  const args = serial.buildArgs({ port: "COM3", baud: 19200, dataBits: 7, parity: "even", stopBits: 2, flow: "rts" });
+  for (const [flag, value] of [["--data-bits", "7"], ["--parity", "even"], ["--stop-bits", "2"], ["--flow", "rts"]]) assert.equal(args[args.indexOf(flag) + 1], value, flag);
+  assert.ok(!serial.buildArgs({ sim: "a.bas", dataBits: 7, parity: "odd" }).includes("--parity"));
 });
