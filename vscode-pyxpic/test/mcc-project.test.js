@@ -55,7 +55,7 @@ test("asistente: importar MPLAB X lee el PIC, el compilador y los fuentes", () =
   const toml = P.importToml(info, "demo");
   assert.match(toml, /main = "main\.c"/);
   assert.match(toml, /sources = \["mcc_generated_files\/mcc\.c", "mcc_generated_files\/pin_manager\.c"\]/);
-  assert.match(toml, /\[target\.mplab\]\ndevice = "16F877A"/);
+  assert.match(toml, /\[target\.mplab\]\ndevice = "PIC16F877A"/);
 });
 
 test("asistente: relojes por PIC y proyecto desde .hex", () => {
@@ -143,4 +143,29 @@ test("Python existente: respeta el docstring y su @init_device llama a mcc_initi
   assert.equal((once.match(/@init_device/g) || []).length, 1);
   assert.match(once, /def configurar\(\) -> None:\n    mcc_initialize\(\)/);
   assert.equal(patch(once), once, "regenerar no cambia nada");
+});
+
+test("parseMplabX lee las carpetas lógicas y el árbol las muestra como MPLAB X", () => {
+  const xml = `<configurationDescriptor><logicalFolder name="root" displayName="root" projectFiles="true">
+    <logicalFolder name="HeaderFiles" displayName="Header Files" projectFiles="true"><itemPath>drivers/gpio.h</itemPath><itemPath>adc.h</itemPath></logicalFolder>
+    <logicalFolder name="LinkerScript" displayName="Linker Files" projectFiles="true">
+    </logicalFolder>
+    <logicalFolder name="SourceFiles" displayName="Source Files" projectFiles="true"><itemPath>main.c</itemPath><itemPath>drivers\\adc.c</itemPath></logicalFolder>
+  </logicalFolder><confs><conf name="default"><toolsSet><targetDevice>PIC16F876A</targetDevice><languageToolchain>XC8</languageToolchain><languageToolchainVersion>4.00</languageToolchainVersion></toolsSet></conf></confs></configurationDescriptor>`;
+  const info = P.parseMplabX(xml);
+  assert.deepEqual(info.folders.map((f) => [f.label, f.items]), [["Header Files", ["drivers/gpio.h", "adc.h"]], ["Linker Files", []], ["Source Files", ["main.c", "drivers/adc.c"]]]);
+  const tree = require("../mplabtree").buildTree(info, "demo.X", (rel) => rel !== "adc.h");
+  assert.equal(tree.description, "PIC16F876A · XC8 4.00");
+  const [headers, linker, sources] = tree.children;
+  assert.deepEqual(headers.children.map((n) => n.label), ["adc.h", "gpio.h"]);
+  assert.equal(headers.children[0].missing, true);
+  assert.deepEqual(linker.children, []);
+  assert.deepEqual(sources.children.map((n) => n.rel), ["drivers/adc.c", "main.c"]);
+});
+
+test("el árbol de MPLAB X ofrece «Importar a PyxPic» solo si la carpeta aún no tiene pyxpic.toml", () => {
+  const { buildTree } = require("../mplabtree");
+  const info = { device: "PIC16F876A", folders: [{ name: "SourceFiles", label: "Source Files", items: ["main.c"], folders: [] }] };
+  assert.equal(buildTree(info, "demo.X", () => true, false).children[0].command, "pyxpic.mcc.importMplab");
+  assert.deepEqual(buildTree(info, "demo.X", () => true, true).children.map((n) => n.label), ["Source Files"]);
 });
