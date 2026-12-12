@@ -151,10 +151,10 @@ def t03(clave, salida):
     m.bus_led(pu["leds"], pu["leds_etq"], pu["leds_rango"])
     pasos = _pasos_base(p)
     if "sw" in pu:
-        pasos.append(f"Entrada: 8 interruptores DIP en {pu['sw_etq']} (pines {pu['sw_rango']}), cada uno a GND y con 10 kΩ a VDD. Salida: 8 LED con 330 Ω en {pu['leds_etq']} (pines {pu['leds_rango']}).")
+        pasos.append(f"Entrada: 8 interruptores DIP en {pu['sw_etq']} (pines {pu['sw_rango']}), cada uno a GND y con 10 kΩ a VDD. Salida: 8 LED, cada uno con su resistencia de 330 Ω, en {pu['leds_etq']} (pines {pu['leds_rango']}); los 8 cátodos van a una tierra común (GND).")
         pasos.append("Programa: PORTB.input(); PORTD.output(); PORTD.write(PORTB.read()) y luego PORTD.write(x, máscara). Comprueba LED por LED.")
     else:
-        pasos.append(f"Solo salida: 8 LED con 330 Ω en {pu['leds_etq']} (pines {pu['leds_rango']}); el PIC16F628A no tiene otro puerto completo de 8 bits para copiar.")
+        pasos.append(f"Solo salida: 8 LED, cada uno con su resistencia de 330 Ω, en {pu['leds_etq']} (pines {pu['leds_rango']}), con los 8 cátodos a una tierra común (GND); el PIC16F628A no tiene otro puerto completo de 8 bits para copiar.")
         pasos.append("Programa: PORTB.output(); PORTB.write(0xA5); PORTB.write(0x0F, 0x3C) debe dejar 0x8D. Comprueba LED por LED.")
     pasos.append(_alimentar("externa"))
     m.pasos = pasos
