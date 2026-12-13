@@ -166,3 +166,20 @@ fn encodings_match_the_ones_verified_with_pic_as() {
 fn write_golden() {
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/isa.golden"), golden()).unwrap();
 }
+
+/// Las 65536 palabras: la que se decodifica vuelve a codificarse igual (salvo el `NOP` que es una segunda palabra suelta).
+#[test]
+fn decoding_is_the_inverse_of_encoding() {
+    for w in 0..=u16::MAX {
+        for second in [0xF000, 0xF0AB, 0xFFFF] {
+            let Some((i, words)) = pyxpic_pic18::decode(w, second) else { continue };
+            let back = i.encode().unwrap();
+            assert_eq!(back.len(), words as usize, "{w:04X}");
+            if w >> 12 != 0xF {
+                // en LFSR la segunda palabra solo usa 8 bits
+                let expected = if matches!(i, Instr::Lfsr { .. }) { second & 0xF0FF } else { second };
+                assert_eq!(back, &[w, expected][..words as usize], "{i:?}");
+            }
+        }
+    }
+}
