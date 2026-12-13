@@ -119,7 +119,7 @@ pub(crate) fn build(chip: &Chip, pins: Option<Vec<Map<String, Value>>>) -> Resul
         "pyxpic": {"support_level": "experimental", "max_int_bits": 32},
         "sources": [
             format!("{src}: memoria, registros, configuracion y pila"),
-            "El EDC no trae frecuencia maxima ni tension de alimentacion: max_clock_hz (40 MHz), default_clock_hz (1 MHz, INTOSC tras el reset) y vdd (4,2 a 5,5 V) son los tipicos de la familia y hay que confirmarlos con el datasheet. PyxPic todavia no compila PIC18.",
+            "El EDC no trae frecuencia maxima ni tension de alimentacion: max_clock_hz (40 MHz), default_clock_hz (1 MHz, INTOSC tras el reset) y vdd (4,2 a 5,5 V) son los tipicos de la familia y hay que confirmarlos con el datasheet. PyxPic solo compila el PIC18F2550.",
         ],
     });
     let mut files = vec![("device.json".to_string(), device), ("memory.json".to_string(), memory)];

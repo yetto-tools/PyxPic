@@ -171,7 +171,7 @@ fn every_basic_example_compiles() {
         for e in std::fs::read_dir(d).unwrap().flatten() {
             let p = e.path();
             if p.is_dir() {
-                // PIC18 todavia no tiene backend (#108): quitar esta excepcion cuando lo tenga
+                // el PIC18 tiene su backend: sus ejemplos se prueban en crates/pyxpic-cli/tests/pic18.rs
                 if p.file_name().is_some_and(|n| n != "pic18f2550") {
                     stack.push(p);
                 }

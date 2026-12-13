@@ -15,6 +15,7 @@ mod link;
 mod memory;
 mod monitor;
 mod mpasm;
+mod pic18;
 mod project;
 mod report;
 mod workflow;
@@ -107,7 +108,7 @@ fn comparator_pins(pack: &DevicePack) -> std::collections::BTreeSet<(char, u8)> 
 /// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
 fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<pyxpic_pic14::Options, String> {
     if pack.device.cpu.core == "pic18" {
-        return Err(format!("PyxPic todavía no compila PIC18 ('{}'): solo PIC12 y PIC16 de gama media (`pyxpic devices`). Para este PIC usa C o ensamblador con XC8", pack.device.name));
+        return Err(format!("PyxPic no compila C ni ensamblador para PIC18 ('{}'): usa XC8; de Python y BASIC, solo el PIC18F2550", pack.device.name));
     }
     if !pyxpic_pic14::is_supported(&pack.device.cpu.core) {
         return Err(format!("el backend PIC14 no genera codigo para {} (nucleo {})", pack.device.name, pack.device.cpu.core));
@@ -194,6 +195,12 @@ fn check_backend(program: &pyxpic_frontend::Program, pack: &DevicePack, settings
         return Some(format!("error interno: la IR generada no es valida: {}", errs.join("; ")));
     }
     let mut settings = settings.to_vec();
+    if pack.device.cpu.core == "pic18" {
+        return match clock_settings(&module, &mut settings).and_then(|()| pic18::compile(&module, pack, &settings)) {
+            Err(e) if module.functions.iter().any(|f| f.name == "main") => Some(e),
+            _ => None,
+        };
+    }
     let opts = match clock_settings(&module, &mut settings).and_then(|()| backend_options(pack, &settings)) {
         Ok(o) => o,
         Err(e) => return Some(e),
@@ -961,6 +968,41 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     if let Err(e) = clock_settings(&module, &mut settings) {
         eprintln!("{file}: error: {e}");
         return ExitCode::from(1);
+    }
+    if pack.device.cpu.core == "pic18" {
+        if cmd != "build" || debug || emit_asm || emit_elf || listing || timing {
+            eprintln!("{file}: error: para PIC18 solo hay 'build' y 'check': todavía sin memory, --debug, --listing, --timing ni --emit");
+            return ExitCode::from(1);
+        }
+        let build = match pic18::compile(&module, &pack, &settings) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("{file}: error: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let out_path = out_path.unwrap_or_else(|| Path::new(&file).with_extension("hex").to_string_lossy().into_owned());
+        if let Some(dir) = Path::new(&out_path).parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&out_path, pic18::intel_hex(&build.compiled.program, &build.config)) {
+            eprintln!("no se pudo escribir '{out_path}': {e}");
+            return ExitCode::from(2);
+        }
+        println!("Compilacion completada:");
+        println!("  Archivo:       {out_path}");
+        println!("  Dispositivo:   {}", pack.device.name);
+        if let (Some((tn, _)), Some(pj)) = (&profile, &project) {
+            println!("  Perfil:        {tn} ({})", pj.file.display());
+        }
+        println!("  Programa:      {} palabras", build.compiled.program.len() / 2);
+        println!("  RAM:           {} bytes", build.compiled.ram_bytes);
+        if let Some(hz) = build.cpu_hz {
+            println!("  Reloj CPU:     {hz} Hz");
+        }
+        let bytes: Vec<String> = pack.config.words.iter().zip(&build.config).map(|(w, (_, v))| format!("{}={v:#04X}", w.name)).collect();
+        println!("  Configuracion: {}", bytes.join(", "));
+        return ExitCode::SUCCESS;
     }
     let opts = match backend_options(&pack, &settings).map(|mut o| {
         o.debug = want_debug;

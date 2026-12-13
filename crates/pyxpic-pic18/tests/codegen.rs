@@ -19,7 +19,7 @@ fn options(fcy: u32) -> Options {
         })
         .collect();
     let json = format!(r#"{{"schema_version":1,"source":"prueba","unimplemented":[],"registers":[{}]}}"#, registers.join(","));
-    Options { device: "PIC18F2550".into(), program_words: 16384, ram_bytes: 2048, registers: serde_json::from_str(&json).unwrap(), fcy: Some(fcy) }
+    Options { device: "PIC18F2550".into(), program_words: 16384, ram_bytes: 2048, registers: serde_json::from_str(&json).unwrap(), fcy: Some(fcy), osccon: None }
 }
 
 fn module(src: &str, optimize: bool) -> Module {
@@ -216,7 +216,7 @@ fn delays_last_what_they_ask() {
 #[test]
 fn the_blink_examples_toggle_rb0_and_ra5_every_500_ms() {
     let python = include_str!("../../../examples/python/pic18f2550/main.py");
-    let basic = include_str!("../../../examples/basic/pic18f2550/main.bas");
+    let basic = include_str!("../../../examples/basic/pic18f2550/blink/main.bas");
     for (file, lang, src) in [("main.py", Language::Python, python), ("main.bas", Language::Basic, basic)] {
         let r = analyze_in(lang, src, &TargetProfile::generic());
         let p = r.program.unwrap_or_else(|| panic!("{file}:\n{}", r.diagnostics.render(src, file)));

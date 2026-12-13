@@ -48,6 +48,8 @@ pub struct Options {
     pub registers: pyxpic_device::Registers,
     /// Ciclos de instrucción por segundo (FOSC/4 de la CPU, ya con `PLLDIV`/`CPUDIV`); sin él no hay esperas.
     pub fcy: Option<u32>,
+    /// Lo que el arranque escribe en `OSCCON` para la frecuencia del oscilador interno.
+    pub osccon: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1185,6 +1187,10 @@ impl<'a> Gen<'a> {
             self.file(FileOp::Clrf, lat);
         }
         self.digitize()?;
+        if let Some(value) = self.opts.osccon {
+            let osccon = self.reg_addr("OSCCON")?;
+            self.mov(B::Imm(value), osccon);
+        }
         for (i, g) in m.globals.iter().enumerate() {
             if m.persistent.contains(&AddrTarget::Global(i as u32)) {
                 continue;

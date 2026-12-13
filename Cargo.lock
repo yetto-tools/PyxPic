@@ -231,6 +231,7 @@ dependencies = [
  "pyxpic-frontend",
  "pyxpic-ir",
  "pyxpic-pic14",
+ "pyxpic-pic18",
  "regex",
  "serde_json",
  "serialport",

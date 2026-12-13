@@ -1,6 +1,5 @@
 #pragma device 18F2550
 ' Blink en RB0 (pin 21) y RA5 (pin 7), cristal de 20 MHz.
-' PyxPic todavia NO compila PIC18: este proyecto queda listo para cuando exista el backend.
 
 #pragma config PLLDIV = 5
 #pragma config CPUDIV = OSC1_PLL2

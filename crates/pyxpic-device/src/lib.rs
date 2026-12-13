@@ -743,7 +743,7 @@ impl Oscillator {
 impl DevicePack {
     pub fn load(dir: &Path) -> Result<DevicePack, LoadError> {
         let device: DeviceInfo = read(dir, "device.json")?;
-        // el oscillator.json de un PIC18 es el del Code Configurator (PLL, PLLDIV, CPUDIV): el compilador lo leerá cuando tenga backend (docs/plan-pic18.md, E)
+        // el oscillator.json de un PIC18 es el del Code Configurator (PLL, PLLDIV, CPUDIV): el compilador usa su propia tabla (`pic18f2550_oscillator`)
         let oscillator = if device.cpu.core != "pic18" && dir.join("oscillator.json").exists() { Some(read(dir, "oscillator.json")?) } else { None };
         Ok(DevicePack {
             device,
@@ -790,9 +790,43 @@ impl DevicePack {
             )
             .with_clocks_per_cycle(self.device.cpu.clocks_per_instruction)
             .with_default_clock(self.device.cpu.default_clock_hz)
-            .with_oscillator(self.oscillator.as_ref().map(|o| o.profile()))
+            .with_oscillator(self.oscillator.as_ref().map(|o| o.profile()).or_else(|| self.pic18f2550_oscillator()))
             .with_supply(self.device.cpu.vdd_min_uv.zip(self.device.cpu.vdd_max_uv))
             .with_device(self.device.name.clone(), self.device.cpu.max_clock_hz.min(u32::MAX as u64) as u32)
+    }
+
+    /// El árbol de reloj del PIC18F2550, que no cabe en `oscillator.json` (DS39632E registro 2-2 y tabla 28-8). `FREQUENCY` es la del
+    /// cristal o reloj externo; el de la CPU sale además de `PLLDIV` y `CPUDIV`.
+    fn pic18f2550_oscillator(&self) -> Option<pyxpic_frontend::OscillatorProfile> {
+        use pyxpic_frontend::{ClockKind, OscillatorMode, OscillatorProfile, SwitchProfile};
+        if !self.device.name.eq_ignore_ascii_case("PIC18F2550") {
+            return None;
+        }
+        let mut modes = Vec::new();
+        // el orden importa: sin OSC_MODE se elige el primero en el que cabe la frecuencia, así que los de PLL van al final
+        for (mode, fosc, min_hz, max_hz) in
+            [("XT", "XT_XT", 200_000, 1_000_000), ("HS", "HS", 4_000_000, 25_000_000), ("XTPLL", "XTPLL_XT", 200_000, 1_000_000), ("HSPLL", "HSPLL_HS", 4_000_000, 24_000_000)]
+        {
+            for source in [ClockKind::Crystal, ClockKind::Resonator] {
+                modes.push(OscillatorMode { source, mode: mode.into(), fosc: fosc.into(), min_hz, max_hz, pins: vec![("RA6".into(), "OSC2".into())] });
+            }
+        }
+        for (mode, fosc) in [("EC", "ECIO_EC"), ("ECPLL", "ECPLLIO_EC")] {
+            modes.push(OscillatorMode { source: ClockKind::External, mode: mode.into(), fosc: fosc.into(), min_hz: 1, max_hz: 48_000_000, pins: Vec::new() });
+        }
+        let names = |l: &[&str]| l.iter().map(|m| m.to_string()).collect();
+        Some(OscillatorProfile {
+            internal: [31_000, 125_000, 250_000, 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000].into_iter().zip(0..).collect(),
+            internal_fosc: Some("INTOSCIO_EC".into()),
+            reset_hz: 1_000_000,
+            reset_ircf: 4,
+            modes,
+            pll: None,
+            dividers: Vec::new(),
+            clock_output: Vec::new(),
+            fail_safe: Some(SwitchProfile { setting: "FCMEN".into(), modes: names(&["XT", "HS", "XTPLL", "HSPLL", "EC", "ECPLL"]) }),
+            switching: Some(SwitchProfile { setting: "IESO".into(), modes: names(&["XT", "HS", "XTPLL", "HSPLL"]) }),
+        })
     }
 
     /// Para cada bit que reclama pines: lo que reclama (funcion, periferico y los pines del encapsulado que la tienen).

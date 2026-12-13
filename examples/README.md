@@ -19,7 +19,7 @@ examples/
     asm-en-linea/              @asm_function
     hardware/                  programas de prueba en hardware real (K150, docs/programador-k150.md)
     proyecto/                  un proyecto con pyxpic.toml y dos perfiles
-    pic18f2550/                parpadeo del PIC18F2550; TODAVÍA NO COMPILA (PIC18 sin backend, #108). En basic/ hay otro igual y en c/ uno que sí compila con XC8
+    pic18f2550/                parpadeo del PIC18F2550 (RB0 y RA5, cristal de 20 MHz). En basic/ hay otro igual y en c/ el mismo con XC8
   c/                         C (un subconjunto: docs/plan-c.md); dino.c es el juego en C (conexiones: docs/conexiones-dino.md)
   basic/                     PyxPic BASIC (.bas, estilo PICAXE; docs/basic-picaxe.md)
     gpio/
