@@ -1,6 +1,6 @@
 # Plan: compilar PIC18F desde Python y BASIC (#108)
 
-**Estado: fase A hecha.** El pack de cada PIC18 se genera al vuelo desde el `.atpack` (314 de 323 del DFP pasan `device validate`; fallan los de 64/80 patas con un puerto repetido en el EDC y el PIC18F14K22LIN). Contrastado: memoria contra los `.ini` de XC8 en los 323 y los fusibles del ejemplo en C contra el `.hex` de XC8 en el 18F2550. Falta revisar el pack contra DS39632E y tomar reloj máximo y VDD del EDC (hoy son iguales para todos: 40 MHz y 4,2 a 5,5 V). Primer chip: PIC18F2550. Primera meta: que `examples/python/pic18f2550` y
+**Estado: fases A y B hechas** (el codificador de `pyxpic-pic18` da los mismos bytes que `pic-as` de XC8 4.00 en todas las formas de las 75 instrucciones). El pack de cada PIC18 se genera al vuelo desde el `.atpack` (314 de 323 del DFP pasan `device validate`; fallan los de 64/80 patas con un puerto repetido en el EDC y el PIC18F14K22LIN). Contrastado: memoria contra los `.ini` de XC8 en los 323 y los fusibles del ejemplo en C contra el `.hex` de XC8 en el 18F2550. Falta revisar el pack contra DS39632E y tomar reloj máximo y VDD del EDC (hoy son iguales para todos: 40 MHz y 4,2 a 5,5 V). Primer chip: PIC18F2550. Primera meta: que `examples/python/pic18f2550` y
 `examples/basic/pic18f2550` generen un `.hex` que haga lo mismo que `examples/c/pic18f2550` (XC8).
 
 ## Punto de partida
@@ -26,6 +26,12 @@ Cada una termina con sus pruebas. Alcance de A a E: GPIO, esperas, registros y e
 | G. Otros PIC18F | más chips de la familia | un pack validado y un parpadeo por chip |
 
 Queda fuera de este plan: interrupciones con prioridad, USB, `PIC18F-K/Q` y el backend de C para PIC18.
+
+## Pendiente para la fase D
+
+`device.json` dice `core: "pic18"` en los 323 packs, pero el codificador solo direcciona 4 KB de datos (12 bits, 16 bancos). Las familias
+con los SFR más arriba (18F24K42: 3800h-3FFFh) usan otras instrucciones (`MOVFFL`, `MOVLB` de 6 bits). Antes de que el backend acepte
+`pic18` hay que distinguirlas en el pack y rechazarlas.
 
 ## Al terminar la fase E
 

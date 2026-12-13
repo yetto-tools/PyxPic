@@ -53,7 +53,7 @@ cargo +1.97.1 test --locked --workspace
 cargo +1.97.1 build --release --locked -p pyxpic-cli
 ```
 
-Pruebas contra XC8 (sin estas variables se omiten): `PYXPIC_TEST_XC8_CC` = ruta de `xc8-cc`, `PYXPIC_TEST_XC8_DFP` = carpeta `xc8` del DFP PIC16Fxxx extraído, `PYXPIC_TEST_PIC_AS` = ruta de `pic-as`.
+Pruebas contra XC8 (sin estas variables se omiten): `PYXPIC_TEST_XC8_CC` = ruta de `xc8-cc`, `PYXPIC_TEST_XC8_DFP` = carpeta `xc8` del DFP PIC16Fxxx extraído, `PYXPIC_TEST_PIC_AS` = ruta de `pic-as`, `PYXPIC_TEST_XC8_DFP_PIC18` = carpeta `xc8` del DFP PIC18Fxxxx (`crates/pyxpic-pic18`).
 
 Extensión: `cd vscode-pyxpic && npm test && npx @vscode/vsce package && code --install-extension pyxpic-ide-*.vsix --force`. Ajustes: `pyxpic.executable`, `pyxpic.devicesDir`, `pyxpic.dfpPath`, `pyxpic.picAsPath` (apunta a `pic-as`, no a `xc8-cc`). Con perfiles de VS Code, cada perfil tiene su `settings.json`.
 

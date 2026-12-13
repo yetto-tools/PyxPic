@@ -1,0 +1,8 @@
+[package]
+name = "pyxpic-pic18"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PyxPic PIC18 backend: instruction set encoder (docs/plan-pic18.md)"
+
+[dependencies]
