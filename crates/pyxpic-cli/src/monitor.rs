@@ -511,9 +511,12 @@ fn run_port(o: &Options, name: &str) -> ExitCode {
         match port.try_clone() {
             Ok(mut clone) => {
                 if let Some(path) = &o.send_file {
-                    let result = std::fs::read(path).map_err(|e| format!("no se pudo leer '{path}': {e}"))
-                        .and_then(|data| clone.write_all(&data).map_err(|e| format!("no se pudo enviar '{path}': {e}")));
-                    if let Err(e) = result { eprintln!("{e}"); return ExitCode::from(2); }
+                    let result =
+                        std::fs::read(path).map_err(|e| format!("no se pudo leer '{path}': {e}")).and_then(|data| clone.write_all(&data).map_err(|e| format!("no se pudo enviar '{path}': {e}")));
+                    if let Err(e) = result {
+                        eprintln!("{e}");
+                        return ExitCode::from(2);
+                    }
                 }
                 *sender.lock().unwrap() = Some(clone);
             }

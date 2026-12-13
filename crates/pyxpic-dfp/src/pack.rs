@@ -88,8 +88,10 @@ pub(crate) fn regs_of(chip: &Chip) -> (HashMap<String, Reg>, Vec<String>, HashMa
 }
 
 type Common = Option<(i64, i64, Vec<i64>)>;
+/// (bancos, tamano de banco, registros, zonas de RAM por banco, zona comun)
+type DataZones = (i64, i64, Vec<Value>, BTreeMap<i64, Vec<(i64, i64)>>, Common);
 
-fn data_zones(chip: &Chip) -> (i64, i64, Vec<Value>, BTreeMap<i64, Vec<(i64, i64)>>, Common) {
+fn data_zones(chip: &Chip) -> DataZones {
     let mut banks = chip.sfrs.iter().map(|s| s.bank).max().unwrap_or(0) + 1;
     if banks & (banks - 1) != 0 {
         banks = 1 << (64 - (banks as u64).leading_zeros());
@@ -372,9 +374,7 @@ pub(crate) fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Va
         )
     };
     let fixed = |d: &'static str| move |_: &str| d.to_string();
-    let table = |pairs: &'static [(&'static str, &'static str)]| {
-        move |f: &str| pairs.iter().find(|(k, _)| *k == f).map(|(_, v)| v.to_string()).unwrap_or_else(|| "io".to_string())
-    };
+    let table = |pairs: &'static [(&'static str, &'static str)]| move |f: &str| pairs.iter().find(|(k, _)| *k == f).map(|(_, v)| v.to_string()).unwrap_or_else(|| "io".to_string());
     let reg = |names: &[&str]| -> Vec<String> { names.iter().filter(|n| has(n)).map(|n| n.to_string()).collect() };
     let en = |n: &str| if bit(n) { json!([n]) } else { json!([]) };
 
@@ -431,7 +431,11 @@ pub(crate) fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Va
         let cmp_set: BTreeSet<String> = cmp_pins.iter().cloned().collect();
         let dir = move |f: &str| {
             if cmp_set.contains(f) {
-                if f.ends_with("OUT") || f.starts_with("CMP") { "out".to_string() } else { "analog".to_string() }
+                if f.ends_with("OUT") || f.starts_with("CMP") {
+                    "out".to_string()
+                } else {
+                    "analog".to_string()
+                }
             } else {
                 "analog".to_string()
             }
@@ -440,7 +444,13 @@ pub(crate) fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Va
         if ints.is_empty() {
             ints = interrupt("C1IF", "C1IE");
         }
-        let n = if !enable.is_empty() { enable.len() as i64 } else if has("CMCON") && bit("C2OUT") { 2 } else { 1 };
+        let n = if !enable.is_empty() {
+            enable.len() as i64
+        } else if has("CMCON") && bit("C2OUT") {
+            2
+        } else {
+            1
+        };
         out.push(peripheral(
             "COMPARATORS",
             "analog",
@@ -534,10 +544,28 @@ pub(crate) fn peripherals_of(regs: &HashMap<String, Reg>, pins: &[Map<String, Va
         reg(&["OSCCON", "OSCTUNE", "PCON", "OSCCAL"]),
         vec![("interrupts", json!(interrupt("OSFIF", "OSFIE"))), ("pins", pins_of_fns(take(&mut free, r"OSC[12]|CLKIN|CLKOUT"), &dir, None))],
     ));
-    out.push(peripheral("EXT_INT", "interrupt", "Interrupcion externa", reg(&["INTCON", "OPTION_REG"]), vec![("interrupts", json!(interrupt("INTF", "INTE"))), ("pins", pins_of_fns(take(&mut free, "INT"), &fixed("in"), None))]));
-    let change = if bit("RBIF") { Some(("RBIF", "RBIE")) } else if bit("GPIF") { Some(("GPIF", "GPIE")) } else { None };
+    out.push(peripheral(
+        "EXT_INT",
+        "interrupt",
+        "Interrupcion externa",
+        reg(&["INTCON", "OPTION_REG"]),
+        vec![("interrupts", json!(interrupt("INTF", "INTE"))), ("pins", pins_of_fns(take(&mut free, "INT"), &fixed("in"), None))],
+    ));
+    let change = if bit("RBIF") {
+        Some(("RBIF", "RBIE"))
+    } else if bit("GPIF") {
+        Some(("GPIF", "GPIE"))
+    } else {
+        None
+    };
     if let Some((flag, enable)) = change {
-        out.push(peripheral("PORT_CHANGE", "interrupt", "Interrupcion por cambio en el puerto", reg(&["INTCON", "IOCB", "IOC", "WPUB", "WPU", "OPTION_REG"]), vec![("interrupts", json!(interrupt(flag, enable)))]));
+        out.push(peripheral(
+            "PORT_CHANGE",
+            "interrupt",
+            "Interrupcion por cambio en el puerto",
+            reg(&["INTCON", "IOCB", "IOC", "WPUB", "WPU", "OPTION_REG"]),
+            vec![("interrupts", json!(interrupt(flag, enable)))],
+        ));
     }
     out.push(peripheral("WDT", "system", "Temporizador perro guardian", reg(&["WDTCON", "OPTION_REG"]), vec![("enable", en("SWDTEN"))]));
     out.push(peripheral("PROGRAMMING", "system", "Programacion serie y reset", vec![], vec![("pins", pins_of_fns(take(&mut free, r"MCLR|VPP|PGM|PGC|PGD|ICSP(?:CLK|DAT)"), &fixed("in"), None))]));
@@ -636,11 +664,8 @@ pub(crate) fn registers_json(chip: &Chip, regs: &HashMap<String, Reg>, order: &[
     // un nombre de bit nombra un solo bit: si el EDC lo repite en otro registro (SEG0 en el LCD, PH0 en el PWM) queda en el primero
     let mut bit_names = HashSet::new();
     // PIC18: los puertos se quedan con sus nombres (RB0 es tambien un bit de los registros CAN) y ningun bit se llama como un registro
-    let ports: HashMap<&String, &String> = if chip.pic18 {
-        regs.values().filter(|r| r.name.starts_with("PORT")).flat_map(|r| r.bits.iter().flatten().map(move |b| (b, &r.name))).collect()
-    } else {
-        HashMap::new()
-    };
+    let ports: HashMap<&String, &String> =
+        if chip.pic18 { regs.values().filter(|r| r.name.starts_with("PORT")).flat_map(|r| r.bits.iter().flatten().map(move |b| (b, &r.name))).collect() } else { HashMap::new() };
     for n in order {
         let r = &regs[n];
         let mut item = Map::new();

@@ -1348,8 +1348,33 @@ impl Lower<'_> {
             if let CType::Struct { id, size } = *ty {
                 marks.push(Some(id));
                 let hidden = format!("__p_{name}");
-                prologue.push(Stmt { kind: StmtKind::Decl(vec![VarDecl { name: name.clone(), ty: CType::Struct { id, size }, line, is_static: false, is_const: false, is_extern: false, is_persistent: false, is_eeprom: false, at: None, array: None, init: None }]), line });
-                let copy = Expr { kind: ExprKind::Assign { op: None, target: Box::new(Expr { kind: ExprKind::Ident(name.clone()), line }), value: Box::new(Expr { kind: ExprKind::Index(Box::new(Expr { kind: ExprKind::Ident(hidden.clone()), line }), Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line })), line }) }, line };
+                prologue.push(Stmt {
+                    kind: StmtKind::Decl(vec![VarDecl {
+                        name: name.clone(),
+                        ty: CType::Struct { id, size },
+                        line,
+                        is_static: false,
+                        is_const: false,
+                        is_extern: false,
+                        is_persistent: false,
+                        is_eeprom: false,
+                        at: None,
+                        array: None,
+                        init: None,
+                    }]),
+                    line,
+                });
+                let copy = Expr {
+                    kind: ExprKind::Assign {
+                        op: None,
+                        target: Box::new(Expr { kind: ExprKind::Ident(name.clone()), line }),
+                        value: Box::new(Expr {
+                            kind: ExprKind::Index(Box::new(Expr { kind: ExprKind::Ident(hidden.clone()), line }), Box::new(Expr { kind: ExprKind::Int { value: 0, ty: INT }, line })),
+                            line,
+                        }),
+                    },
+                    line,
+                };
                 prologue.push(Stmt { kind: StmtKind::Expr(copy), line });
                 *name = hidden;
                 *ty = CType::StructPtr { id, size };
@@ -1384,7 +1409,8 @@ impl Lower<'_> {
                 let Some(id) = id else { continue };
                 let Some(a) = args.get(i).cloned() else { return self.error("PYC2016", format!("a '{name}' le faltan argumentos")) };
                 if self.struct_id_of(&a) != Some(*id) {
-                    return self.error("PYC2024", format!("el argumento {} de '{name}' es un struct por valor: tiene que ser una variable struct del mismo tipo (no el resultado de una funcion)", i + 1));
+                    return self
+                        .error("PYC2024", format!("el argumento {} de '{name}' es un struct por valor: tiene que ser una variable struct del mismo tipo (no el resultado de una funcion)", i + 1));
                 }
                 args[i] = Expr { kind: ExprKind::Unary(UnaryKind::AddrOf, Box::new(a)), line };
             }
@@ -2457,7 +2483,19 @@ impl Lower<'_> {
                 self.sret_counter += 1;
                 let name = format!("__sret{}", self.sret_counter);
                 let size = self.struct_size(id) as u16;
-                let decl = VarDecl { name: name.clone(), ty: CType::Struct { id, size }, line: e.line, is_static: false, is_const: false, is_extern: false, is_persistent: false, is_eeprom: false, at: None, array: None, init: None };
+                let decl = VarDecl {
+                    name: name.clone(),
+                    ty: CType::Struct { id, size },
+                    line: e.line,
+                    is_static: false,
+                    is_const: false,
+                    is_extern: false,
+                    is_persistent: false,
+                    is_eeprom: false,
+                    at: None,
+                    array: None,
+                    init: None,
+                };
                 self.local(&decl)?;
                 self.call_sret(n, a, Some(&Expr { kind: ExprKind::Ident(name), line: e.line }))?;
             }

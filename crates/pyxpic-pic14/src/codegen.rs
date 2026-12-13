@@ -52,7 +52,7 @@ const RETV_ISR: u8 = 13;
 /// Tamano del bloque de la ABI.
 pub const ABI_BYTES: u16 = 16;
 const PAGE_WORDS: usize = 2048;
-/// PORTA..PORTE estan en 05h-09h (banco 0) y TRISA..TRISE en 85h-89h (banco 1): mismo desplazamiento de 7 bits. ANSEL y ANSELH salen del Device Pack.
+// PORTA..PORTE estan en 05h-09h (banco 0) y TRISA..TRISE en 85h-89h (banco 1): mismo desplazamiento de 7 bits. ANSEL y ANSELH salen del Device Pack.
 
 /// (registro de 7 bits de PORTx/TRISx, bit) de un pin; puertos A-E y el GPIO de los PIC12F6xx (`GP`, que el Device Pack llama `G`: GPIO=05h, TRISIO=85h).
 fn port_reg(p: &Pin) -> Result<(u8, u8), CodegenError> {
@@ -618,7 +618,19 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     for &a in &used {
         by_bank[(a >> 7) as usize & 3] += 1;
     }
-    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: globals.into_iter().map(at).collect(), arrays: all(arrays), used_arrays, locals, temps, used: used.len(), by_bank })
+    Ok(Alloc {
+        delay_ws: at(delay_ws),
+        rt: rt.map(at),
+        rt_w,
+        ret_hi: ret_hi.map(at),
+        globals: globals.into_iter().map(at).collect(),
+        arrays: all(arrays),
+        used_arrays,
+        locals,
+        temps,
+        used: used.len(),
+        by_bank,
+    })
 }
 
 /// Pone cada local y temporal en la primera direccion libre de su grafo de interferencia: (item, direccion, bytes). Los mas anchos primero;
@@ -1321,12 +1333,8 @@ impl<'a> Gen<'a> {
     /// haya en el Device Pack dicen como: `ANSELx` por puerto (PIC16F72x), `ANSEL0`/`ANSEL1` (PIC16F785), `ANSEL`/`ANSELH`, o el campo `PCFG`
     /// de `ADCON1`; y los comparadores se apagan si su `CMCON` no arranca apagado. Siempre vuelve al banco 0.
     fn digitize(&mut self, pins: &[usize]) -> Result<(), CodegenError> {
-        let used: Vec<(char, u8, Option<u8>)> = pins
-            .iter()
-            .map(|&i| &self.m.pins[i])
-            .filter(|p| p.analog.is_some() || self.comparator_pins.contains(&(p.port, p.bit)))
-            .map(|p| (p.port, p.bit, p.analog))
-            .collect();
+        let used: Vec<(char, u8, Option<u8>)> =
+            pins.iter().map(|&i| &self.m.pins[i]).filter(|p| p.analog.is_some() || self.comparator_pins.contains(&(p.port, p.bit))).map(|p| (p.port, p.bit, p.analog)).collect();
         if used.is_empty() {
             return Ok(());
         }

@@ -135,5 +135,8 @@ fn startup_loads_the_factory_oscillator_calibration() {
     assert!(o.status.success(), "{}", text(&o));
     let hex = std::fs::read_to_string(d.join("out.hex")).unwrap();
     // la palabra 0x3FF esta en el byte 0x7FE: no se escribe (es la calibracion del PIC)
-    assert!(!hex.lines().any(|l| l.len() > 9 && u32::from_str_radix(&l[3..7], 16).is_ok_and(|a| a <= 0x7FE && a + (u32::from_str_radix(&l[1..3], 16).unwrap_or(0)) > 0x7FE) && &l[7..9] == "00"), "{hex}");
+    assert!(
+        !hex.lines().any(|l| l.len() > 9 && u32::from_str_radix(&l[3..7], 16).is_ok_and(|a| a <= 0x7FE && a + (u32::from_str_radix(&l[1..3], 16).unwrap_or(0)) > 0x7FE) && &l[7..9] == "00"),
+        "{hex}"
+    );
 }

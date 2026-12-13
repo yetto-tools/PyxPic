@@ -99,10 +99,7 @@ fn analog_pins(pack: &DevicePack) -> std::collections::BTreeMap<u8, (char, u8)> 
 fn comparator_pins(pack: &DevicePack) -> std::collections::BTreeSet<(char, u8)> {
     let comparator = |f: &String| f.strip_prefix('C').is_some_and(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with("IN"));
     let pins = pack.pins.packages.first().map(|pk| pk.pins.as_slice()).unwrap_or_default();
-    pins.iter()
-        .filter(|p| p.functions.iter().any(comparator))
-        .filter_map(|p| Some((p.port.as_ref()?.chars().next()?, p.bit? as u8)))
-        .collect()
+    pins.iter().filter(|p| p.functions.iter().any(comparator)).filter_map(|p| Some((p.port.as_ref()?.chars().next()?, p.bit? as u8))).collect()
 }
 
 /// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
@@ -154,13 +151,7 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
             .collect(),
         abi_base: abi_base as u8,
         // calibracion de fabrica del oscilador interno (RETLW en la ultima palabra de programa): el arranque la carga en OSCCAL
-        osc_calibration: pack
-            .oscillator
-            .as_ref()
-            .and_then(|o| o.internal.as_ref())
-            .and_then(|i| i.calibration.as_ref())
-            .filter(|c| c.how == "retlw")
-            .map(|c| (c.word.0 as u16, c.address.0 as u16)),
+        osc_calibration: pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).and_then(|i| i.calibration.as_ref()).filter(|c| c.how == "retlw").map(|c| (c.word.0 as u16, c.address.0 as u16)),
         // un rango vacio (1, 0): sin zona comun
         common: if d.has_common() { (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F) } else { (1, 0) },
         config,
@@ -176,7 +167,11 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
 fn clock_settings(module: &pyxpic_ir::ir::Module, settings: &mut Vec<(String, String)>) -> Result<(), String> {
     let Some(cs) = &module.clock_source else { return Ok(()) };
     if settings.iter().any(|(n, _)| n == "FOSC") {
-        return Err(format!("el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... o #pragma config FOSC (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)", cs.kind.name(), cs.fosc));
+        return Err(format!(
+            "el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... o #pragma config FOSC (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)",
+            cs.kind.name(),
+            cs.fosc
+        ));
     }
     settings.push(("FOSC".to_string(), cs.fosc.to_string()));
     for (n, v) in &cs.extra_config {

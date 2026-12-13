@@ -40,10 +40,11 @@ impl Dfp {
                 .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("atpack")))
                 .collect();
             packs.sort();
+            let duplicate = regex::Regex::new(r"(?i) \(\d+\)\.atpack$").unwrap();
             for p in packs {
                 // los duplicados «nombre (1).atpack» se saltan
                 let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                if regex::Regex::new(r"(?i) \(\d+\)\.atpack$").unwrap().is_match(&name) {
+                if duplicate.is_match(&name) {
                     continue;
                 }
                 dfp.zips.push(open_zip(&p)?);
@@ -74,12 +75,13 @@ impl Dfp {
                 }
             }
         }
+        let stem_re = regex::Regex::new(r"^PIC[0-9A-Z]+$").unwrap();
         for d in &self.dirs {
             if let Ok(rd) = std::fs::read_dir(d.join("edc")) {
                 for e in rd.filter_map(|e| e.ok()) {
                     let p = e.path();
                     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                    if p.extension().is_some_and(|x| x == "PIC") && regex::Regex::new(r"^PIC[0-9A-Z]+$").unwrap().is_match(&stem) {
+                    if p.extension().is_some_and(|x| x == "PIC") && stem_re.is_match(&stem) {
                         out.insert(stem, p.display().to_string());
                     }
                 }

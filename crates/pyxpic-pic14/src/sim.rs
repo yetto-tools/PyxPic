@@ -251,8 +251,8 @@ impl Sim {
         let low = addr & 0x7F;
         match low {
             0x02 | 0x03 | 0x04 | 0x0A | 0x0B => low, // PCL, STATUS, FSR, PCLATH, INTCON en todos los bancos
-            0x70..=0x7F if self.common_ram => low, // RAM comun
-            0x70..=0x7F => addr & 0xFF,           // sin RAM comun: los bancos 2 y 3 repiten el 0 y el 1
+            0x70..=0x7F if self.common_ram => low,   // RAM comun
+            0x70..=0x7F => addr & 0xFF,              // sin RAM comun: los bancos 2 y 3 repiten el 0 y el 1
             // TMR0/OPTION_REG y PORTB/TRISB tambien estan en los bancos 2 y 3 (en el PIC16F72x, 186h es ANSELB: sin espejo en `core_only`)
             0x01 | 0x06 if !self.core_only => (addr & 0x80) | low,
             _ => addr & 0x1FF,

@@ -1251,8 +1251,20 @@ fn encode_like_pic_as(inst: Inst) -> Result<u16, crate::isa::EncodeError> {
 fn special_words(name: &str, env: &AsmEnv) -> u32 {
     let pb = env.page_bits();
     match name {
-        "BANKSEL" => if env.banks <= 2 { 1 } else { 2 },
-        "BANKISEL" => if env.banks <= 2 { 0 } else { 1 },
+        "BANKSEL" => {
+            if env.banks <= 2 {
+                1
+            } else {
+                2
+            }
+        }
+        "BANKISEL" => {
+            if env.banks <= 2 {
+                0
+            } else {
+                1
+            }
+        }
         "PAGESEL" => pb,
         _ => 1 + 2 * pb, // FCALL y LJMP: la pagina de destino, el salto y la pagina actual otra vez
     }

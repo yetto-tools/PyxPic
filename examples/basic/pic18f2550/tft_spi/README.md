@@ -4,7 +4,7 @@ Ejemplo en PyxPic BASIC para una pantalla ST7789 de 240 × 240 y siete pines. In
 
 ## Conexiones
 
-Vistas de montaje: [diagrama 1: PIC y pantalla](diagrama-pictografico.svg) y [diagrama 2: alimentación, reinicio y reloj](diagrama-alimentacion.svg).
+Vistas de montaje, según cómo se haga la conversión de nivel: [con módulo conversor de 4 canales](diagrama-conversor.svg) o [con divisores resistivos](diagrama-pictografico.svg).
 
 La tabla corresponde al PIC18F2550 **DIP de 28 patas**. La numeración física cambia en otros encapsulados.
 
