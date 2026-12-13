@@ -3,6 +3,12 @@ name = "pyxpic-pic18"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "PyxPic PIC18 backend: instruction set encoder (docs/plan-pic18.md)"
+description = "PyxPic PIC18 backend: code generator, instruction set and simulator (docs/plan-pic18.md)"
 
 [dependencies]
+pyxpic-ir = { path = "../pyxpic-ir" }
+pyxpic-device = { path = "../pyxpic-device" }
+
+[dev-dependencies]
+pyxpic-frontend = { path = "../pyxpic-frontend" }
+serde_json = "1"

@@ -287,6 +287,12 @@ dependencies = [
 [[package]]
 name = "pyxpic-pic18"
 version = "0.1.0"
+dependencies = [
+ "pyxpic-device",
+ "pyxpic-frontend",
+ "pyxpic-ir",
+ "serde_json",
+]
 
 [[package]]
 name = "quote"
