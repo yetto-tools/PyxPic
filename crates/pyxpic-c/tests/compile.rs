@@ -584,7 +584,7 @@ fn source_of(body: &str) -> String {
 #[test]
 fn programs_give_the_expected_bytes() {
     let mut wrong = Vec::new();
-    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24, &OLD_XC8, &ASM_INLINE]) {
+    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24, &OLD_XC8, &ASM_INLINE, &ARRAYS]) {
         let got = run(&ours(name, &source_of(body)), name);
         if &got != want {
             wrong.push(format!(
@@ -613,7 +613,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24, &OLD_XC8, &ASM_INLINE]).enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24, &OLD_XC8, &ASM_INLINE, &ARRAYS]).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -709,6 +709,57 @@ void main(void) {
 }
 "#,
     &[0x08, 0xFF, 0x00, 0x08],
+);
+
+/// Arreglos de elementos de varios bytes (#112): `uint16_t`, `int16_t`, `uint32_t` y `int8_t`, globales y locales, con inicializador, con indice
+/// variable, por puntero y con `sizeof`; tambien entra en la comparacion con XC8.
+const ARRAYS: (&str, &str, &[u8]) = (
+    "arreglos de varios bytes",
+    r#"
+uint16_t g[4] = {1000, 2, 65535, 300};
+int16_t s[3] = {-5, 200, -300};
+int8_t b[4] = {-1, 5, -128, 127};
+uint32_t w[2];
+uint8_t k;
+void part_global(void) {
+    OUT16(g[0]); OUT16(g[2]); OUT16(g[i_de(3)]);
+    g[1] = 513; OUT16(g[1]);
+    k = i_de(1); g[k] += 1000; OUT16(g[k]); g[k]++; OUT16(g[1]);
+}
+void part_signed(void) {
+    OUT16(s[0]); OUT16(s[2]); OUT(s[i_de(1)] > 100);
+    OUT16((uint16_t)(s[0] * 3));
+    OUT(b[0]); OUT(b[2]); OUT(b[i_de(3)]);
+}
+void part_long(void) {
+    w[1] = 0x12345678UL; OUT32(w[1]); w[0] = w[1] >> 4; OUT32(w[0]);
+}
+void part_local(void) {
+    uint16_t loc[3] = {7, 40000, 9};
+    uint16_t pl[2];
+    OUT16(loc[1]); loc[2] = loc[1] + loc[0]; OUT16(loc[2]);
+    pl[0] = 1; pl[1] = pl[0] + 0x1234; OUT16(pl[1]);
+}
+void part_pointer(void) {
+    uint16_t *p = g; p++; OUT16(*p); OUT16(p[2]);
+    OUT(sizeof(g)); OUT(sizeof(g[0])); OUT(sizeof(w) / sizeof(w[0]));
+    uint16_t sum = 0;
+    for (uint8_t i = 0; i < 4; i++) sum += g[i];
+    OUT16(sum);
+}
+void main(void) {
+    INIT();
+    part_global(); part_signed(); part_long(); part_local(); part_pointer();
+    FIN();
+}
+"#,
+    &[
+        0xE8, 0x03, 0xFF, 0xFF, 0x2C, 0x01, 0x01, 0x02, 0xE9, 0x05, 0xEA, 0x05, // global
+        0xFB, 0xFF, 0xD4, 0xFE, 0x01, 0xF1, 0xFF, 0xFF, 0x80, 0x7F, // con signo y int8_t
+        0x78, 0x56, 0x34, 0x12, 0x67, 0x45, 0x23, 0x01, // uint32_t
+        0x40, 0x9C, 0x47, 0x9C, 0x35, 0x12, // locales
+        0xEA, 0x05, 0x2C, 0x01, 0x08, 0x02, 0x02, 0xFD, 0x0A, // puntero, sizeof y suma
+    ],
 );
 
 /// Programa de `__bit` (#98): tambien entra en la comparacion con XC8.
@@ -866,7 +917,8 @@ fn unsupported_and_wrong_code_is_reported_with_its_line() {
         ("void main(void) { const char *p = \"a\"; p = p * 2; }", "PYC2024"),
         ("const char **p; void main(void) {}", "PYC2001"),
         ("const char *f(void); void main(void) {}", "PYC2001"),
-        ("uint16_t t[4]; void main(void) {}", "PYC2001"),
+        ("const uint16_t t[4] = {1, 2, 3, 4}; void main(void) {}", "PYC2001"),
+        ("uint16_t t[128]; void main(void) {}", "PYC2008"),
         ("void main(void) { asm(5); }", "PYC2001"),
         ("uint8_t x; void main(void) { x = x % 1.5; }", "PYC2004"),
         ("void main(void) { x = 1; }", "PYC2006"),

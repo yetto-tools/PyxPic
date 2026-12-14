@@ -51,7 +51,7 @@ pyxpic build programa.c -mcpu=16F887        # o un comentario // PIC: 16F887 en 
 pyxpic check programa.c
 ```
 
-**Admitido:** `char`, `short`, `int`, `long` (con y sin signo), `_Bool`, `<stdint.h>`, `enum`, `typedef`; variables globales, locales y `static`; arreglos de bytes (globales y locales) y tablas y cadenas `const` en la memoria de programa; punteros `const char *` y `const uint8_t *` a esas cadenas y tablas (como parámetro o variable: `*p`, `p[i]`, `p++`, `p + n`); funciones con parámetros y retorno; todos los operadores salvo los de punteros, con las promociones y conversiones de C; `if`, `for`, `while`, `do`, `switch`, `break`, `continue`, `return`; registros y bits de `<xc.h>`; `#pragma config`, `__interrupt()`, `__delay_ms`/`__delay_us`/`_delay`, `NOP`, `CLRWDT`, `SLEEP`, `di`, `ei`.
+**Admitido:** `char`, `short`, `int`, `long` (con y sin signo), `_Bool`, `<stdint.h>`, `enum`, `typedef`; variables globales, locales y `static`; arreglos globales y locales de enteros de 1, 2, 3 o 4 bytes por elemento (`uint16_t a[4]`, `int32_t`, `int8_t`; #112: inicializador, índice variable, `&a[i]`, `p = a`, `sizeof`; el arreglo entero cabe en 255 bytes, o sea 127 elementos de 2 bytes) y tablas y cadenas `const` en la memoria de programa; punteros `const char *` y `const uint8_t *` a esas cadenas y tablas (como parámetro o variable: `*p`, `p[i]`, `p++`, `p + n`); funciones con parámetros y retorno; todos los operadores salvo los de punteros, con las promociones y conversiones de C; `if`, `for`, `while`, `do`, `switch`, `break`, `continue`, `return`; registros y bits de `<xc.h>`; `#pragma config`, `__interrupt()`, `__delay_ms`/`__delay_us`/`_delay`, `NOP`, `CLRWDT`, `SLEEP`, `di`, `ei`.
 
 **Verificado contra XC8 4.00** (`crates/pyxpic-c/tests/compile.rs`): siete programas dan los mismos bytes compilados por los dos y ejecutados en el simulador, y las palabras de configuración coinciden. **No probado en hardware.**
 
@@ -69,7 +69,7 @@ También se compararon 296 programas de expresiones aleatorias: 293 iguales. En 
 
 **Biblioteca estándar y `float` (hechos):** `<string.h>`, `<stdlib.h>`, `<ctype.h>`, `<stdio.h>` (`printf`/`sprintf` expandidos al compilar, salida por `putch`, con `%f`), `<limits.h>`, `<math.h>` y `float`/`double` de 32 bits por software; ver `docs/biblioteca-c.md`.
 
-**Todavía no** (error con su línea): punteros a arreglos, funciones que devuelven un puntero a función, arreglos de más de un byte por elemento, varias dimensiones, punteros y arreglos de `float`. (Los enteros de 24 bits, `__int24`/`__uint24`, ya se admiten: #97; `long long` mide 32 bits, como en XC8 para estos PIC.) Tampoco `pyxpic memory` con `.c`.
+**Todavía no** (error con su línea): punteros a arreglos, funciones que devuelven un puntero a función, varias dimensiones, tablas `const` de más de un byte por elemento (`const uint16_t t[]`: quita el `const`), arreglos de más de 255 bytes, y los arreglos de punteros y de `float` (compilan, pero no tienen pruebas todavía). (Los enteros de 24 bits, `__int24`/`__uint24`, ya se admiten: #97; `long long` mide 32 bits, como en XC8 para estos PIC.) Tampoco `pyxpic memory` con `.c`.
 
 **`examples/c/dino.c`** (LCD por I2C, interrupción de Timer2, botones y EEPROM) jugado 720 ticks en el simulador muestra la misma pantalla compilado por PyxPic y por XC8, y guarda el mismo récord. PyxPic ocupa 2312 palabras y 114 bytes de RAM; XC8, 1613 y 121.
 
