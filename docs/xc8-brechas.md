@@ -18,11 +18,11 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | `__near`, `__far`, `__bank(n)`, `__section("x")`, `__attribute__((...))`, `__ram`, `__rom`, `__reentrant` | Aceptados **sin efecto** (como XC8 con `-maddrqual=ignore`, su valor por omisión) |
 | `__at(dir)` y `@ dir` en variables propias (variables absolutas) | Sí (escalares, arreglos y structs; comprobado contra XC8) |
 | `__eeprom` (escalares y arreglos) y `__EEPROM_DATA(...)` | Sí: el `.hex` sale **igual que el de XC8** (palabras desde 0x2100; las variables ordenadas por tamaño total descendente y, a igual tamaño, la declarada después primero; los bloques `__EEPROM_DATA` van antes) |
-| `__IDLOC(...)`, `__CONFIG(...)` (forma antigua de configuración) | **Falta** (`#pragma config` sí) |
+| `__IDLOC(...)`, `__CONFIG(...)` (forma antigua de configuración) | Hecho (#99): XC8 4.00 ya no los admite y da el aviso 1374 sin escribir nada; aquí se ignoran con el aviso `PYC2027` y compilan, como en XC8 (comprobado contra `xc8-cc`). Los fusibles van con `#pragma config` |
 | Duplicación de funciones llamadas desde `main` y desde la interrupción | Sí (`pyxpic_ir::duplicate`): la interrupción usa su copia, como XC8 |
 | Funciones con `...` (`<stdarg.h>`) | Hecho (#100): `va_list`, `va_start`, `va_arg`, `va_end`, `va_copy` con enteros y punteros a RAM (no float ni textos de la memoria de programa); la funcion variadica y quien la llama pueden estar en archivos distintos. Los argumentos de mas viajan por un area de RAM propia de cada funcion, del tamano de la llamada que mas bytes lleva |
 | `#pragma` de XC8 (`intrinsic`, `warning`, `inline`, `switch`, `psect`, `printf_check`...) | Los desconocidos pasan sin efecto; falta revisarlos uno a uno |
-| Macros predefinidas | Las habituales; falta compararlas con la lista de §5.14.2 |
+| Macros predefinidas | Comparadas con `xc8-cc -E -dM` (4.00): `__XC8_VERSION` (40000), `_XC8_MODE_`, `_HTC_EDITION_`, `_MPC_`, `_OMNI_CODE_`, `_HAS_INT24`, además de las habituales. Faltan las que salen del Device Pack (`_BANKCOUNT_`, `_GPRCOUNT_`, `_COMMON_SIZE_`, `_FLASH_WRITE_SIZE`...) y las de `__OPTIM_*` |
 | Ensamblador en línea | `asm("...")` por una rutina auxiliar (cuesta `CALL`+`RETURN`); **falta** nombrar variables de C desde el ensamblador (`_x`) |
 
 ## Biblioteca (Microchip Unified Standard Library)

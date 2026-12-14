@@ -58,6 +58,12 @@ fn predefined(o: &Options) -> Vec<String> {
         "__XC__=1",
         "__XC8=1",
         "__XC8__=1",
+        "__XC8_VERSION=40000",
+        "_XC8_MODE_=0",
+        "_HTC_EDITION_=0",
+        "_MPC_=1",
+        "_OMNI_CODE_=1",
+        "_HAS_INT24=1",
         "__PICC__=1",
         "__PICCPRO__=1",
         "__STDC__=1",
@@ -158,6 +164,10 @@ pub fn compile(name: &str, source: &str, options: &Options) -> Compilation {
     if diagnostics.iter().all(|d| d.warning) {
         let lowered = device_symbols(options).map_err(|message| Diagnostic { file: name.to_string(), line: 0, code: "PYC2022", message, warning: false }).and_then(|symbols| {
             let unit = parser::parse(&tokens)?;
+            for (file, line, feature) in &unit.ignored {
+                let message = format!("{feature} ya no se admite en XC8 y se ignora (usa #pragma config para los fusibles); XC8 da el aviso 1374");
+                diagnostics.push(Diagnostic { file: file.clone(), line: *line, code: "PYC2027", message, warning: true });
+            }
             let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
             for (setting, value, line) in &unit.config {
                 match seen.insert(setting, value) {
