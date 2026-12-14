@@ -324,4 +324,6 @@ pub struct Unit {
     pub enumerators: Vec<(String, Expr)>,
     /// `#pragma config NOMBRE = VALOR`, con su linea.
     pub config: Vec<(String, String, u32)>,
+    /// Construcciones que XC8 4.00 ya no admite y deja sin efecto con un aviso (`__IDLOC`, `__CONFIG`): (archivo, linea, nombre).
+    pub ignored: Vec<(String, u32, String)>,
 }

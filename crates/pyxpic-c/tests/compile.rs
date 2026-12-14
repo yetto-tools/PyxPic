@@ -584,7 +584,7 @@ fn source_of(body: &str) -> String {
 #[test]
 fn programs_give_the_expected_bytes() {
     let mut wrong = Vec::new();
-    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24]) {
+    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24, &OLD_XC8]) {
         let got = run(&ours(name, &source_of(body)), name);
         if &got != want {
             wrong.push(format!(
@@ -613,7 +613,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24]).enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24, &OLD_XC8]).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -665,6 +665,23 @@ void main(void) {
     ],
 );
 
+/// `__IDLOC` y `__CONFIG` (#99): XC8 4.00 los rechaza con el aviso 1374 y no escribe nada; las macros de version tambien entran en la comparacion.
+const OLD_XC8: (&str, &str, &[u8]) = (
+    "__IDLOC y __CONFIG",
+    r#"
+__IDLOC(1234);
+__CONFIG(0x3FF1);
+void main(void) {
+    INIT();
+    OUT16(__XC8_VERSION);
+    OUT(__XC8 + __XC);
+    OUT(_XC8_MODE_);
+    FIN();
+}
+"#,
+    &[0x40, 0x9C, 0x02, 0x00],
+);
+
 /// Programa de `__bit` (#98): tambien entra en la comparacion con XC8.
 const BITS: (&str, &str, &[u8]) = (
     "__bit",
@@ -687,6 +704,17 @@ void main(void) {
 "#,
     &[0, 1, 0, 1],
 );
+
+#[test]
+fn idloc_and_config_are_ignored_with_a_warning_like_xc8() {
+    let source = source_of(OLD_XC8.1);
+    let r = compile("t.c", &source, &options());
+    assert!(!r.has_errors(), "{:?}", r.diagnostics);
+    let ignored: Vec<_> = r.diagnostics.iter().filter(|d| d.warning && d.code == "PYC2027").collect();
+    assert_eq!(ignored.len(), 2, "{:?}", r.diagnostics);
+    assert!(ignored[0].message.starts_with("__IDLOC") && ignored[1].message.starts_with("__CONFIG"));
+    assert_eq!(run(&ours(OLD_XC8.0, &source), OLD_XC8.0), OLD_XC8.2);
+}
 
 #[test]
 fn xc8_bit_keeps_only_the_least_significant_bit_on_conversion() {

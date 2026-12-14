@@ -664,6 +664,15 @@ impl Parser<'_> {
         if self.eat(";") {
             return Ok(());
         }
+        if matches!(self.text(), "__IDLOC" | "__CONFIG") && self.at(1) == "(" {
+            // XC8 4.00 avisa "(1374) the compiler feature ... is no longer supported" y no escribe nada
+            let (file, line, name) = (self.t[self.i].file.to_string(), self.line(), self.text().to_string());
+            self.i += 1;
+            self.skip_group();
+            self.eat(";");
+            self.unit.ignored.push((file, line, name));
+            return Ok(());
+        }
         if self.text() == "__EEPROM_DATA" && self.at(1) == "(" {
             let line = self.line();
             self.i += 2;
