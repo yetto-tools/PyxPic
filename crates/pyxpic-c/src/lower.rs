@@ -894,7 +894,7 @@ impl Lower<'_> {
                 (self.str_space(&args[0]) == Some('m')).then(|| self.str_space(&args[1])).flatten().map(|b| format!("__{name}_{b}"))
             }
             ("strnlen", 2) => self.str_space(&args[0]).map(|a| format!("__strnlen_{a}")),
-            ("strtol" | "strtoul", 3) => self.str_space(&args[0]).map(|a| format!("__{name}_{a}")),
+            ("strtol" | "strtoul", 3) | ("strtod", 2) | ("atof", 1) => self.str_space(&args[0]).map(|a| format!("__{name}_{a}")),
             // strtok(NULL, ...) sigue con la cadena anterior: solo el conjunto de separadores dice la variante
             ("strtok", 2) => self.str_space(&args[1]).map(|b| format!("__strtok_{b}")),
             ("strcmp", 2) | ("strncmp", 3) => match (self.str_space(&args[0]), self.str_space(&args[1])) {
@@ -975,10 +975,10 @@ impl Lower<'_> {
                     next += 1;
                     // lo que la biblioteca no aplica es un error, nunca se descarta en silencio
                     if precision.is_some() && matches!(conv, b'd' | b'i' | b'u' | b'x' | b'X' | b'c' | b's') {
-                        return self.unsupported("la precision (.N) en printf fuera de %f");
+                        return self.unsupported("la precision (.N) en printf fuera de %f, %e y %g");
                     }
-                    if (width != 0 || flags != 0) && matches!(conv, b'c' | b's' | b'f') {
-                        return self.unsupported("el ancho y las banderas de printf en %c, %s y %f");
+                    if (width != 0 || flags != 0) && matches!(conv, b'c' | b's' | b'f' | b'e' | b'E' | b'g' | b'G') {
+                        return self.unsupported("el ancho y las banderas de printf en %c, %s, %f, %e y %g");
                     }
                     let cast = |t: CType| Expr { kind: ExprKind::Cast(t, Box::new(arg.clone())), line };
                     match conv {
@@ -1006,8 +1006,12 @@ impl Lower<'_> {
                             let a = cast(CType::Float);
                             self.expression(&call("__pr_float", vec![a, int(precision.unwrap_or(6))]))?;
                         }
-                        b'e' | b'g' => return self.unsupported("%e y %g en printf (usa %f)"),
-                        other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %f %%)", other as char)),
+                        b'e' | b'E' | b'g' | b'G' => {
+                            let a = cast(CType::Float);
+                            let f = if matches!(conv, b'e' | b'E') { "__pr_float_e" } else { "__pr_float_g" };
+                            self.expression(&call(f, vec![a, int(precision.unwrap_or(6)), int(i128::from(conv.is_ascii_uppercase()))]))?;
+                        }
+                        other => return self.error("PYC2024", format!("'{name}': el formato %{} no se admite (admite %d %i %u %x %X %c %s %f %e %g %%)", other as char)),
                     }
                 }
                 self.flush_text(&mut lit, line)?;
@@ -1756,6 +1760,7 @@ impl Lower<'_> {
         }
         let to_ptr = |t: CType| match t {
             CType::Int { bits, signed } => Some(CType::Ptr { bits, signed }),
+            CType::Float => Some(CType::FLOAT_PTR),
             CType::Ptr { bits, signed } => Some(CType::PtrPtr { bits, signed }),
             _ => None,
         };
@@ -1824,6 +1829,7 @@ impl Lower<'_> {
     fn pointee_size(&self, t: CType) -> u32 {
         match t {
             CType::StructPtr { id, .. } => self.struct_size(id).max(1),
+            CType::Ptr { bits: 0, .. } => 4,
             CType::Ptr { bits, .. } => (u32::from(bits) / 8).max(1),
             CType::PtrPtr { .. } => 2,
             _ => 1,
@@ -1834,6 +1840,7 @@ impl Lower<'_> {
     fn ptr_type_of(&self, t: CType) -> Result<CType> {
         match t {
             CType::Int { bits, signed } => Ok(CType::Ptr { bits, signed }),
+            CType::Float => Ok(CType::FLOAT_PTR),
             CType::Bool => Ok(CType::Ptr { bits: 8, signed: false }),
             CType::Struct { id, .. } => Ok(CType::StructPtr { id, size: self.struct_size(id) as u16 }),
             CType::Ptr { bits, signed } => Ok(CType::PtrPtr { bits, signed }),
@@ -2415,6 +2422,12 @@ impl Lower<'_> {
         // dentro (`a * 1.5` no es `a * 1`)
         if matches!(target, CType::Int { .. }) && target.bits() <= self.static_type(e).bits() && !has_float(e) && self.static_type(e) != CType::Float {
             match &e.kind {
+                // con un puntero de por medio, `p - q` y `p + n` se escalan por el tamano del dato: no se pueden hacer en el ancho del destino
+                ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, a, b)
+                    if [a, b].iter().any(|x| {
+                        let t = self.static_type(x);
+                        t.is_ptr() || matches!(t, CType::Text { .. })
+                    }) => {}
                 ExprKind::Binary(op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor), a, b) => {
                     let a = self.expression_as(a, target)?;
                     let a = self.operand(a, target)?;
@@ -2704,7 +2717,7 @@ impl Lower<'_> {
             ExprKind::Ident(name) => match self.lookup(name) {
                 Some(Symbol::Var(_, t)) | Some(Symbol::Const(_, t)) => *t,
                 Some(Symbol::Eeprom { elem, len: None, .. }) => *elem,
-                Some(Symbol::Array { elem, .. }) => CType::Ptr { bits: elem.bits(), signed: elem.signed() },
+                Some(Symbol::Array { elem, .. }) => CType::ptr_to_scalar(*elem).unwrap_or(CType::Ptr { bits: elem.bits(), signed: elem.signed() }),
                 _ => match self.symbols.registers.get(name) {
                     Some(r) if r.size == 2 => UINT,
                     Some(_) => UCHAR,
@@ -2718,7 +2731,7 @@ impl Lower<'_> {
                 },
                 _ => match self.static_type(base) {
                     CType::Text { signed } => CType::Int { bits: 8, signed },
-                    CType::Ptr { bits, signed } => CType::Int { bits, signed },
+                    t @ CType::Ptr { .. } => t.pointee().unwrap_or(INT),
                     CType::PtrPtr { bits, signed } => CType::Ptr { bits, signed },
                     _ => INT,
                 },
@@ -2762,6 +2775,7 @@ impl Lower<'_> {
             }
             ExprKind::Unary(UnaryKind::AddrOf, a) => match self.static_type(a) {
                 CType::Int { bits, signed } => CType::Ptr { bits, signed },
+                CType::Float => CType::FLOAT_PTR,
                 CType::Ptr { bits, signed } => CType::PtrPtr { bits, signed },
                 _ => CType::Ptr { bits: 8, signed: false },
             },
@@ -2792,7 +2806,7 @@ impl Lower<'_> {
             ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Rom { .. })) => return self.unsupported("usar una tabla const sin indice como valor (solo vale como puntero a texto)"),
             ExprKind::Ident(name) if matches!(self.lookup(name), Some(Symbol::Array { .. })) => {
                 let Some(Symbol::Array { index, elem, .. }) = self.lookup(name).cloned() else { unreachable!() };
-                let pt = CType::Ptr { bits: elem.bits(), signed: elem.signed() };
+                let pt = CType::ptr_to_scalar(elem).unwrap_or(CType::Ptr { bits: elem.bits(), signed: elem.signed() });
                 let dst = self.temp(pt);
                 self.emit(Inst::AddrOf { dst, target: AddrTarget::Array(index) });
                 Value::Op(Operand::Place(dst), pt)

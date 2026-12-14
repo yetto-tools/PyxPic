@@ -80,3 +80,81 @@ void __pr_float(float v, unsigned char decimals) {
         }
     }
 }
+
+/* Las `n` cifras significativas (1 a 9) de v > 0, redondeadas, en `out`; devuelve el exponente decimal de la primera. */
+static int8_t sigdigits(float v, uint8_t n, char *out) {
+    int8_t e = 0;
+    uint32_t m;
+    uint32_t limit = 1;
+    float scale = 1.0f;
+    uint8_t i;
+    while (v >= 100000000.0f) { v = v / 100000000.0f; e += 8; }
+    while (v >= 10.0f) { v = v / 10.0f; e++; }
+    while (v < 0.00000001f) { v = v * 100000000.0f; e -= 8; }
+    while (v < 1.0f) { v = v * 10.0f; e--; }
+    for (i = 1; i < n; i++) { scale = scale * 10.0f; limit = limit * 10; }
+    m = (uint32_t)(v * scale + 0.5f);
+    if (m >= limit * 10) { m = m / 10; e++; }
+    for (i = n; i > 0; i--) { out[i - 1] = '0' + (uint8_t)(m % 10); m = m / 10; }
+    return e;
+}
+
+/* nan e inf, y el signo; devuelve 1 si `v` ya quedo escrito (nan o inf) y deja en `*v` el valor absoluto */
+static uint8_t special(float *v) {
+    if (*v != *v) { __out('n'); __out('a'); __out('n'); return 1; }
+    if (*v < 0) { __out('-'); *v = -*v; }
+    if (*v > 3.4028234e38f) { __out('i'); __out('n'); __out('f'); return 1; }
+    return 0;
+}
+
+static void exponent(int8_t e, uint8_t upper) {
+    uint8_t a;
+    __out(upper ? 'E' : 'e');
+    if (e < 0) { __out('-'); a = (uint8_t)(-e); } else { __out('+'); a = (uint8_t)e; }
+    __out('0' + a / 10);
+    __out('0' + a % 10);
+}
+
+/* %e: d.ddde+XX con `decimals` cifras decimales (las cifras mas alla de la novena salen como ceros) */
+void __pr_float_e(float v, uint8_t decimals, uint8_t upper) {
+    char d[10];
+    int8_t e = 0;
+    uint8_t n = decimals >= 9 ? 9 : decimals + 1;
+    uint8_t i;
+    if (special(&v)) return;
+    if (v == 0) { for (i = 0; i < n; i++) d[i] = '0'; } else { e = sigdigits(v, n, d); }
+    __out(d[0]);
+    if (decimals) {
+        __out('.');
+        for (i = 1; i < n; i++) __out(d[i]);
+        for (i = n; i <= decimals; i++) __out('0');
+    }
+    exponent(e, upper);
+}
+
+/* %g: `prec` cifras significativas, en %e o en %f segun el exponente, sin ceros finales */
+void __pr_float_g(float v, uint8_t prec, uint8_t upper) {
+    char d[10];
+    int8_t e = 0;
+    uint8_t last;
+    uint8_t i;
+    if (prec == 0) prec = 1;
+    if (prec > 9) prec = 9;
+    if (special(&v)) return;
+    if (v == 0) { for (i = 0; i < prec; i++) d[i] = '0'; } else { e = sigdigits(v, prec, d); }
+    last = 0;
+    for (i = 0; i < prec; i++) if (d[i] != '0') last = i;
+    if (e < -4 || e >= (int8_t)prec) {
+        __out(d[0]);
+        if (last) { __out('.'); for (i = 1; i <= last; i++) __out(d[i]); }
+        exponent(e, upper);
+    } else if (e >= 0) {
+        for (i = 0; i <= (uint8_t)e; i++) __out(i < prec ? d[i] : '0');
+        if (last > (uint8_t)e) { __out('.'); for (i = (uint8_t)e + 1; i <= last; i++) __out(d[i]); }
+    } else {
+        __out('0');
+        __out('.');
+        for (i = 0; i < (uint8_t)(-e - 1); i++) __out('0');
+        for (i = 0; i <= last; i++) __out(d[i]);
+    }
+}

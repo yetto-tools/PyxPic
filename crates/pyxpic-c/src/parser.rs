@@ -377,7 +377,7 @@ impl Parser<'_> {
             CType::Int { bits, signed } => CType::Ptr { bits, signed },
             CType::Void => CType::Ptr { bits: 8, signed: false },
             CType::Struct { id, size } => CType::StructPtr { id, size },
-            CType::Float => return self.unsupported("punteros a float"),
+            CType::Float => CType::FLOAT_PTR,
             _ => return self.unsupported("punteros a _Bool"),
         })
     }
