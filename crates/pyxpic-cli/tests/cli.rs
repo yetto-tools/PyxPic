@@ -25,19 +25,6 @@ fn text(o: &Output) -> String {
 }
 
 #[test]
-fn asm_warns_when_numeric_config_value_is_truncated() {
-    let dir = tmp("config-warning");
-    let source = dir.join("config.s");
-    let output = dir.join("config.hex");
-    std::fs::write(&source, "PROCESSOR 16F887\nCONFIG WRT = 0x100\nPSECT test,class=CODE,delta=2,abs\n nop\nEND\n").unwrap();
-    let result = pyxpic(&root(), &["asm", source.to_str().unwrap(), "-o", output.to_str().unwrap()]);
-    assert!(result.status.success(), "{}", text(&result));
-    assert!(text(&result).contains("warning[ASMW001]") && text(&result).contains("se usa 0"), "{}", text(&result));
-    let image = Image::from_intel_hex(&std::fs::read_to_string(output).unwrap()).unwrap();
-    assert_eq!(image.get(0x2008), Some(0x39ff));
-}
-
-#[test]
 fn pic_as_blink_matches_native_assembler_when_xc8_and_dfp_are_configured() {
     let (Ok(pic_as), Ok(dfp)) = (std::env::var("PYXPIC_TEST_PIC_AS"), std::env::var("PYXPIC_TEST_XC8_DFP")) else {
         eprintln!("comparación XC8 omitida: configurar PYXPIC_TEST_PIC_AS y PYXPIC_TEST_XC8_DFP");
@@ -113,26 +100,6 @@ fn pic_as_numeric_config_values_match_when_xc8_is_configured() {
             assert_eq!(read(&official).get(*address), read(&native).get(*address), "{field}={value}");
         }
     }
-}
-
-#[test]
-fn disasm_pic_as_preserves_program_gaps_and_configuration_words() {
-    let dir = tmp("disasm-pic-as");
-    let src = dir.join("source.hex");
-    let asm = dir.join("disassembled.s");
-    let out = dir.join("reassembled.hex");
-    let mut image = Image::new();
-    for (address, word) in [(0, 0x3001), (1, 0x0061), (0x10, 0x3fff), (0x2007, 0x20d4)] {
-        image.set(address, word).unwrap();
-    }
-    std::fs::write(&src, image.to_intel_hex(16)).unwrap();
-    let dis = pyxpic(&root(), &["disasm", src.to_str().unwrap(), "--pic-as"]);
-    assert!(dis.status.success(), "{}", text(&dis));
-    std::fs::write(&asm, dis.stdout).unwrap();
-    let assembled = pyxpic(&root(), &["asm", asm.to_str().unwrap(), "-o", out.to_str().unwrap()]);
-    assert!(assembled.status.success(), "{}", text(&assembled));
-    let roundtrip = Image::from_intel_hex(&std::fs::read_to_string(out).unwrap()).unwrap();
-    assert_eq!(roundtrip, image);
 }
 
 #[test]
@@ -303,72 +270,6 @@ fn removed_aliases_point_to_the_single_name() {
 }
 
 // ---- ensamblador ---------------------------------------------------------------------------------------
-
-#[test]
-fn asm_reproduces_the_proteus_verified_hex_byte_for_byte() {
-    // el dispositivo sale de la directiva PROCESSOR; los vectores se fijan con las opciones del enlazador de pic-as
-    let out = tmp("asm").join("blink_rd0.hex");
-    let o = pyxpic(&root(), &["asm", "examples/asm/gpio/blink_rd0.s", "-Wl,-presetVec=0h,-pintentry=4h", "-o", out.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", text(&o));
-    // el repositorio guarda los .hex con los saltos del sistema (Git los convierte con * text=auto): se compara sin ellos
-    let made = std::fs::read_to_string(&out).unwrap().replace("\r\n", "\n");
-    let verified = std::fs::read_to_string(root().join("examples/hex/blink_rd0.hex")).unwrap().replace("\r\n", "\n");
-    assert_eq!(made, verified);
-}
-
-#[test]
-fn asm_lists_and_reports_errors_with_location() {
-    let dir = tmp("asmerr");
-    let good = dir.join("g.s");
-    std::fs::write(
-        &good,
-        "PSECT t,class=CODE,delta=2,abs
-    movlw 0x2A
-",
-    )
-    .unwrap();
-    let o = pyxpic(&root(), &["asm", good.to_str().unwrap(), "-o", dir.join("g.hex").to_str().unwrap(), "--listing"]);
-    assert!(o.status.success() && text(&o).contains("0000 302A      movlw 0x2A"), "{}", text(&o));
-    let bad = dir.join("b.s");
-    std::fs::write(
-        &bad,
-        "PSECT t,class=CODE,delta=2,abs
-    MOVLB 1
-    MOVLW 999
-",
-    )
-    .unwrap();
-    let o = pyxpic(&root(), &["asm", bad.to_str().unwrap(), "-Wl,--fixupoverflow=error", "-o", dir.join("b.hex").to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(1));
-    let t = text(&o);
-    assert!(t.contains(":2:5: error[ASM002]") && t.contains(":3:11: error[ASM004]"), "{t}");
-    assert!(!dir.join("b.hex").exists());
-}
-
-#[test]
-fn asm_takes_the_device_from_mcpu_and_rejects_a_wrong_processor() {
-    let dir = tmp("asmcpu");
-    let f = dir.join("c.s");
-    std::fs::write(
-        &f,
-        "#include <xc.inc>
-CONFIG WDTE = OFF
-PSECT code,abs
-    bsf STATUS,STATUS_RP0_POSN
-",
-    )
-    .unwrap();
-    let hex = dir.join("c.hex");
-    let o = pyxpic(&root(), &["asm", f.to_str().unwrap(), "-mcpu=16F887", "-o", hex.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", text(&o));
-    // sin dispositivo, xc.inc no se puede incluir
-    let o = pyxpic(&root(), &["asm", f.to_str().unwrap(), "-o", hex.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(text(&o).contains("dispositivo"), "{}", text(&o));
-    // un dispositivo sin Device Pack se dice con claridad
-    let o = pyxpic(&root(), &["asm", f.to_str().unwrap(), "-mcpu=16F999", "-o", hex.to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains("desconocido"), "{}", text(&o));
-}
 
 // ---- configuracion por nombre (#33) -----------------------------------------------------------------
 
@@ -1071,40 +972,6 @@ fn the_ram_the_compiler_can_use_comes_from_each_device_pack() {
 }
 
 #[test]
-fn c_files_are_preprocessed_checked_and_built() {
-    let dir = tmp("c");
-    let file = dir.join("blink.c");
-    std::fs::write(
-        &file,
-        "// PIC: 16F887\n#include <xc.h>\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#define LED PORTDbits.RD0\nvoid main(void) { TRISD = 0; while (1) { LED ^= 1; } }\n",
-    )
-    .unwrap();
-    let path = file.to_str().unwrap();
-    let o = pyxpic(&root(), &["cpp", path, "-mcpu=16F887"]);
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("PORTDbits.RD0 ^= 1;"), "{}", &text(&o)[text(&o).len().saturating_sub(300)..]);
-    let o = pyxpic(&root(), &["cpp", path]);
-    assert_eq!(o.status.code(), Some(1), "sin dispositivo no hay <xc.h>: {}", text(&o));
-    // el PIC sale del comentario `// PIC:`
-    let o = pyxpic(&root(), &["check", path]);
-    assert!(o.status.success() && text(&o).contains(": ok"), "{}", text(&o));
-    let hex = dir.join("blink.hex");
-    let o = pyxpic(&root(), &["build", path, "-o", hex.to_str().unwrap()]);
-    assert!(o.status.success() && text(&o).contains("Compilacion completada"), "{}", text(&o));
-    let image = Image::from_intel_hex(&std::fs::read_to_string(&hex).unwrap()).unwrap();
-    // la configuracion como en XC8: lo que no se pide queda en 1
-    assert_eq!(image.get(0x2007), Some(0x2FF4));
-    // un error de C sale con su linea, en texto y en JSON, y no se escribe nada
-    std::fs::write(&file, "// PIC: 16F887\n#include <xc.h>\nvoid main(void) {\n    unsigned char ***f;\n}\n").unwrap();
-    let broken = dir.join("broken.hex");
-    let o = pyxpic(&root(), &["build", path, "-o", broken.to_str().unwrap()]);
-    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains(":4:1: error[PYC2001]") && !broken.exists(), "{}", text(&o));
-    let o = pyxpic(&root(), &["check", path, "--format", "json"]);
-    assert!(text(&o).contains("\"PYC2001\"") && text(&o).contains("\"ok\": false"), "{}", text(&o));
-}
-
-#[test]
 fn from_mpasm_converts_to_the_same_image_as_the_hand_written_pic_as() {
     let dir = tmp("from-mpasm");
     // MPASM: 10 es hexadecimal (0x10), .10 y d'10' son decimales; los nombres de configuracion llevan guion bajo
@@ -1198,35 +1065,6 @@ fn build_emit_asm_matches_pic_as_when_xc8_and_dfp_are_configured() {
     assert_eq!(read(&hex), read(&official));
 }
 
-/// `--emit elf` escribe un objeto ELF con la imagen y los simbolos, para Python, C y ensamblador; sin `--debug` no deja el `.pyxpicdbg`.
-#[test]
-fn emit_elf_writes_an_object_for_every_language() {
-    let dir = tmp("elf");
-    let check = |hex: &Path, symbol: &str| {
-        let elf = std::fs::read(hex.with_extension("elf")).expect("se escribio el .elf");
-        assert_eq!(&elf[..4], b"\x7fELF");
-        assert!(elf.windows(symbol.len()).any(|w| w == symbol.as_bytes()), "falta el simbolo {symbol}");
-        assert!(!hex.with_extension("pyxpicdbg").exists(), "sin --debug no se deja el .pyxpicdbg");
-    };
-    let hex = dir.join("blink.hex");
-    let o = pyxpic(&root(), &["build", "examples/python/gpio/blink.py", "--emit", "elf", "-o", hex.to_str().unwrap()]);
-    assert!(o.status.success() && text(&o).contains("objeto ELF"), "{}", text(&o));
-    check(&hex, "main");
-    let c = dir.join("led.c");
-    std::fs::write(&c, "// PIC: 16F887\n#include <xc.h>\nuint8_t contador;\nvoid main(void) { TRISD = 0; while (1) { contador++; PORTD = contador; } }\n").unwrap();
-    let hex = dir.join("led.hex");
-    let o = pyxpic(&root(), &["build", c.to_str().unwrap(), "--emit", "elf", "-o", hex.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", text(&o));
-    check(&hex, "contador");
-    let hex = dir.join("asm.hex");
-    let o = pyxpic(&root(), &["asm", "examples/asm/gpio/blink_rd0.s", "-Wl,-presetVec=0h,-pintentry=4h", "--emit", "elf", "-o", hex.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", text(&o));
-    assert_eq!(&std::fs::read(hex.with_extension("elf")).unwrap()[..4], b"\x7fELF");
-}
-
-const LINK_SHARED: &str = "#ifndef SHARED_H\n#define SHARED_H\n#include <stdint.h>\nextern uint8_t counter;\nextern uint8_t table[8];\nstruct Pt { uint8_t x; uint8_t y; };\nextern struct Pt origin;\nuint8_t add(uint8_t a, uint8_t b);\nvoid bump(struct Pt *p);\n#endif\n";
-const LINK_LIB: &str = "// PIC: 16F887\n#include <xc.h>\n#include \"shared.h\"\nuint8_t counter = 5;\nuint8_t table[8];\nstruct Pt origin = {1, 2};\nstatic uint8_t helper(uint8_t v) { return v + 1; }\nuint8_t add(uint8_t a, uint8_t b) { return helper(a + b) - 1; }\nvoid bump(struct Pt *p) { p->x++; p->y += 2; counter++; }\n";
-const LINK_MAIN: &str = "// PIC: 16F887\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF\n#include <xc.h>\n#include \"shared.h\"\nstatic uint8_t helper(uint8_t v) { return v * 2; }\nvoid main(void) {\n    TRISD = 0;\n    table[3] = add(2, 3);\n    bump(&origin);\n    PORTD = counter + table[3] + origin.x + origin.y + helper(1);\n    for (;;) {}\n}\n";
 
 /// Corre la CLI en `dir` con los Device Packs del repositorio.
 fn linkrun(dir: &Path, args: &[&str]) -> Output {
@@ -1243,110 +1081,6 @@ fn run_until_idle(hex: &Path) -> u8 {
         s.step();
     }
     s.read(0x08)
-}
-
-/// `build -c` + `link` (y `build a.c b.c`) dan el mismo programa, y ese programa se comporta como si fuera un solo archivo: una variable, un
-/// arreglo y un struct compartidos con `extern`, una funcion de otro archivo, y dos `static` con el mismo nombre que no chocan.
-#[test]
-fn link_joins_separately_compiled_c_files() {
-    let dir = tmp("link");
-    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
-        std::fs::write(dir.join(name), text).unwrap();
-    }
-    let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
-    for (c, o) in [("lib.c", "lib.o"), ("main.c", "main.o")] {
-        let out = linkrun(&dir, &["build", "-c", c, "-o", o]);
-        assert!(out.status.success(), "{}", text(&out));
-    }
-    let linked = at("linked.hex");
-    let out = linkrun(&dir, &["link", "main.o", "lib.o", "-o", &linked]);
-    assert!(out.status.success() && text(&out).contains("Enlace completado"), "{}", text(&out));
-    // counter 6 + table[3] 5 + origin.x 2 + origin.y 4 + helper(1) = 2
-    assert_eq!(run_until_idle(Path::new(&linked)), 19);
-    let direct = at("direct.hex");
-    let out = linkrun(&dir, &["build", "main.c", "lib.c", "-o", &direct]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(std::fs::read_to_string(&linked).unwrap(), std::fs::read_to_string(&direct).unwrap());
-}
-
-#[test]
-fn link_reports_undefined_duplicate_and_mismatched_symbols() {
-    let dir = tmp("link-errors");
-    std::fs::write(dir.join("shared.h"), LINK_SHARED).unwrap();
-    std::fs::write(dir.join("main.c"), LINK_MAIN).unwrap();
-    std::fs::write(dir.join("lib.c"), LINK_LIB).unwrap();
-    std::fs::write(dir.join("dup.c"), "// PIC: 16F887\n#include <xc.h>\nunsigned char counter = 1;\nunsigned char add(unsigned char a, unsigned char b) { return 0; }\n").unwrap();
-    std::fs::write(dir.join("bad.c"), "// PIC: 16F887\n#include <xc.h>\nextern int counter;\nunsigned char add(unsigned char a);\nvoid g(void) { add(1); }\n").unwrap();
-    for c in ["lib.c", "main.c", "dup.c", "bad.c"] {
-        let out = linkrun(&dir, &["build", "-c", c]);
-        assert!(out.status.success(), "{c}: {}", text(&out));
-    }
-    // falta la definicion
-    let out = linkrun(&dir, &["link", "main.o", "-o", "x.hex"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out).contains("simbolo sin definir 'add'"), "{}", text(&out));
-    // definido dos veces
-    let out = linkrun(&dir, &["link", "main.o", "lib.o", "dup.o", "-o", "x.hex"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out).contains("simbolo duplicado 'counter'"), "{}", text(&out));
-    // tipos distintos entre la declaracion y la definicion
-    let out = linkrun(&dir, &["link", "main.o", "lib.o", "bad.o", "-o", "x.hex"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out).contains("otro tipo") || text(&out).contains("otros parametros"), "{}", text(&out));
-}
-
-/// `objdump` muestra los simbolos de un objeto y `--pretty` escribe el mismo objeto con sangria (que se enlaza igual).
-#[test]
-fn objdump_lists_symbols_and_pretty_objects_still_link() {
-    let dir = tmp("objdump");
-    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
-        std::fs::write(dir.join(name), text).unwrap();
-    }
-    assert!(linkrun(&dir, &["build", "-c", "lib.c", "-o", "lib.o", "--pretty"]).status.success());
-    assert!(linkrun(&dir, &["build", "-c", "main.c", "-o", "main.o"]).status.success());
-    assert!(std::fs::read_to_string(dir.join("lib.o")).unwrap().contains("\n  \"format\""));
-    let dump = pyxpic(&dir, &["objdump", "lib.o"]);
-    let out = text(&dump);
-    assert!(dump.status.success() && out.contains("Exporta (5)") && out.contains("function   add") && out.contains("Importa") && out.contains("fn bump"), "{out}");
-    let linked = linkrun(&dir, &["link", "main.o", "lib.o", "-o", "x.hex"]);
-    assert!(linked.status.success(), "{}", text(&linked));
-}
-
-/// Un `pyxpic.toml` con `sources` compila y enlaza todos los `.c` del programa, se pida el principal o cualquiera de los otros.
-#[test]
-fn project_sources_build_a_multi_file_c_program() {
-    let dir = tmp("project-sources");
-    for (name, text) in [("shared.h", LINK_SHARED), ("lib.c", LINK_LIB), ("main.c", LINK_MAIN)] {
-        std::fs::write(dir.join(name), text).unwrap();
-    }
-    std::fs::write(dir.join("pyxpic.toml"), "[project]\nmain = \"main.c\"\nsources = [\"*.c\"]\n").unwrap();
-    for (i, args) in [vec!["build", "-o", "a.hex"], vec!["build", "main.c", "-o", "b.hex"], vec!["build", "lib.c", "-o", "c.hex"]].into_iter().enumerate() {
-        let out = linkrun(&dir, &args);
-        assert!(out.status.success(), "{args:?}: {}", text(&out));
-        assert!(text(&out).contains("Programa:"), "{}", text(&out));
-        let hex = dir.join(["a.hex", "b.hex", "c.hex"][i]);
-        assert_eq!(run_until_idle(&hex), 19, "{args:?}");
-    }
-}
-
-#[test]
-fn project_sources_build_a_multi_file_pic_as_program() {
-    let dir = tmp("project-asm-sources");
-    std::fs::write(dir.join("lib.s"), "PSECT lib_code,class=CODE,delta=2\nlib_label:\n    nop\n").unwrap();
-    std::fs::write(dir.join("main.s"), "PSECT resetVec,class=CODE,delta=2,abs\nresetVec:\n    call lib_label\n    goto resetVec\n").unwrap();
-    std::fs::write(
-        dir.join("pyxpic.toml"),
-        format!(
-            "[project]\nmain = \"main.s\"\nsources = [\"lib.s\"]\ndevices_dir = {:?}\n\n[target.x]\ndevice = \"PIC16F887\"\nclock = \"External 16MHz\"\noutput = \"build/asm.hex\"\n",
-            root().join("devices").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
-        ),
-    )
-    .unwrap();
-    let check = pyxpic(&dir, &["project", "check"]);
-    assert!(check.status.success(), "{}", text(&check));
-    let build = pyxpic(&dir, &["build"]);
-    assert!(build.status.success(), "{}", text(&build));
-    assert!(dir.join("build/asm.hex").is_file());
 }
 
 /// Un puntero a una funcion de otro archivo: el numero lo asigna el enlace, y la tabla de `lib.c` apunta a funciones de `main.c`.
@@ -1380,40 +1114,6 @@ fn run_putch(hex: &Path, want: usize) -> String {
         }
     }
     out
-}
-
-/// La biblioteca de C (string.h, stdlib.h, ctype.h, stdio.h) se enlaza sola y hace lo que dice C; printf y sprintf se expanden al compilar.
-#[test]
-fn the_c_library_links_itself_and_behaves() {
-    let dir = tmp("stdlib");
-    std::fs::write(
-        dir.join("main.c"),
-        r#"// PIC: 16F887
-#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF, LVP = OFF
-#include <xc.h>
-#include <string.h>
-#include <stdlib.h>
-#include <ctype.h>
-#include <stdio.h>
-void putch(char c) { PORTD = c; PORTC ^= 1; }
-void main(void) {
-    char buf[20];
-    TRISC = 0; TRISD = 0; PORTC = 0; ANSEL = 0; ANSELH = 0;
-    printf("n=%d x=%02X s=%s|%5u|%-4d|%ld\n", -42, 0xAB, "ok", 123, 7, 100000L);
-    strcpy(buf, "abc"); strcat(buf, "de");
-    printf("%d %d\n", strlen(buf), strcmp(buf, "abd"));
-    sprintf(buf, "%u-%c", 7, 'z'); puts(buf);
-    printf("%d %d %c\n", atoi("-77"), abs(-5), toupper('q'));
-    itoa(buf, 255, 16); printf("%s\n", buf);
-    for (;;) {}
-}
-"#,
-    )
-    .unwrap();
-    let out = linkrun(&dir, &["build", "main.c", "-o", "x.hex"]);
-    assert!(out.status.success(), "{}", text(&out));
-    let want = "n=-42 x=AB s=ok|  123|7   |100000\n5 -1\n7-z\n-77 5 Q\nff\n";
-    assert_eq!(run_putch(&dir.join("x.hex"), want.len()), want);
 }
 
 /// `printf("%f")` en el simulador (arrastra la biblioteca de float completa: unas 7300 palabras de las 8192 del 16F887).

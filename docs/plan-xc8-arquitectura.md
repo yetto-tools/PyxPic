@@ -1,5 +1,9 @@
 # Arquitectura de XC8 y plan de PyxPic para alinearse con ella
 
+> **Cambio de rumbo (2026-12-14): el C y el ensamblador PIC-AS se compilan siempre con `xc8-cc` y `pic-as` de Microchip, instalados en el equipo.**
+> `pyxpic` los ejecuta (`build`, `check`, `cpp`, `asm`, `link`, `objdump`) y muestra sus mensajes; ya no compila C ni ensamblador por su cuenta. Solo Python y BASIC se compilan con PyxPic.
+> Este documento describe el compilador propio que se hizo antes: se conserva como referencia de cómo funciona XC8 y de lo que se probó, pero `pyxpic` ya no lo usa para C/ASM.
+
 Fuente: guía del compilador XC8 4.00 (DS-50002737L, caps. 4, 5.3-5.15, 7), `xc8-cc -v` y `-S` sobre el 16F887. Complementa `docs/xc8-brechas.md`.
 Objetivo: dejar de añadir casos sueltos y crecer sobre un modelo con las mismas piezas que XC8.
 
