@@ -766,8 +766,9 @@ impl Lower<'_> {
     }
 
     fn array(&mut self, v: &VarDecl, name: String, size: Option<&Expr>) -> Result<Symbol> {
-        if v.ty.bits() > 8 {
-            return self.unsupported("arreglos de elementos de mas de un byte");
+        let width = v.ty.size().max(1) as usize;
+        if v.is_const && width > 1 {
+            return self.unsupported("tablas const de elementos de mas de un byte (quita el const)");
         }
         let mut relocs: Vec<(usize, usize)> = Vec::new();
         let values: Option<Vec<u8>> = match &v.init {
@@ -777,11 +778,15 @@ impl Lower<'_> {
                 for e in list {
                     if let Some(n) = self.func_name_of(e) {
                         relocs.push((out.len(), self.func_index(&n)?));
-                        out.push(0);
+                        out.resize(out.len() + width, 0);
                         continue;
                     }
                     match self.evaluate(e)? {
-                        Some(x) => out.push(self.constant_as(x, v.ty) as u8),
+                        // el elemento en pequeno endian: el byte bajo primero, como el resto de la RAM
+                        Some(x) => {
+                            let bits = self.constant_as(x, v.ty);
+                            out.extend((0..width).map(|k| (bits >> (8 * k)) as u8));
+                        }
                         None => return self.error("PYC2007", format!("los valores de '{}' tienen que ser constantes", v.name)),
                     }
                 }
@@ -802,23 +807,24 @@ impl Lower<'_> {
             (Some(n), Some(values)) => {
                 // `char s[3] = "abc";` es valido: se pierde el 0 final
                 let is_string = matches!(v.init, Some(Initializer::Expr(_)));
-                if (values.len() as i128) > n + i128::from(is_string) {
+                if (values.len() / width) as i128 > n + i128::from(is_string) {
                     return self.error("PYC2008", format!("'{}' tiene mas valores que elementos", v.name));
                 }
                 n
             }
             (Some(n), None) => n,
-            (None, Some(values)) => values.len() as i128,
+            (None, Some(values)) => (values.len() / width) as i128,
             (None, None) => return self.error("PYC2008", format!("'{}' no tiene tamaño", v.name)),
         };
-        let max = if v.is_const { 256 } else { 255 };
+        // el arreglo entero cabe en 255 bytes (el indice del backend es de un byte)
+        let max = if v.is_const { 256 } else { 255 } / width as i128;
         if !(1..=max).contains(&len) {
-            return self.error("PYC2008", format!("'{}': un arreglo tiene de 1 a {max} elementos", v.name));
+            return self.error("PYC2008", format!("'{}': un arreglo de {width} byte(s) por elemento tiene de 1 a {max} elementos", v.name));
         }
         let len = len as usize;
         let mut values = values;
         if let Some(values) = &mut values {
-            values.resize(len, 0);
+            values.resize(len * width, 0);
         }
         if v.is_const && !relocs.is_empty() {
             return self.unsupported("tablas const de punteros a funcion (quita el const)");
@@ -827,7 +833,7 @@ impl Lower<'_> {
             self.module.roms.push((name, values.unwrap_or_else(|| vec![0; len])));
             Ok(Symbol::Rom { index: self.module.roms.len() - 1, elem: v.ty, len })
         } else {
-            self.module.arrays.push((name, len));
+            self.module.arrays.push((name, len * width));
             self.module.array_inits.push(values.unwrap_or_default());
             let index = self.module.arrays.len() - 1;
             for (offset, func) in relocs {
@@ -1307,14 +1313,12 @@ impl Lower<'_> {
                 (Symbol::Struct { array, id, count }, SymKind::Array, array)
             }
             (_, Some(size)) => {
-                if v.ty.bits() > 8 {
-                    return self.unsupported("arreglos de elementos de mas de un byte");
-                }
+                let width = v.ty.size().max(1) as usize;
                 let len = match size {
                     Some(e) => self.constant_int(e, "el tamaño de un arreglo")? as usize,
-                    None => 255,
+                    None => 255 / width,
                 };
-                self.module.arrays.push((v.name.clone(), len));
+                self.module.arrays.push((v.name.clone(), len * width));
                 self.module.array_inits.push(Vec::new());
                 let index = self.module.arrays.len() - 1;
                 (Symbol::Array { index, elem: v.ty, len }, SymKind::Array, index)
@@ -1677,6 +1681,15 @@ impl Lower<'_> {
                 }
                 if let ExprKind::Ident(name) = &base.kind {
                     match self.lookup(name).cloned() {
+                        Some(Symbol::Array { index: array, elem, len }) if elem.size() > 1 => {
+                            // elementos de varios bytes: la posicion es indice * tamano, y se lee o escribe de a un byte
+                            self.index(index, len)?;
+                            let i = self.expression(index)?;
+                            self.type_of_value(i)?;
+                            let zero = Loc::Arr { array, index: Operand::Const { value: 0, ty: ir_type(UCHAR) } };
+                            let loc = self.loc_scaled(zero, i, elem.size())?;
+                            return Ok(LValue::Mem { loc, ty: elem });
+                        }
                         Some(Symbol::Array { index: array, elem, len }) => {
                             let index = self.index(index, len)?;
                             return Ok(LValue::Element { array, index, elem });
@@ -3310,13 +3323,20 @@ impl Lower<'_> {
             if values.len() > len {
                 return self.error("PYC2008", format!("'{}' tiene mas valores que elementos", v.name));
             }
+            let elem = v.ty;
+            let width = elem.size().max(1) as usize;
             for k in 0..len {
                 let value = match values.get(k) {
-                    Some(e) => self.expression_as(e, UCHAR)?,
-                    None => Value::Const(0, UCHAR),
+                    Some(e) => self.expression_as(e, elem)?,
+                    None => Value::Const(0, elem),
                 };
-                let value = self.operand(value, UCHAR)?;
-                self.emit(Inst::ArrSet { arr: array, index: Operand::Const { value: k as i128, ty: ir_type(UCHAR) }, value });
+                if width == 1 {
+                    let value = self.operand(value, UCHAR)?;
+                    self.emit(Inst::ArrSet { arr: array, index: Operand::Const { value: k as i128, ty: ir_type(UCHAR) }, value });
+                } else {
+                    let loc = Loc::Arr { array, index: Operand::Const { value: (k * width) as i128, ty: ir_type(UCHAR) } };
+                    self.loc_store(loc, elem, value)?;
+                }
             }
             return Ok(());
         }
