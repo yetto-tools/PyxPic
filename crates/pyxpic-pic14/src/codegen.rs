@@ -15,7 +15,7 @@ use pyxpic_ir::ir::{
     SpiCall, SpiOp, Terminator, TimerCall, TimerId, TimerOp, TimerStart, Type, UartCall, UartOp, UnaryOp,
 };
 
-use crate::asm::{assemble_fragment, AsmError, FragItem};
+use crate::asm::{assemble_fragment_with, AsmError, FragItem};
 use crate::debuginfo::{DebugFunction, DebugInfo, DebugVariable, LineRange, VariableKind};
 use crate::hex::Image;
 use crate::isa::{
@@ -513,7 +513,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
                 fixed_blocks.push((b, a, n));
                 globals.push(Some(b));
             }
-            None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name))))),
+            None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name) || mentions(t, &format!("_{}", g.name)))))),
         }
     }
     let used_arrays = used_arrays(m, live, &asm_texts);
@@ -860,6 +860,10 @@ struct Gen<'a> {
     al: Alloc,
     asm: Asm,
     fn_labels: HashMap<usize, Label>,
+    /// Cuantos `asm("...")` en linea se llevan expandidos: da etiquetas distintas a cada sitio (una funcion duplicada se expande dos veces).
+    inline_sites: usize,
+    /// La instruccion que sigue es otro `asm("...")` en linea: el banco que deja este sigue seleccionado, como en XC8.
+    keep_bank: bool,
     isr_ctx: HashSet<usize>,
     /// La interrupcion (o algo que llama) usa arreglos: su prologo guarda FSR y su epilogo lo restaura.
     saves_fsr: bool,
@@ -1289,6 +1293,9 @@ impl<'a> Gen<'a> {
 
     fn call_inst(&mut self, dst: Option<Place>, func: usize, args: &[Operand]) -> Result<(), CodegenError> {
         let callee = &self.m.functions[func];
+        if callee.asm.as_ref().is_some_and(|a| a.inline) {
+            return self.inline_asm(func);
+        }
         for (i, a) in args.iter().enumerate() {
             let slot = self.al.locals[&func][i];
             let n = size(callee.locals[i].ty)?;
@@ -1699,28 +1706,136 @@ impl<'a> Gen<'a> {
 
     /// Cuerpo de una funcion `@asm_function`: se ensambla en su sitio con los parametros y los globales por nombre.
     fn asm_function(&mut self, fi: usize) -> Result<(), CodegenError> {
+        let a = self.m.functions[fi].asm.as_ref().expect("funcion de ensamblador");
+        let frag = self.assemble_asm(fi, &a.text)?;
+        let name = self.m.functions[fi].name.clone();
+        let labels: BTreeMap<u32, Label> = frag.targets.iter().map(|&t| (t, self.asm.label(format!("{name}.asm{t}")))).collect();
+        for (i, item) in frag.items.iter().enumerate() {
+            if let Some(&l) = labels.get(&(i as u32)) {
+                self.asm.place(l);
+            }
+            match item {
+                FragItem::Inst(x) => self.asm.i(*x),
+                FragItem::Goto(t) => self.asm.goto(labels[t]),
+                FragItem::Call(t) => self.asm.call(labels[t]),
+            }
+        }
+        Ok(())
+    }
+
+    /// `asm("...")` de C: el texto va en el sitio de la llamada, sin `CALL` ni `RETURN`. Los globales se nombran como en XC8 (`_x`), `BANKSEL _x`
+    /// cambia el banco y el bloque deja siempre el banco 0 (la ABI del generador).
+    fn inline_asm(&mut self, fi: usize) -> Result<(), CodegenError> {
+        let a = self.m.functions[fi].asm.as_ref().expect("funcion de ensamblador");
+        let first_line = a.first_line;
+        let (mut text, mut touches_bank) = self.expand_banksel(fi, &a.text, first_line)?;
+        touches_bank |= text.to_ascii_uppercase().contains("STATUS");
+        if touches_bank {
+            // lo que el bloque haya dejado en RP0/RP1 se deshace antes de seguir con el codigo generado
+            text.push_str("    BCF 3,5\n    BCF 3,6\n");
+        }
+        text.push_str("    RETURN\n");
+        let frag = self.assemble_asm(fi, &text)?;
+        let last = frag.items.len() - 1; // el RETURN de arriba: no se emite
+        // con otro asm() justo despues el banco seleccionado se queda; si no, los dos BCF de antes del RETURN lo devuelven al banco 0
+        let end = if touches_bank && self.keep_bank { last - 2 } else { last };
+        if let Some(i) = frag.items[..last].iter().position(|x| matches!(x, FragItem::Inst(Inst::Return | Inst::Retlw(_)))) {
+            return Err(CodegenError::Asm(vec![AsmError {
+                line: frag.lines[i],
+                col: 1,
+                code: "ASM007",
+                message: "RETURN y RETLW no se usan en asm() en linea: el codigo va dentro de la funcion de C y volveria de ella sin su ABI; usa una funcion @asm_function".into(),
+            }]));
+        }
+        self.inline_sites += 1;
+        let site = self.inline_sites;
+        let labels: BTreeMap<u32, Label> = frag.targets.iter().map(|&t| (t, self.asm.label(format!("asm{site}.t{t}")))).collect();
+        for (i, item) in frag.items[..end].iter().enumerate() {
+            if let Some(&l) = labels.get(&(i as u32)) {
+                self.asm.place(l);
+            }
+            match item {
+                FragItem::Inst(x) => self.asm.i(*x),
+                FragItem::Goto(t) => self.asm.goto(labels[t]),
+                FragItem::Call(t) => self.asm.call(labels[t]),
+            }
+        }
+        for i in end..=last {
+            if let Some(&l) = labels.get(&(i as u32)) {
+                self.asm.place(l); // un salto al final del bloque cae en el codigo que sigue
+            }
+        }
+        Ok(())
+    }
+
+    /// Cambia cada `BANKSEL simbolo` / `BANKSEL(simbolo)` del texto por los `BSF`/`BCF` de `STATUS` del banco que da la direccion del simbolo.
+    /// Devuelve el texto y si cambio algo.
+    fn expand_banksel(&self, fi: usize, text: &str, first_line: usize) -> Result<(String, bool), CodegenError> {
+        let ext = self.asm_symbols(fi).0;
+        let mut out = String::new();
+        let mut changed = false;
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split(';').next().unwrap_or("").trim();
+            let word: String = code.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+            if !word.eq_ignore_ascii_case("BANKSEL") {
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            let symbol = code[word.len()..].trim().trim_start_matches('(').trim_end_matches(')').trim();
+            let Some(&addr) = ext.get(symbol) else {
+                return Err(CodegenError::Asm(vec![AsmError { line: first_line + n, col: 1, code: "ASM005", message: format!("BANKSEL: simbolo '{symbol}' no definido") }]));
+            };
+            let bank = (addr >> 7) & 3;
+            for (bit, mask) in [(5, 1), (6, 2)] {
+                out.push_str(&format!("    {} 3,{bit}\n", if bank & mask != 0 { "BSF" } else { "BCF" }));
+            }
+            changed = true;
+        }
+        Ok((out, changed))
+    }
+
+    /// Los simbolos que ve el ensamblador en linea de `fi` (registros y bits de `<xc.inc>`, `RETV`, globales, `_global` como los nombra XC8, y los
+    /// parametros) y las macros de campo (`RB5`).
+    fn asm_symbols(&self, fi: usize) -> (BTreeMap<String, i64>, BTreeMap<String, String>) {
         let m = self.m;
         let f = &m.functions[fi];
-        let a = f.asm.as_ref().expect("funcion de ensamblador");
-        // los simbolos de <xc.inc>: registros por su direccion completa, REG_CAMPO_POSN... y macros de campo (RB5)
         let regs: Vec<crate::asm::EnvReg> =
             self.registers.registers.iter().filter(|r| r.physical).map(|r| crate::asm::EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
         let (syms, macros) = crate::asm::xc_inc(&regs);
-        let mut ext: BTreeMap<String, i64> = syms.clone();
+        let mut ext: BTreeMap<String, i64> = syms;
         ext.insert("RETV".into(), i64::from(self.abi + RETV_MAIN));
-        let reserved = |n: &str| (n == "RETV" || syms.contains_key(n) || macros.contains_key(n)) && a.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == n);
-        let mut clashes = Vec::new();
         for (i, g) in m.globals.iter().enumerate() {
+            let addr = if g.is_const { g.init as i64 } else { self.al.globals[i] as i64 };
+            ext.insert(g.name.clone(), addr);
+            ext.entry(format!("_{}", g.name)).or_insert(addr);
+        }
+        for (i, l) in f.locals.iter().enumerate() {
+            ext.insert(l.name.clone(), self.al.locals[&fi][i] as i64); // un parametro oculta a un global del mismo nombre
+        }
+        (ext, macros)
+    }
+
+    /// Ensambla `text` como cuerpo de `fi` con los simbolos de `asm_symbols`.
+    fn assemble_asm(&mut self, fi: usize, text: &str) -> Result<crate::asm::Fragment, CodegenError> {
+        let m = self.m;
+        let f = &m.functions[fi];
+        let a = f.asm.as_ref().expect("funcion de ensamblador");
+        let (ext, macros) = self.asm_symbols(fi);
+        let regs: Vec<crate::asm::EnvReg> =
+            self.registers.registers.iter().filter(|r| r.physical).map(|r| crate::asm::EnvReg { name: r.name.clone(), addr: r.addresses[0].0, bits: r.bits.clone() }).collect();
+        let syms = crate::asm::xc_inc(&regs).0;
+        let reserved = |n: &str| (n == "RETV" || syms.contains_key(n) || macros.contains_key(n)) && text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == n);
+        let mut clashes = Vec::new();
+        for g in &m.globals {
             if reserved(&g.name) {
                 clashes.push(g.name.clone());
             }
-            ext.insert(g.name.clone(), if g.is_const { g.init as i64 } else { self.al.globals[i] as i64 });
         }
-        for (i, l) in f.locals.iter().enumerate() {
+        for l in &f.locals {
             if reserved(&l.name) {
                 clashes.push(l.name.clone());
             }
-            ext.insert(l.name.clone(), self.al.locals[&fi][i] as i64); // un parametro oculta a un global del mismo nombre
         }
         if !clashes.is_empty() {
             clashes.sort();
@@ -1736,19 +1851,7 @@ impl<'a> Gen<'a> {
                 ),
             }]));
         }
-        let frag = assemble_fragment(&a.text, a.first_line, &ext, &macros).map_err(CodegenError::Asm)?;
-        let labels: BTreeMap<u32, Label> = frag.targets.iter().map(|&t| (t, self.asm.label(format!("{}.asm{t}", f.name)))).collect();
-        for (i, item) in frag.items.iter().enumerate() {
-            if let Some(&l) = labels.get(&(i as u32)) {
-                self.asm.place(l);
-            }
-            match item {
-                FragItem::Inst(x) => self.asm.i(*x),
-                FragItem::Goto(t) => self.asm.goto(labels[t]),
-                FragItem::Call(t) => self.asm.call(labels[t]),
-            }
-        }
-        Ok(())
+        assemble_fragment_with(text, a.first_line, &ext, &macros, a.inline).map_err(CodegenError::Asm)
     }
 
     fn function(&mut self, fi: usize, bb_labels: &[Label]) -> Result<(), CodegenError> {
@@ -1774,6 +1877,8 @@ impl<'a> Gen<'a> {
                 if let Some(live) = &live {
                     self.mark_live(fi, &live[b][k]);
                 }
+                let is_inline = |i: &pyxpic_ir::ir::Inst| matches!(i, pyxpic_ir::ir::Inst::Call { func, .. } if self.m.functions[*func].asm.as_ref().is_some_and(|a| a.inline));
+                self.keep_bank = is_inline(inst) && block.insts[k + 1..].iter().find(|i| !matches!(i, pyxpic_ir::ir::Inst::Line { .. })).is_some_and(is_inline);
                 self.inst(inst).map_err(|e| match e {
                     CodegenError::Unsupported(s) => CodegenError::Unsupported(format!("{s} (en la funcion '{}')", f.name)),
                     other => other,
@@ -1861,6 +1966,8 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
     let isr_ctx = reach(m, &isrs);
 
     let al = allocate(m, &live, &isr_ctx, opts)?;
+    // el `asm("...")` de C se expande en cada llamada: no tiene cuerpo propio ni etiqueta
+    live.retain(|&fi| !m.functions[fi].asm.as_ref().is_some_and(|a| a.inline));
     let saves_fsr = live.iter().filter(|fi| isr_ctx.contains(fi)).any(|&fi| {
         m.functions[fi].blocks.iter().any(|b| {
             b.insts.iter().any(|i| matches!(i, pyxpic_ir::ir::Inst::ArrGet { .. } | pyxpic_ir::ir::Inst::ArrSet { .. } | pyxpic_ir::ir::Inst::Load { .. } | pyxpic_ir::ir::Inst::Store { .. }))
@@ -1872,6 +1979,8 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         device: opts.device.clone(),
         asm: Asm::default(),
         fn_labels: HashMap::new(),
+        inline_sites: 0,
+        keep_bank: false,
         isr_ctx,
         saves_fsr,
         abi: opts.abi_base,

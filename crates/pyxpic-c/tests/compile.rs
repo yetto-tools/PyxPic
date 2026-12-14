@@ -584,7 +584,7 @@ fn source_of(body: &str) -> String {
 #[test]
 fn programs_give_the_expected_bytes() {
     let mut wrong = Vec::new();
-    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24, &OLD_XC8]) {
+    for (name, body, want) in PROGRAMS.iter().chain([&POINTERS, &INT24, &OLD_XC8, &ASM_INLINE]) {
         let got = run(&ours(name, &source_of(body)), name);
         if &got != want {
             wrong.push(format!(
@@ -613,7 +613,7 @@ fn programs_behave_like_the_xc8_build() {
     let dir = std::env::temp_dir().join(format!("pyxpic-c-xc8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut differences = Vec::new();
-    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24, &OLD_XC8]).enumerate() {
+    for (k, (name, body, _)) in PROGRAMS.iter().chain([&POINTERS, &BITS, &INT24, &OLD_XC8, &ASM_INLINE]).enumerate() {
         let source = source_of(body);
         std::fs::write(dir.join(format!("p{k}.c")), &source).unwrap();
         let o = Command::new(&xc8).current_dir(&dir).args(["-mcpu=16F887", &format!("-mdfp={dfp}"), &format!("p{k}.c"), "-o", &format!("p{k}.hex")]).output().unwrap();
@@ -682,6 +682,35 @@ void main(void) {
     &[0x40, 0x9C, 0x02, 0x00],
 );
 
+/// `asm("...")` con variables de C (#101): `_x` nombra al global, `banksel` cambia el banco, el codigo va en linea y entra en la comparacion con XC8.
+const ASM_INLINE: (&str, &str, &[u8]) = (
+    "asm() en linea con variables de C",
+    r#"
+uint8_t x, z;
+uint8_t y = 5;
+void main(void) {
+    INIT();
+    x = i_de(7);
+    asm("banksel _x");
+    asm("movf _x,w");
+    asm("movwf _y");
+    asm("incf _y,f");
+    OUT(y);
+    asm("banksel OPTION_REG");
+    asm("movf OPTION_REG,w");
+    asm("banksel _z");
+    asm("movwf _z");
+    OUT(z);
+    asm("movlw 3\nmovwf _z\nagain: decfsz _z,f\ngoto again");
+    OUT(z);
+    asm("movf _x,w\naddlw 1\nmovwf _z");
+    OUT(z);
+    FIN();
+}
+"#,
+    &[0x08, 0xFF, 0x00, 0x08],
+);
+
 /// Programa de `__bit` (#98): tambien entra en la comparacion con XC8.
 const BITS: (&str, &str, &[u8]) = (
     "__bit",
@@ -714,6 +743,30 @@ fn idloc_and_config_are_ignored_with_a_warning_like_xc8() {
     assert_eq!(ignored.len(), 2, "{:?}", r.diagnostics);
     assert!(ignored[0].message.starts_with("__IDLOC") && ignored[1].message.starts_with("__CONFIG"));
     assert_eq!(run(&ours(OLD_XC8.0, &source), OLD_XC8.0), OLD_XC8.2);
+}
+
+#[test]
+fn asm_in_line_has_no_call_and_no_body_of_its_own() {
+    let c = build(ASM_INLINE.0, &source_of(ASM_INLINE.1));
+    assert!(c.functions.iter().all(|(n, _)| !n.starts_with("__asm")), "quedo una funcion auxiliar: {:?}", c.functions);
+    assert!(!c.listing.contains("__asm"), "queda una llamada o etiqueta de la funcion auxiliar");
+    assert_eq!(run(&c.image, ASM_INLINE.0), ASM_INLINE.2);
+}
+
+/// Lo que no cabe dentro de una funcion de C da error con la linea.
+#[test]
+fn asm_in_line_rejects_what_would_break_the_function() {
+    for (what, body, code) in [
+        ("RETURN", r#"void main(void) { asm("return"); }"#, "ASM007"),
+        ("simbolo inexistente", r#"void main(void) { asm("movf _nada,w"); }"#, "ASM005"),
+        ("banksel inexistente", r#"void main(void) { asm("banksel _nada"); }"#, "ASM005"),
+    ] {
+        let source = source_of(body);
+        let r = compile("t.c", &source, &options());
+        let module = r.module.expect("compila a IR");
+        let err = pyxpic_pic14::compile(&module, &pyxpic_pic14::Options::default()).err().unwrap_or_else(|| panic!("{what} compilo"));
+        assert!(format!("{err:?}").contains(code), "{what}: {err:?}");
+    }
 }
 
 #[test]

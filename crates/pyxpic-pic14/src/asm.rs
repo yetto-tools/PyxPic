@@ -2749,6 +2749,11 @@ enum FStmt {
 /// Ademas: no hay `PSECT`, `ORG`, `DB`/`DW` ni `CONFIG` (la funcion se coloca donde la ponga el compilador),
 /// no se usa `RETFIE` y la funcion debe terminar en `RETURN`, `RETLW` o `GOTO`.
 pub fn assemble_fragment(src: &str, first_line: usize, externals: &BTreeMap<String, i64>, macros: &BTreeMap<String, String>) -> Result<Fragment, Vec<AsmError>> {
+    assemble_fragment_with(src, first_line, externals, macros, false)
+}
+
+/// Como `assemble_fragment`; con `truncate` un operando que no cabe se trunca en vez de dar error, como `asm()` de XC8 (`movf OPTION_REG,w`).
+pub fn assemble_fragment_with(src: &str, first_line: usize, externals: &BTreeMap<String, i64>, macros: &BTreeMap<String, String>, truncate: bool) -> Result<Fragment, Vec<AsmError>> {
     let mut errors: Vec<AsmError> = Vec::new();
     let mut syms = externals.clone();
     let mut labels: BTreeMap<String, i64> = BTreeMap::new();
@@ -2892,8 +2897,8 @@ pub fn assemble_fragment(src: &str, first_line: usize, externals: &BTreeMap<Stri
             continue;
         }
         let ctx = Ctx { syms: &syms, pc: Some(*pc), line: *line };
-        // dentro de una funcion el operando f son 7 bits y el banco lo gestiona el programa: sin truncado automatico
-        match build(mnemonic, ops, &ctx, *col, false) {
+        // dentro de una funcion el operando f son 7 bits y el banco lo gestiona el programa: sin truncado automatico (salvo `asm()` de C)
+        match build(mnemonic, ops, &ctx, *col, truncate) {
             Ok(inst) => {
                 match inst {
                     Inst::Bsf(0x03, b @ (5 | 6)) => {

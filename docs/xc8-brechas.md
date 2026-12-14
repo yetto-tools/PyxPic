@@ -23,7 +23,7 @@ Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)**
 | Funciones con `...` (`<stdarg.h>`) | Hecho (#100): `va_list`, `va_start`, `va_arg`, `va_end`, `va_copy` con enteros y punteros a RAM (no float ni textos de la memoria de programa); la funcion variadica y quien la llama pueden estar en archivos distintos. Los argumentos de mas viajan por un area de RAM propia de cada funcion, del tamano de la llamada que mas bytes lleva |
 | `#pragma` de XC8 (`intrinsic`, `warning`, `inline`, `switch`, `psect`, `printf_check`...) | Los desconocidos pasan sin efecto; falta revisarlos uno a uno |
 | Macros predefinidas | Comparadas con `xc8-cc -E -dM` (4.00): `__XC8_VERSION` (40000), `_XC8_MODE_`, `_HTC_EDITION_`, `_MPC_`, `_OMNI_CODE_`, `_HAS_INT24`, además de las habituales. Faltan las que salen del Device Pack (`_BANKCOUNT_`, `_GPRCOUNT_`, `_COMMON_SIZE_`, `_FLASH_WRITE_SIZE`...) y las de `__OPTIM_*` |
-| Ensamblador en línea | `asm("...")` por una rutina auxiliar (cuesta `CALL`+`RETURN`); **falta** nombrar variables de C desde el ensamblador (`_x`) |
+| Ensamblador en línea | Hecho (#101): `asm("...")` va **en el sitio**, sin `CALL` ni `RETURN`. Nombra los globales como XC8 (`_x`, también `x`) y admite `banksel _x` / `banksel(_x)` y operandos de otro banco sin `BANKMASK` (se truncan, como en XC8). Comprobado contra `xc8-cc`. Límites: no `RETURN`/`RETLW`, no variables locales ni arreglos por nombre, el banco que un `asm()` deja seleccionado solo se conserva hasta el último `asm()` seguido (después se vuelve al banco 0) |
 
 ## Biblioteca (Microchip Unified Standard Library)
 

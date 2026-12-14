@@ -3014,7 +3014,7 @@ impl Lower<'_> {
             locals: Vec::new(),
             temps: Vec::new(),
             blocks: vec![Block { insts: Vec::new(), term: Terminator::Return(None) }],
-            asm: Some(AsmBlock { text: format!("    {instruction}\n    RETURN\n"), first_line: 1 }),
+            asm: Some(AsmBlock { text: format!("    {instruction}\n    RETURN\n"), first_line: 1, inline: false }),
         });
         self.intrinsics.insert(name, index);
         index
@@ -3030,7 +3030,7 @@ impl Lower<'_> {
         block
     }
 
-    /// `asm("...")`: una funcion auxiliar con el texto, que se llama en el sitio (cuesta CALL y RETURN).
+    /// `asm("...")`: una funcion auxiliar con el texto que el backend expande en el sitio de la llamada (`AsmBlock::inline`), sin `CALL` ni `RETURN`.
     fn asm_block(&mut self, n: usize, text: &str) -> usize {
         let index = self.functions.values().filter(|s| s.defined).count() + self.pending_intrinsics.len();
         let body = text
@@ -3052,13 +3052,7 @@ impl Lower<'_> {
             locals: Vec::new(),
             temps: Vec::new(),
             blocks: vec![Block { insts: Vec::new(), term: Terminator::Return(None) }],
-            asm: Some(AsmBlock {
-                text: format!(
-                    "{body}    RETURN
-"
-                ),
-                first_line: self.line as usize,
-            }),
+            asm: Some(AsmBlock { text: body, first_line: self.line as usize, inline: true }),
         });
         index
     }
