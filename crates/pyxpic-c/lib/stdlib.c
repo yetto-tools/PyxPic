@@ -220,6 +220,113 @@ long __strtol_r(const char * s, char **end, int base) {
     return neg ? -(long)v : (long)v;
 }
 
+/* ---- strtod y atof (float de 32 bits; endptr solo para cadenas de RAM) ---- */
+float __strtod_m(char *s, char **end) {
+    uint32_t mant = 0;
+    int16_t exp10 = 0;
+    int16_t e;
+    uint8_t i = 0;
+    uint8_t digits = 0;
+    uint8_t any = 0;
+    uint8_t neg = 0;
+    uint8_t dot = 0;
+    char c;
+    float v;
+    while (s[i] == ' ' || (s[i] >= 9 && s[i] <= 13)) i++;
+    if (s[i] == '-') { neg = 1; i++; } else if (s[i] == '+') { i++; }
+    for (;;) {
+        c = s[i];
+        if (c >= '0' && c <= '9') {
+            any = 1;
+            if (digits < 9) {
+                mant = mant * 10 + (c - '0');
+                if (mant) digits++;
+                if (dot) exp10--;
+            } else if (!dot) {
+                exp10++;
+            }
+            i++;
+        } else if (c == '.' && !dot) {
+            dot = 1;
+            i++;
+        } else {
+            break;
+        }
+    }
+    if (!any) { if (end) *end = s; return 0.0f; }
+    if (s[i] == 'e' || s[i] == 'E') {
+        uint8_t j = i + 1;
+        uint8_t eneg = 0;
+        int16_t ev = 0;
+        uint8_t has = 0;
+        if (s[j] == '-') { eneg = 1; j++; } else if (s[j] == '+') { j++; }
+        while (s[j] >= '0' && s[j] <= '9') { has = 1; if (ev < 1000) ev = ev * 10 + (s[j] - '0'); j++; }
+        if (has) { exp10 += eneg ? -ev : ev; i = j; }
+    }
+    if (end) *end = s + i;
+    if (mant == 0) return 0.0f;
+    v = (float)mant;
+    e = exp10;
+    /* como la de XC8: una multiplicacion o division por 10 por cada potencia (un redondeo por paso; 123.456 queda un bit por debajo del exacto) */
+    while (e > 0) { v = v * 10.0f; e--; }
+    while (e < 0) { v = v / 10.0f; e++; }
+    return neg ? -v : v;
+}
+float __atof_m(char *s) { return __strtod_m(s, 0); }
+
+float __strtod_r(const char *s, char **end) {
+    uint32_t mant = 0;
+    int16_t exp10 = 0;
+    int16_t e;
+    uint8_t i = 0;
+    uint8_t digits = 0;
+    uint8_t any = 0;
+    uint8_t neg = 0;
+    uint8_t dot = 0;
+    char c;
+    float v;
+    while (s[i] == ' ' || (s[i] >= 9 && s[i] <= 13)) i++;
+    if (s[i] == '-') { neg = 1; i++; } else if (s[i] == '+') { i++; }
+    for (;;) {
+        c = s[i];
+        if (c >= '0' && c <= '9') {
+            any = 1;
+            if (digits < 9) {
+                mant = mant * 10 + (c - '0');
+                if (mant) digits++;
+                if (dot) exp10--;
+            } else if (!dot) {
+                exp10++;
+            }
+            i++;
+        } else if (c == '.' && !dot) {
+            dot = 1;
+            i++;
+        } else {
+            break;
+        }
+    }
+    if (!any) { if (end) *end = 0; return 0.0f; }
+    if (s[i] == 'e' || s[i] == 'E') {
+        uint8_t j = i + 1;
+        uint8_t eneg = 0;
+        int16_t ev = 0;
+        uint8_t has = 0;
+        if (s[j] == '-') { eneg = 1; j++; } else if (s[j] == '+') { j++; }
+        while (s[j] >= '0' && s[j] <= '9') { has = 1; if (ev < 1000) ev = ev * 10 + (s[j] - '0'); j++; }
+        if (has) { exp10 += eneg ? -ev : ev; i = j; }
+    }
+    if (end) *end = 0; /* un puntero de RAM no apunta a la memoria de programa: con un literal no hay endptr */
+    if (mant == 0) return 0.0f;
+    v = (float)mant;
+    e = exp10;
+    /* como la de XC8: una multiplicacion o division por 10 por cada potencia (un redondeo por paso; 123.456 queda un bit por debajo del exacto) */
+    while (e > 0) { v = v * 10.0f; e--; }
+    while (e < 0) { v = v / 10.0f; e++; }
+    return neg ? -v : v;
+}
+float __atof_r(const char *s) { return __strtod_r(s, 0); }
+
 /* div, ldiv, udiv y uldiv: el cociente y el resto de una vez (devuelven un struct por valor) */
 div_t div(int n, int d) { div_t r; r.quot = n / d; r.rem = n % d; return r; }
 ldiv_t ldiv(long n, long d) { ldiv_t r; r.quot = n / d; r.rem = n % d; return r; }

@@ -105,8 +105,21 @@ impl CType {
         matches!(self, CType::Ptr { .. } | CType::PtrPtr { .. } | CType::StructPtr { .. })
     }
     /// El tipo al que apunta un puntero a RAM.
+    /// El puntero a `float`: `Ptr` con `bits: 0` (un float no es un entero y no tiene ancho de entero).
+    pub const FLOAT_PTR: CType = CType::Ptr { bits: 0, signed: false };
+
+    /// El tipo de un puntero a un dato de tipo `elem` (un entero o un `float`); `None` si no es uno de esos.
+    pub fn ptr_to_scalar(elem: CType) -> Option<CType> {
+        match elem {
+            CType::Int { bits, signed } => Some(CType::Ptr { bits, signed }),
+            CType::Float => Some(CType::FLOAT_PTR),
+            _ => None,
+        }
+    }
+
     pub fn pointee(self) -> Option<CType> {
         match self {
+            CType::Ptr { bits: 0, .. } => Some(CType::Float),
             CType::Ptr { bits, signed } => Some(CType::Int { bits, signed }),
             CType::PtrPtr { bits, signed } => Some(CType::Ptr { bits, signed }),
             CType::StructPtr { id, size } => Some(CType::Struct { id, size }),

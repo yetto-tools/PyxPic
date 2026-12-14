@@ -26,6 +26,8 @@ unsigned int __oend(void);
 void __out(char c);
 void __pr_num(unsigned long v, unsigned char flags, unsigned char width);
 void __pr_float(float v, unsigned char decimals);
+void __pr_float_e(float v, unsigned char decimals, unsigned char upper);
+void __pr_float_g(float v, unsigned char precision, unsigned char upper);
 void __pr_str_m(char *s);
 void __pr_str_r(const char *s);
 void __puts_m(char *s);

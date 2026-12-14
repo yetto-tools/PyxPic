@@ -630,10 +630,31 @@ fn place_overlay(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Op
         let f = &m.functions[item.function];
         sizes.push(size(m.place_ty(f, item.place))?);
     }
-    let mut order: Vec<usize> = (0..graph.items.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(sizes[i])); // estable: a igual ancho, en el orden del programa
+    // Lo que mas se toca va primero y, asi, al banco 0 (fuera de el cada acceso cuesta instrucciones de cambio de banco): sin esto, una funcion
+    // grande como `__fadd` puede pasar de 1300 a 2200 palabras solo porque sus variables caen en otro banco. Si ese orden no cabe, el de siempre.
+    let mut accesses: HashMap<overlay::Item, usize> = HashMap::new();
+    for &fi in live {
+        for inst in m.functions[fi].blocks.iter().flat_map(|b| b.insts.iter()) {
+            for place in pyxpic_ir::opt::read_places(inst).into_iter().chain(pyxpic_ir::opt::written(inst)) {
+                *accesses.entry(overlay::Item { function: fi, place }).or_default() += 1;
+            }
+        }
+    }
+    let hot: Vec<usize> = graph.items.iter().enumerate().map(|(i, it)| accesses.get(it).copied().unwrap_or(0) * sizes[i]).collect();
+    let mut by_use: Vec<usize> = (0..graph.items.len()).collect();
+    by_use.sort_by_key(|&i| (std::cmp::Reverse(hot[i]), std::cmp::Reverse(sizes[i])));
+    let mut by_size: Vec<usize> = (0..graph.items.len()).collect();
+    by_size.sort_by_key(|&i| std::cmp::Reverse(sizes[i])); // estable: a igual ancho, en el orden del programa
+    match place_in_order(&graph, &sizes, &by_use, opts, fixed) {
+        Err(CodegenError::OutOfRam { .. }) => place_in_order(&graph, &sizes, &by_size, opts, fixed),
+        other => other,
+    }
+}
+
+/// Pone cada item en la primera direccion libre que no choque con los que interfieren, en el orden dado.
+fn place_in_order(graph: &overlay::Graph, sizes: &[usize], order: &[usize], opts: &Options, fixed: &BTreeSet<u16>) -> Result<Vec<(overlay::Item, u16, usize)>, CodegenError> {
     let mut address: Vec<Option<u16>> = vec![None; graph.items.len()];
-    for i in order {
+    for &i in order {
         let n = sizes[i] as u16;
         if n == 0 {
             address[i] = Some(0);
@@ -658,13 +679,13 @@ fn place_overlay(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Op
         match found {
             Some(a) => address[i] = Some(a),
             None => {
-                let placed: BTreeSet<u16> = address.iter().zip(&sizes).filter_map(|(a, &n)| a.map(|a| (0..n as u16).map(move |k| a + k))).flatten().collect();
+                let placed: BTreeSet<u16> = address.iter().zip(sizes).filter_map(|(a, &n)| a.map(|a| (0..n as u16).map(move |k| a + k))).flatten().collect();
                 let available = opts.ram.iter().map(|&(a, z)| (z - a + 1) as usize).sum();
                 return Err(CodegenError::OutOfRam { needed: fixed.len() + placed.len() + sizes[i], available, block: 0 });
             }
         }
     }
-    Ok(graph.items.iter().zip(address).zip(sizes).map(|((&item, a), n)| (item, a.unwrap_or(0), n)).collect())
+    Ok(graph.items.iter().zip(address).zip(sizes).map(|((&item, a), &n)| (item, a.unwrap_or(0), n)).collect())
 }
 
 /// Con varias paginas una funcion no puede cruzar el limite de 2048 palabras, y colocarlas en el orden en que salen deja relleno en cada

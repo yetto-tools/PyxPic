@@ -1088,6 +1088,92 @@ void main(void) {
         &[0, 0, 168, 64, 0, 0, 28, 65, 0, 0, 135, 193, 0, 0, 64, 64, 1, 1, 238, 2, 254, 255, 0, 0, 16, 64, 0, 0, 64, 192, 0, 0, 0, 192, 0, 0, 128, 64, 0, 96, 234, 70],
     ),
     (
+        "float con punteros y arreglos",
+        &[r#"
+union { float f; uint32_t u; } v;
+float tab[3] = {1.5f, 2.5f, -4.0f};
+float one;
+static void emite(float x) { v.f = x; OUT32(v.u); }
+static void suma(float *dst, float x) { *dst += x; }
+static float total(const float *p, uint8_t n) {
+    float t = 0;
+    for (uint8_t i = 0; i < n; i++) t += p[i];
+    return t;
+}
+void main(void) {
+    INIT();
+    float loc[2] = {0.5f, 8.0f};
+    float *p = &one;
+    *p = 3.0f; emite(one);
+    suma(&one, 1.25f); emite(one);
+    emite(total(tab, 3));
+    p = tab; p++; emite(*p); emite(p[1]);
+    tab[i_de(0)] = loc[1] * 2.0f; emite(tab[0]);
+    p = &loc[1]; *p /= 4.0f; emite(loc[1]);
+    OUT(sizeof(float *)); OUT(sizeof(tab)); OUT((uint8_t)(p - loc));
+    OUT(*p > loc[0]);
+    FIN();
+}
+"#],
+        &[0, 0, 64, 64, 0, 0, 136, 64, 0, 0, 0, 0, 0, 0, 32, 64, 0, 0, 128, 192, 0, 0, 128, 65, 0, 0, 0, 64, 2, 12, 1, 1],
+    ),
+    (
+        "printf con %e",
+        &[r#"
+#include <stdio.h>
+char buf[24];
+static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
+void main(void) {
+    INIT();
+    sprintf(buf, "%e", 1.5f); emite();
+    sprintf(buf, "%e", 12345.0f); emite();
+    sprintf(buf, "%.2e", 0.001953125f); emite();
+    sprintf(buf, "%E", -250.0f); emite();
+    sprintf(buf, "%e", 0.0f); emite();
+    FIN();
+}
+"#],
+        &[49, 46, 53, 48, 48, 48, 48, 48, 101, 43, 48, 48, 0, 49, 46, 50, 51, 52, 53, 48, 48, 101, 43, 48, 52, 0, 49, 46, 57, 53, 101, 45, 48, 51, 0, 45, 50, 46, 53, 48, 48, 48, 48, 48, 69, 43, 48, 50, 0, 48, 46, 48, 48, 48, 48, 48, 48, 101, 43, 48, 48, 0],
+    ),
+    (
+        "printf con %g",
+        &[r#"
+#include <stdio.h>
+char buf[24];
+static void emite(void) { for (char *p = buf; *p; p++) OUT(*p); OUT(0); }
+void main(void) {
+    INIT();
+    sprintf(buf, "%g", 1.5f); emite();
+    sprintf(buf, "%g", 100000.0f); emite();
+    sprintf(buf, "%g", 1000000.0f); emite();
+    sprintf(buf, "%g", 0.0001f); emite();
+    sprintf(buf, "%g", 0.00001f); emite();
+    sprintf(buf, "%.3g", 3.14159f); emite();
+    sprintf(buf, "%g", -0.5f); emite();
+    FIN();
+}
+"#],
+        &[49, 46, 53, 0, 49, 48, 48, 48, 48, 48, 0, 49, 101, 43, 48, 54, 0, 48, 46, 48, 48, 48, 49, 0, 49, 101, 45, 48, 53, 0, 51, 46, 49, 52, 0, 45, 48, 46, 53, 0],
+    ),
+    (
+        "atof y strtod",
+        &[r#"
+#include <stdlib.h>
+union { float f; uint32_t u; } v;
+char num[12] = "-12.5e1x";
+static void emite(float x) { v.f = x; OUT32(v.u); }
+void main(void) {
+    INIT();
+    char *end;
+    emite(atof("2.5")); emite(atof("-0.1")); emite(atof("123.456")); emite(atof("1e3")); emite(atof("  7")); emite(atof("abc"));
+    emite(atof("31415.9265")); emite(atof("6.02e23")); emite(atof("1.5e-5"));
+    emite(strtod(num, &end)); OUT((uint8_t)(end - num));
+    FIN();
+}
+"#],
+        &[0, 0, 32, 64, 205, 204, 204, 189, 120, 233, 246, 66, 0, 0, 122, 68, 0, 0, 224, 64, 0, 0, 0, 0, 218, 111, 245, 70, 248, 244, 254, 102, 131, 168, 123, 55, 0, 0, 250, 194, 7],
+    ),
+    (
         "varios archivos con extern",
         &[
             r#"
