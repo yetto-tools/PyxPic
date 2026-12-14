@@ -33,7 +33,7 @@ Se adoptó lo útil de otros lenguajes y se descartó lo incómodo:
 | **Operandos con nombre**, sin números ni cadenas de restricciones | Rust | Adoptada: `SWAPF x,W` |
 | El compilador **comprueba** lo que el bloque hace, en vez de fiarse de lo declarado | Rust | Adoptada: vuelta al banco 0, final de función, saltos dentro de la función |
 | Etiquetas **locales** a cada función | GNU as | Adoptada |
-| Fragmentos sueltos (`asm(...)`) dentro de otra función | C, GCC | **Descartada**: el compilador no sabe en qué banco está ni qué hay en W en ese punto |
+| Fragmentos sueltos (`asm(...)`) dentro de otra función | C, GCC | **Descartada para Python**: el compilador no sabe en qué banco está ni qué hay en W en ese punto. **En C sí existe** (#101, como XC8): `asm("...")` va en el sitio, nombra los globales como `_x`, admite `banksel _x` y al terminar deja el banco 0; sin `RETURN`, locales ni arreglos |
 | Cadenas de restricciones (`"=r"`) y *clobbers* a mano | GCC | **Descartada** |
 
 ## Interfaz con el resto del programa

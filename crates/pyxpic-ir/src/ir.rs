@@ -263,6 +263,9 @@ pub struct AsmBlock {
     pub text: String,
     /// Linea del fuente donde empieza `text`, para ubicar los errores del ensamblador.
     pub first_line: usize,
+    /// `asm("...")` de C: el backend pone el texto en el sitio de cada llamada, sin `CALL` ni `RETURN`, y `text` no lleva `RETURN` al final.
+    #[serde(default)]
+    pub inline: bool,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

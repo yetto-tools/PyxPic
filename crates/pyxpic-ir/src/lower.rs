@@ -101,7 +101,7 @@ fn lower_with(prog: &Program, source: Option<&str>) -> Module {
                 info.is_init,
                 info.params.len(),
                 info.ret,
-                f.asm.as_ref().map(|a| AsmBlock { text: a.text.clone(), first_line: a.first_line }),
+                f.asm.as_ref().map(|a| AsmBlock { text: a.text.clone(), first_line: a.first_line, inline: false }),
             ));
         }
     }
