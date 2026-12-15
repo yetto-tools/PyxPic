@@ -4,6 +4,7 @@
 mod lexer;
 mod lower;
 mod parse;
+mod picaxe;
 mod vars;
 
 pub use vars::{variables, VarInfo};
@@ -15,9 +16,11 @@ use crate::diag::Diagnostics;
 /// `target` trae los pines del dispositivo (`pins.json`): solo existen los que el PIC tiene, con su tipo (digital, analogico, solo entrada).
 pub fn to_module(source: &str, d: &mut Diagnostics, target: &crate::target::TargetProfile) -> Module {
     d.phase = crate::diag::Phase::Syntax;
-    let stmts = parse::parse(source, d);
+    let (stmts, dialect) = parse::parse_dialect(source, d);
     d.phase = crate::diag::Phase::Semantic;
-    lower::lower(&stmts, d, target)
+    let picaxe = dialect.is_some();
+    let stmts = if picaxe { picaxe::rewrite(stmts, d) } else { stmts };
+    lower::lower(&stmts, d, target, picaxe)
 }
 
 /// El PIC que declara el programa (`DEVICE PIC16F887`), sin analizar nada mas.
@@ -33,4 +36,10 @@ pub fn declared_device(source: &str) -> Option<String> {
 pub fn declares_clock(source: &str) -> bool {
     let mut d = Diagnostics::default();
     parse::parse(source, &mut d).iter().any(|s| matches!(s.kind, parse::BStmtKind::Clock { .. } | parse::BStmtKind::SetFreq { external: true, .. }))
+}
+
+/// El chip de `#picaxe 40X2`, si el programa esta escrito en el dialecto PICAXE.
+pub fn picaxe_chip(source: &str) -> Option<String> {
+    let mut d = Diagnostics::default();
+    parse::parse_dialect(source, &mut d).1
 }
