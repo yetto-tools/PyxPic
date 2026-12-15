@@ -1458,3 +1458,23 @@ fn eeprom_data_lands_in_the_hex_like_xc8() {
     let bytes: Vec<u16> = (0..17).map(|i| image.get(0x2100 + i).unwrap()).collect();
     assert_eq!(bytes, [1, 2, 3, 4, 5, 6, 7, 8, 4, 3, 2, 1, 0xA1, 0xA2, 0xA3, 0x34, 0x12]);
 }
+
+#[test]
+fn pragma_config_changes_the_word_and_command_line_wins() {
+    let dir = tmp("pragma");
+    let source = dir.join("a.py");
+    let output = dir.join("a.hex");
+    std::fs::write(&source, "#pragma device 16F887\n#pragma config WDTE = ON\n\ndef main() -> None:\n    pass\n").unwrap();
+    let word = |extra: &[&str]| {
+        let mut args = vec!["build", source.to_str().unwrap(), "-o", output.to_str().unwrap()];
+        args.extend(extra);
+        let result = pyxpic(&root(), &args);
+        assert!(result.status.success(), "{}", text(&result));
+        Image::from_intel_hex(&std::fs::read_to_string(&output).unwrap()).unwrap().get(0x2007)
+    };
+    assert_eq!(word(&[]), Some(0x20dc));
+    assert_eq!(word(&["--config", "WDTE=OFF"]), Some(0x20d4));
+    std::fs::write(&source, "#pragma device 16F887\n#pragma config NOPE = ON\n\ndef main() -> None:\n    pass\n").unwrap();
+    let result = pyxpic(&root(), &["build", source.to_str().unwrap()]);
+    assert!(!result.status.success() && text(&result).contains("NOPE"), "{}", text(&result));
+}

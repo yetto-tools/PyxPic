@@ -258,3 +258,7 @@ La primera entrega es el núcleo y el SDK actual. Quedan para las siguientes (is
 - Los comandos PICAXE que todavía no existen: `SERIN` y `SEROUT` (con pin y velocidad propios), `PEEK`/`POKE`, `COUNT`, `PULSIN`, `SERVO`, `SOUND`, `DATA`/`LOOKUP`... Se escriben con los métodos del SDK (`UART.write`, `TMR1.value`...).
 - `bit0`..`bit15`, `DIM x AS BYTE = 5` (valor inicial), arreglos de WORD, `SUB`/`FUNCTION` con parámetros, y que `w0` y `b0`/`b1` compartan memoria.
 - La extensión de VS Code (resaltado, diagnósticos y botones para `.bas`).
+
+## Directivas `#pragma`
+
+`#pragma device 16F887` equivale a `DEVICE PIC16F887`, y `#pragma config WDTE = OFF` a `--config WDTE=OFF` (ver [frontend.md](frontend.md)).

@@ -28,7 +28,7 @@ Escribe `device.json`, `memory.json`, `pins.json`, `config.json`, `registers.jso
 
 **Al vuelo:** si un PIC no tiene carpeta en `devices/` (ni en `--devices-dir` ni en `$PYXPIC_DEVICES`), el CLI busca su `.atpack` en `$PYXPIC_DFP` (carpetas separadas como `$PATH`) o, si no está definida, en `~/.mchp_packs`; genera el pack en la caché (`$PYXPIC_CACHE` o `~/.pyxpic/cache/dfp/<chip>`) y lo usa. La caché se invalida sola si cambia el `.atpack` o el generador. La extensión de VS Code define `$PYXPIC_DFP` con sus carpetas de DFP. Una carpeta de `devices/` siempre manda sobre lo generado: ahí van los datos que el datasheet pone y el `.atpack` no (límites eléctricos, rangos del oscilador).
 
-Solo se admite la gama media clásica (`arch="16xxxx"`); un PIC de otra arquitectura se rechaza. Que el pack exista no significa que el compilador genere código para ese PIC: el backend sigue teniendo su lista de PIC soportados (`pyxpic devices`).
+Se admiten la gama media clásica (`arch="16xxxx"`) y los PIC18 (`18xxxx`: solo el pack, sin `mpasm.json`, `xc_inc.json` ni cabecera; si la carpeta ya trae un `pins.json` del datasheet, se conserva). Un PIC de otra arquitectura se rechaza. Que el pack exista no significa que el compilador genere código para ese PIC: el backend sigue teniendo su lista de PIC soportados (`pyxpic devices`).
 
 ## Generar un pack desde un DFP con el script de Python (`devices/pack_from_dfp.py`)
 

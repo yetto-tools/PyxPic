@@ -25,14 +25,7 @@ fn workspace(name: &str) -> (PathBuf, PathBuf, PathBuf) {
 }
 
 fn run(cwd: &Path, packs: &Path, cache: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pyxpic"))
-        .current_dir(cwd)
-        .env_remove("PYXPIC_DEVICES")
-        .env("PYXPIC_DFP", packs)
-        .env("PYXPIC_CACHE", cache)
-        .args(args)
-        .output()
-        .unwrap()
+    Command::new(env!("CARGO_BIN_EXE_pyxpic")).current_dir(cwd).env_remove("PYXPIC_DEVICES").env("PYXPIC_DFP", packs).env("PYXPIC_CACHE", cache).args(args).output().unwrap()
 }
 
 #[test]

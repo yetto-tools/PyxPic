@@ -16,6 +16,7 @@ pub mod eeprom;
 pub mod i2c;
 pub mod lexer;
 pub mod parser;
+pub mod pragma;
 pub mod pwm;
 pub mod regs;
 pub mod runtime;
@@ -55,6 +56,9 @@ pub struct Analysis {
 /// Sirve para elegir el Device Pack antes de la comprobacion completa.
 pub fn declared_device(source: &str) -> Option<String> {
     let mut d = Diagnostics::default();
+    if let Some((name, _)) = pragma::scan(source, &mut d).device {
+        return Some(name);
+    }
     let module = parser::parse(source, &mut d);
     module.items.iter().find_map(|it| match it {
         ast::Item::Import { module, names, .. } if module == "pyxpic.device" => names.first().map(|n| n.name.clone()),
@@ -156,6 +160,15 @@ fn analyze_parsed(source: &str, mut module: ast::Module, mut d: Diagnostics, tar
             if let Some(a) = &mut f.asm {
                 a.first_line = 1 + source[..a.offset.min(source.len())].matches('\n').count();
             }
+        }
+    }
+    // `#pragma device` vale lo mismo que el import (o `DEVICE`) puesto en la primera linea; repetir el mismo PIC no es un error
+    let pragmas = pragma::scan(source, &mut d);
+    if let Some((name, span)) = pragmas.device {
+        let same = module.items.iter().any(|it| matches!(it, ast::Item::Import { module, names, .. } if module == "pyxpic.device" && names.len() == 1 && names[0].name.eq_ignore_ascii_case(&name)));
+        if !same {
+            let names = vec![ast::Ident { name, span }];
+            module.items.insert(0, ast::Item::Import { span, module: "pyxpic.device".into(), names });
         }
     }
     // Con errores de sintaxis no hay programa, pero se siguen comprobando los tipos de lo que el parser si leyo (la recuperacion descarta la

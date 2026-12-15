@@ -13,4 +13,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 regex = "1"
 
 [dev-dependencies]
+pyxpic-device = { path = "../pyxpic-device" }
 zip = { version = "9", default-features = false, features = ["deflate"] }

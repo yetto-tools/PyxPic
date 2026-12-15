@@ -211,6 +211,10 @@ test("PyxPic BASIC (.bas): lenguaje, gramatica, ayuda, completado y dispositivo 
   assert.equal(language.declaredDevice("' parpadeo\nDEVICE PIC16F887   ' el PIC\nCLOCK INTERNAL 4 MHZ\n"), "PIC16F887");
   assert.equal(language.declaredDevice("device pic16f887\n"), "PIC16F887");
   assert.equal(language.declaredDevice("from pyxpic.device import PIC16F887\n"), "PIC16F887", "Python sigue igual");
+  for (const [text, name] of [["#pragma device 18F2550", "PIC18F2550"], ["#pragma device PIC18F45K22", "PIC18F45K22"], ["#pragma device 16F628A", "PIC16F628A"]]) {
+    assert.equal(language.declaredDevice(text), name);
+    assert.ok(language.isPyxPic(text));
+  }
   for (const name of ["PIC16F628A", "PIC16F876A"]) {
     assert.equal(language.declaredDevice(`DEVICE ${name}\n`), name, "nombres que acaban en letra, en BASIC");
     assert.equal(language.declaredDevice(`from pyxpic.device import ${name}\n`), name, "y en Python");

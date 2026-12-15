@@ -116,9 +116,10 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run, h
     chips = picked?.map((p) => p.label);
   }
   if (!chips?.length) return;
-  const overwrite = chips.filter((c) => have.has(c));
+  // una carpeta sin device.json puede traer el pins.json del datasheet: el generador también lo pisaría
+  const overwrite = chips.filter((c) => have.has(c) || fs.existsSync(path.join(packDir(devicesDir, c), "pins.json")));
   if (overwrite.length) {
-    const answer = await vscode.window.showWarningMessage(`${overwrite.join(", ")} ya tiene Device Pack: se sobrescribe y se pierden los cambios a mano.`, { modal: true }, "Sobrescribir");
+    const answer = await vscode.window.showWarningMessage(`${overwrite.join(", ")} ya tiene datos en su carpeta: lo que haya cambiado a mano se sobrescribe (el pins.json de un PIC18 se conserva).`, { modal: true }, "Sobrescribir");
     if (answer !== "Sobrescribir") return;
   }
   const result = await run([...base, source, ...chips, "--out", devicesDir, ...(overwrite.length ? ["--force"] : [])], devicesDir);
@@ -126,8 +127,9 @@ async function generatePacks(vscode, { devicesDir, configuredDfp, wanted, run, h
     void vscode.window.showErrorMessage(`No se pudo generar: ${(result.stderr || result.error.message).trim().split("\n").pop()}`);
     return;
   }
-  const edit = await vscode.window.showInformationMessage(`Device Pack generado: ${chips.join(", ")}. Es experimental: revisa su reloj y fusibles.`, "Editar pack");
-  if (edit && chips.length === 1) await vscode.commands.executeCommand("pyxpic.editDevicePack", chips[0]);
+  void Promise.resolve(vscode.window.showInformationMessage(`Device Pack generado: ${chips.join(", ")}. Es experimental: revisa su reloj y fusibles.`, "Editar pack")).then((edit) => {
+    if (edit && chips.length === 1) return vscode.commands.executeCommand("pyxpic.editDevicePack", chips[0]);
+  });
 }
 
 function register(vscode, context, { devicesDir, configuredDfp, executable }) {

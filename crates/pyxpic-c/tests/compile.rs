@@ -410,7 +410,6 @@ void main(void) {
 "#,
         &[60, 0, 0xE7, 0x03, 0xA5, 0x86, 0x01, 0x00, 72, 0, 0, 0, b'b', 43, 0],
     ),
-
     (
         "inicializadores designados",
         r#"

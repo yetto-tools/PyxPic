@@ -61,6 +61,14 @@ function defaultFolders(configured, home = os.homedir()) {
 async function extractEdc(pack, store, run = runTool) {
   if (pack.kind === "dir") return pack.dir;
   const target = path.join(store, "dfp", `${pack.pack}.${pack.version}`);
+  // Pinout y Code Configurator pueden pedirlo a la vez: la segunda llamada espera a la primera
+  if (!extracting.has(target)) extracting.set(target, extract(pack, target, run).finally(() => extracting.delete(target)));
+  return extracting.get(target);
+}
+
+const extracting = new Map();
+
+async function extract(pack, target, run) {
   // edc/ y el .pdsc (enlaces al datasheet, erratas y manuales de cada PIC); una extracción vieja sin .pdsc se repite
   if (fs.existsSync(path.join(target, "edc")) && pdscFile(target) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "ini")) && fs.existsSync(path.join(target, "xc8", "pic", "dat", "cfgdata"))) return target;
   fs.rmSync(target, { recursive: true, force: true });
@@ -244,7 +252,13 @@ async function loadHeader(entry, { run = runTool } = {}) {
 
 /** ¿Lo compila PyxPic hoy? Solo si hay Device Pack propio; si no, el código generado es para XC8. */
 function pyxpicSupports(name, devicesDir) {
-  return !!devicesDir && fs.existsSync(path.join(devicesDir, name.toLowerCase(), "device.json"));
+  if (!devicesDir) return false;
+  try {
+    // un PIC18 ya tiene Device Pack (del .atpack), pero el compilador todavía no genera código para él
+    return JSON.parse(fs.readFileSync(path.join(devicesDir, name.toLowerCase(), "device.json"), "utf8")).cpu?.core !== "pic18";
+  } catch {
+    return false;
+  }
 }
 
 /** Quita del catálogo los PIC de los packs que el usuario dejó de usar (`pyxpic.dfpDisabled`, por nombre de pack) y marca esos packs. */

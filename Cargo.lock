@@ -231,6 +231,7 @@ dependencies = [
  "pyxpic-frontend",
  "pyxpic-ir",
  "pyxpic-pic14",
+ "pyxpic-pic18",
  "regex",
  "serde_json",
  "serialport",
@@ -252,6 +253,7 @@ dependencies = [
 name = "pyxpic-dfp"
 version = "0.1.0"
 dependencies = [
+ "pyxpic-device",
  "regex",
  "roxmltree",
  "serde",
@@ -281,6 +283,16 @@ dependencies = [
  "pyxpic-device",
  "pyxpic-frontend",
  "pyxpic-ir",
+]
+
+[[package]]
+name = "pyxpic-pic18"
+version = "0.1.0"
+dependencies = [
+ "pyxpic-device",
+ "pyxpic-frontend",
+ "pyxpic-ir",
+ "serde_json",
 ]
 
 [[package]]

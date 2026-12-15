@@ -112,11 +112,13 @@ fn check(dir: &Path, pack: &DevicePack) -> Option<String> {
     let mut imports: BTreeMap<String, ()> = used.iter().map(|p| (name(p), ())).collect();
     imports.insert(name(led), ());
     let inputs: String = used.iter().filter(|p| name(p) != name(led)).map(|p| format!("    {}.input()\n", name(p))).collect();
-    let source = |clock: &str| format!(
+    let source = |clock: &str| {
+        format!(
         "from pyxpic.device import {device}\nfrom pyxpic.periph.gpio import {}\n\nCLOCK: {clock}\nFREQUENCY: 4MHz\n\n\ndef main() -> None:\n    {led}.output()\n{inputs}    while True:\n        {led}.toggle()\n",
         imports.keys().cloned().collect::<Vec<_>>().join(", "),
         led = name(led),
-    );
+    )
+    };
     let (py, hex) = (dir.join(format!("{device}.py")), dir.join(format!("{device}.hex")));
     let build = |clock: &str| {
         std::fs::write(&py, source(clock)).unwrap();

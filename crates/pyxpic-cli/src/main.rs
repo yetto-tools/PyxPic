@@ -15,6 +15,7 @@ mod link;
 mod memory;
 mod monitor;
 mod mpasm;
+mod pic18;
 mod project;
 mod report;
 mod workflow;
@@ -98,14 +99,14 @@ fn analog_pins(pack: &DevicePack) -> std::collections::BTreeMap<u8, (char, u8)> 
 fn comparator_pins(pack: &DevicePack) -> std::collections::BTreeSet<(char, u8)> {
     let comparator = |f: &String| f.strip_prefix('C').is_some_and(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with("IN"));
     let pins = pack.pins.packages.first().map(|pk| pk.pins.as_slice()).unwrap_or_default();
-    pins.iter()
-        .filter(|p| p.functions.iter().any(comparator))
-        .filter_map(|p| Some((p.port.as_ref()?.chars().next()?, p.bit? as u8)))
-        .collect()
+    pins.iter().filter(|p| p.functions.iter().any(comparator)).filter_map(|p| Some((p.port.as_ref()?.chars().next()?, p.bit? as u8))).collect()
 }
 
 /// Parametros del backend tomados del Device Pack: la RAM de proposito general de cada banco, tamano de programa y direcciones de CONFIG.
 fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<pyxpic_pic14::Options, String> {
+    if pack.device.cpu.core == "pic18" {
+        return Err(format!("PyxPic no compila C ni ensamblador para PIC18 ('{}'): usa XC8; de Python y BASIC, solo el PIC18F2550", pack.device.name));
+    }
     if !pyxpic_pic14::is_supported(&pack.device.cpu.core) {
         return Err(format!("el backend PIC14 no genera codigo para {} (nucleo {})", pack.device.name, pack.device.cpu.core));
     }
@@ -150,13 +151,7 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
             .collect(),
         abi_base: abi_base as u8,
         // calibracion de fabrica del oscilador interno (RETLW en la ultima palabra de programa): el arranque la carga en OSCCAL
-        osc_calibration: pack
-            .oscillator
-            .as_ref()
-            .and_then(|o| o.internal.as_ref())
-            .and_then(|i| i.calibration.as_ref())
-            .filter(|c| c.how == "retlw")
-            .map(|c| (c.word.0 as u16, c.address.0 as u16)),
+        osc_calibration: pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).and_then(|i| i.calibration.as_ref()).filter(|c| c.how == "retlw").map(|c| (c.word.0 as u16, c.address.0 as u16)),
         // un rango vacio (1, 0): sin zona comun
         common: if d.has_common() { (d.common.start.0 as u8 & 0x7F, d.common.end.0 as u8 & 0x7F) } else { (1, 0) },
         config,
@@ -172,7 +167,11 @@ fn backend_options(pack: &DevicePack, settings: &[(String, String)]) -> Result<p
 fn clock_settings(module: &pyxpic_ir::ir::Module, settings: &mut Vec<(String, String)>) -> Result<(), String> {
     let Some(cs) = &module.clock_source else { return Ok(()) };
     if settings.iter().any(|(n, _)| n == "FOSC") {
-        return Err(format!("el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)", cs.kind.name(), cs.fosc));
+        return Err(format!(
+            "el programa declara 'CLOCK: {}', que fija FOSC = {}: quita --config FOSC=... o #pragma config FOSC (o declara el reloj con CLOCK_HZ para elegir el oscilador a mano)",
+            cs.kind.name(),
+            cs.fosc
+        ));
     }
     settings.push(("FOSC".to_string(), cs.fosc.to_string()));
     for (n, v) in &cs.extra_config {
@@ -191,6 +190,12 @@ fn check_backend(program: &pyxpic_frontend::Program, pack: &DevicePack, settings
         return Some(format!("error interno: la IR generada no es valida: {}", errs.join("; ")));
     }
     let mut settings = settings.to_vec();
+    if pack.device.cpu.core == "pic18" {
+        return match clock_settings(&module, &mut settings).and_then(|()| pic18::compile(&module, pack, &settings)) {
+            Err(e) if module.functions.iter().any(|f| f.name == "main") => Some(e),
+            _ => None,
+        };
+    }
     let opts = match clock_settings(&module, &mut settings).and_then(|()| backend_options(pack, &settings)) {
         Ok(o) => o,
         Err(e) => return Some(e),
@@ -718,6 +723,7 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     if devices_dir.is_none() {
         devices_dir = project.as_ref().and_then(|p| p.devices_dir.as_ref()).map(|d| d.to_string_lossy().into_owned());
     }
+    let cli_settings: std::collections::BTreeSet<String> = settings.iter().map(|(n, _)| n.clone()).collect();
     if let Some((_, t)) = &profile {
         // la linea de comandos manda sobre el perfil
         let asked: std::collections::BTreeSet<String> = settings.iter().map(|(n, _)| n.clone()).collect();
@@ -807,6 +813,14 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
         None => pyxpic_frontend::Language::from_path(&file),
     };
     let declared = pyxpic_frontend::declared_device_in(lang, &src);
+    // `#pragma config` del fuente: manda sobre el perfil, y `--config` sobre el
+    for (name, value) in pyxpic_frontend::pragma::scan(&src, &mut Default::default()).config {
+        match settings.iter().position(|(n, _)| *n == name) {
+            Some(i) if !cli_settings.contains(&name) => settings[i].1 = value,
+            Some(_) => {}
+            None => settings.push((name, value)),
+        }
+    }
     // el fuente manda: si declara un dispositivo y el perfil pide otro, es un error; si no declara ninguno, vale el del perfil
     let profile_device = profile.as_ref().and_then(|(_, t)| t.device.clone());
     if let (Some(d), Some(pd), Some((tn, _)), Some(pj)) = (&declared, &profile_device, &profile, &project) {
@@ -949,6 +963,41 @@ fn compile(cmd: &str, args: &[String]) -> ExitCode {
     if let Err(e) = clock_settings(&module, &mut settings) {
         eprintln!("{file}: error: {e}");
         return ExitCode::from(1);
+    }
+    if pack.device.cpu.core == "pic18" {
+        if cmd != "build" || debug || emit_asm || emit_elf || listing || timing {
+            eprintln!("{file}: error: para PIC18 solo hay 'build' y 'check': todavía sin memory, --debug, --listing, --timing ni --emit");
+            return ExitCode::from(1);
+        }
+        let build = match pic18::compile(&module, &pack, &settings) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("{file}: error: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let out_path = out_path.unwrap_or_else(|| Path::new(&file).with_extension("hex").to_string_lossy().into_owned());
+        if let Some(dir) = Path::new(&out_path).parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&out_path, pic18::intel_hex(&build.compiled.program, &build.config)) {
+            eprintln!("no se pudo escribir '{out_path}': {e}");
+            return ExitCode::from(2);
+        }
+        println!("Compilacion completada:");
+        println!("  Archivo:       {out_path}");
+        println!("  Dispositivo:   {}", pack.device.name);
+        if let (Some((tn, _)), Some(pj)) = (&profile, &project) {
+            println!("  Perfil:        {tn} ({})", pj.file.display());
+        }
+        println!("  Programa:      {} palabras", build.compiled.program.len() / 2);
+        println!("  RAM:           {} bytes", build.compiled.ram_bytes);
+        if let Some(hz) = build.cpu_hz {
+            println!("  Reloj CPU:     {hz} Hz");
+        }
+        let bytes: Vec<String> = pack.config.words.iter().zip(&build.config).map(|(w, (_, v))| format!("{}={v:#04X}", w.name)).collect();
+        println!("  Configuracion: {}", bytes.join(", "));
+        return ExitCode::SUCCESS;
     }
     let opts = match backend_options(&pack, &settings).map(|mut o| {
         o.debug = want_debug;
