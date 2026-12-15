@@ -225,7 +225,6 @@ dependencies = [
 name = "pyxpic-cli"
 version = "0.1.0"
 dependencies = [
- "pyxpic-c",
  "pyxpic-device",
  "pyxpic-dfp",
  "pyxpic-frontend",

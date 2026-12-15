@@ -1,5 +1,9 @@
 # Brechas con XC8 y PIC‑AS
 
+> **Cambio de rumbo (2026-12-14): el C y el ensamblador PIC-AS se compilan siempre con `xc8-cc` y `pic-as` de Microchip, instalados en el equipo.**
+> `pyxpic` los ejecuta (`build`, `check`, `cpp`, `asm`, `link`, `objdump`) y muestra sus mensajes; ya no compila C ni ensamblador por su cuenta. Solo Python y BASIC se compilan con PyxPic.
+> Este documento describe el compilador propio que se hizo antes: se conserva como referencia de cómo funciona XC8 y de lo que se probó, pero `pyxpic` ya no lo usa para C/ASM.
+
 Objetivo: que PyxPic haga lo que hace **MPLAB XC8 (C) y PIC‑AS (ensamblador)** para los PIC de 8 bits, sin instalarlos. La referencia es la documentación que trae XC8 4.00 (`MPLAB_XC8_C_Compiler_User_Guide_for_PIC` DS‑50002737L, `MPLAB_XC8_PIC_Assembler_User_Guide`, `Microchip_Unified_Standard_Library_Reference_Guide`) y el propio `xc8-cc`, con el que se comparan los programas (`PYXPIC_TEST_XC8_CC` y `PYXPIC_TEST_XC8_DFP`, ver `crates/pyxpic-c/tests/compile.rs`).
 
 **Verificado contra XC8 4.00:** 12 programas (aritmética, 16/32 bits, control de flujo, arreglos, cadenas, punteros a RAM, `struct`/`union`/`->`/campos de bits, punteros a función, `goto`/`asm`/EEPROM, recursos del chip) dan **los mismos bytes** en el simulador compilados por los dos.

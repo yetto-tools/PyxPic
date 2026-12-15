@@ -16,7 +16,6 @@ const k150 = require("./k150");
 const configure = require("./configure");
 const asmfile = require("./asmfile");
 const xc8 = require("./xc8");
-const native = require("./native");
 const fuses = require("./fuses");
 const regs = require("./regs");
 const welcome = require("./welcome");
@@ -590,8 +589,6 @@ function activate(context) {
     return Boolean(document && document.uri.scheme === "file" && !SOURCE_LANGUAGES.includes(document.languageId) && xc8.kindOf(document.uri.fsPath));
   }
 
-  /** Los documentos que tienen errores de la ultima compilacion nativa (para limpiarlos en la siguiente). */
-  const nativeDiagnosed = new Set();
   function deviceKey(file) {
     return `pyxpic.device:${file}`;
   }
@@ -623,24 +620,10 @@ function activate(context) {
     if (document.isDirty && !(await document.save())) return done();
     const file = document.uri.fsPath;
     const config = vscode.workspace.getConfiguration("pyxpic", document.uri);
-    let compiler = config.get("cAsmCompiler", "pyxpic");
-    const installed = compiler === "pyxpic" ? undefined : xc8.findToolchain(config.get("picAsPath", "") || undefined);
-    if (compiler === "ask") {
-      // sin XC8 instalado no hay nada que elegir
-      if (!installed) compiler = "pyxpic";
-      else {
-        const choice = await vscode.window.showQuickPick([
-          { label: "PyxPic", description: "compilador propio", value: "pyxpic" },
-          { label: "XC8 / PIC-AS", description: "Microchip", detail: `Argumentos (pyxpic.xc8Options): ${(config.get("xc8Options", []) || []).join(" ") || "ninguno"}`, value: "xc8" },
-        ], { title: `Compilar ${path.basename(file)} con…` });
-        if (!choice) return done();
-        compiler = choice.value;
-      }
-    }
-    const viaXc8 = compiler === "xc8";
-    const tools = viaXc8 ? installed : undefined;
-    if (viaXc8 && !tools) {
-      void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. Instálalo desde Microchip, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
+    // el C y el ensamblador PIC-AS los compilan siempre xc8-cc y pic-as de Microchip: PyxPic no tiene compilador propio para ellos
+    const tools = xc8.findToolchain(config.get("picAsPath", "") || undefined);
+    if (!tools) {
+      void vscode.window.showErrorMessage("PyxPic: no se encontró XC8. El C y el ensamblador se compilan con XC8 y PIC-AS de Microchip: instálalo, añade su carpeta bin al PATH o usa «Seleccionar PIC-AS».");
       return done();
     }
     let device = await xc8DeviceResolved(document);
@@ -656,15 +639,13 @@ function activate(context) {
       await context.workspaceState.update(deviceKey(file), device);
     }
     let dfp;
-    if (viaXc8) {
-      try {
-        dfp = await xc8.resolveDfp(device, config.get("dfpPath", "") || undefined, path.join(context.globalStorageUri.fsPath, "dfp"));
-      } catch (error) {
-        void vscode.window.showErrorMessage(`PyxPic: ${error.message}`);
-        return done();
-      }
+    try {
+      dfp = await xc8.resolveDfp(device, config.get("dfpPath", "") || undefined, path.join(context.globalStorageUri.fsPath, "dfp"));
+    } catch (error) {
+      void vscode.window.showErrorMessage(`PyxPic: ${error.message}`);
+      return done();
     }
-    if (viaXc8 && !dfp) {
+    if (!dfp) {
       const family = xc8.dfpFamily(device);
       void vscode.window.showErrorMessage(
         `PyxPic: no hay un Device Family Pack de Microchip para el PIC${device}. Descarga ${family} (.atpack) y déjalo en ${path.join(os.homedir(), ".mchp_packs")}, o indica pyxpic.dfpPath.`,
@@ -673,37 +654,13 @@ function activate(context) {
       return done();
     }
     output.clear();
-    output.appendLine(`${viaXc8 ? "XC8" : "PyxPic"} build: ${file} (PIC${device})`);
+    output.appendLine(`XC8 build: ${file} (PIC${device})`);
     output.show(true);
-    let result;
-    let nativeEnv;
-    if (viaXc8) {
-      result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
-      diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
-    } else {
-      // El compilador propio de PyxPic: sin XC8, PIC-AS ni MPLAB X.
-      nativeEnv = environment(document);
-      const devicesArgs = nativeEnv.tools.devices ? ["--devices-dir", nativeEnv.tools.devices] : [];
-      result = await native.build({ file, text: document.getText(), device, extra: [...devicesArgs, ...(config.get("nativeOptions", []) || [])] }, (args, cwd) => cli(nativeEnv.tools, args, cwd));
-      result.warnings = [];
-      // un proyecto de varios .c da errores en cada archivo: cada uno en su propio documento
-      for (const uri of nativeDiagnosed) diagnostics.delete(uri);
-      nativeDiagnosed.clear();
-      diagnostics.delete(document.uri);
-      for (const [other, items] of native.diagnosticsByFile(result.output, path.dirname(file))) {
-        const uri = vscode.Uri.file(other);
-        diagnostics.set(uri, items.map(toDiagnostic));
-        nativeDiagnosed.add(uri);
-      }
-    }
-    if (!viaXc8 && result.ok && nativeEnv) {
-      const generated = await asmfile.write(result.hex, asmfile.builtDevice(result.output) || device, (args, cwd) => cli(nativeEnv.tools, args, cwd), nativeEnv.tools.devices);
-      if (generated.file) result.asm = generated.file;
-      else if (generated.reason) result.warnings.push(generated.reason);
-    }
+    const result = await xc8.build({ file, text: document.getText(), device, tools, dfp, extra: config.get("xc8Options", []) || [] });
+    diagnostics.set(document.uri, xc8.diagnostics(result.output, file).map((item) => toDiagnostic({ ...item, code: "XC8" })));
     output.append(result.output);
     if (!result.ok) {
-      void vscode.window.showErrorMessage(`PyxPic: ${viaXc8 ? "XC8" : "el compilador"} no pudo compilar. Consulta Problemas y la salida PyxPic.`);
+      void vscode.window.showErrorMessage("PyxPic: XC8 no pudo compilar. Consulta Problemas y la salida PyxPic.");
       return done();
     }
     result.warnings.forEach((warning) => output.appendLine(`Aviso: ${warning}`));

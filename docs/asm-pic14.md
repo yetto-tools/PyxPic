@@ -1,5 +1,9 @@
 # Ensamblador PIC14 (`pyxpic asm`): sintaxis de MPLAB XC8 PIC Assembler
 
+> **Cambio de rumbo (2026-12-14): el C y el ensamblador PIC-AS se compilan siempre con `xc8-cc` y `pic-as` de Microchip, instalados en el equipo.**
+> `pyxpic` los ejecuta (`build`, `check`, `cpp`, `asm`, `link`, `objdump`) y muestra sus mensajes; ya no compila C ni ensamblador por su cuenta. Solo Python y BASIC se compilan con PyxPic.
+> Este documento describe el compilador propio que se hizo antes: se conserva como referencia de cómo funciona XC8 y de lo que se probó, pero `pyxpic` ya no lo usa para C/ASM.
+
 ## Desensamblado como fuente
 
 En PIC16F887, `CONFIG IDLOC0 = 0x41` hasta `IDLOC3` emiten identificadores opcionales en `0x2000..0x2003`. El datasheet DS40001291H §14.8 indica que solo se usan sus siete bits menos significativos. Como PIC-AS, PyxPic trunca valores positivos fuera de la máscara `0x7F` y emite `ASMW001`; rechaza identificadores repetidos y nombres desconocidos. No emite IDLOC si no se solicitan. Son independientes de CONFIG1/CONFIG2 y no son registros de identificación del dispositivo.

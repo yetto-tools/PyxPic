@@ -83,14 +83,17 @@ fn retarget_dry_run_and_unknown_device() {
 
 #[test]
 fn a_c_project_can_move_to_a_pack_without_a_c_header() {
-    // PIC16F630: el pack de `devices/` no trae el encabezado de C, asi que su C lo compila XC8 y el cambio no compila nada
+    // el C lo comprueba XC8 para el PIC nuevo (aunque el pack de `devices/` no traiga el encabezado de C)
     let d = project("xc8-only");
     std::fs::write(d.join("main.c"), "#include <xc.h>\nvoid main(void) { for (;;) { } }\n").unwrap();
     let toml = read(&d, "pyxpic.toml").replace("main.py", "main.c");
     std::fs::write(d.join("pyxpic.toml"), toml).unwrap();
     let o = pyxpic(&d, &["project", "retarget", "PIC16F630", "--clock", "Internal 4MHz"]);
+    if text(&o).contains("no se encuentra") {
+        eprintln!("omitida: falta XC8 o su Device Family Pack");
+        return;
+    }
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("se compila con XC8"), "{}", text(&o));
     assert!(read(&d, "pyxpic.toml").contains("PIC16F630"));
 }
 
@@ -101,6 +104,10 @@ fn config_of_a_c_project_on_a_pack_without_a_c_header_is_saved() {
     let toml = read(&d, "pyxpic.toml").replace("main.py", "main.c");
     std::fs::write(d.join("pyxpic.toml"), toml).unwrap();
     let o = pyxpic(&d, &["project", "retarget", "PIC16F630", "--clock", "Internal 4MHz"]);
+    if text(&o).contains("no se encuentra") {
+        eprintln!("omitida: falta XC8 o su Device Family Pack");
+        return;
+    }
     assert!(o.status.success(), "{}", text(&o));
     let o = pyxpic(&d, &["project", "set", "--target", "pic16f630", "config.WDTE=OFF"]);
     assert!(o.status.success(), "{}", text(&o));

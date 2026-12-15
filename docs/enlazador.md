@@ -1,5 +1,9 @@
 # Enlazador y objetos (`.o`)
 
+> **Cambio de rumbo (2026-12-14): el C y el ensamblador PIC-AS se compilan siempre con `xc8-cc` y `pic-as` de Microchip, instalados en el equipo.**
+> `pyxpic` los ejecuta (`build`, `check`, `cpp`, `asm`, `link`, `objdump`) y muestra sus mensajes; ya no compila C ni ensamblador por su cuenta. Solo Python y BASIC se compilan con PyxPic.
+> Este documento describe el compilador propio que se hizo antes: se conserva como referencia de cómo funciona XC8 y de lo que se probó, pero `pyxpic` ya no lo usa para C/ASM.
+
 **Estado: primera entrega, solo para C.** PyxPic compila cada `.c` a un **objeto relocalizable** y un enlazador los une en un solo programa.
 
 ```

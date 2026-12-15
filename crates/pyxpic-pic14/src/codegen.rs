@@ -506,14 +506,21 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
             globals.push(None); // las constantes se sustituyen por su valor al compilar: no ocupan RAM
             continue;
         }
+        if m.overlays.iter().any(|o| o.global as usize == gi) {
+            globals.push(None); // comparte los bytes de su base: no reserva RAM propia
+            continue;
+        }
         let n = size(g.ty)?;
+        // el ensamblador en linea nombra a la base o a cualquiera de los que comparten sus bytes
+        let named = |name: &str| asm_texts.iter().any(|t| mentions(t, name) || mentions(t, &format!("_{name}")));
+        let shared = named(&g.name) || m.overlays.iter().any(|o| o.base as usize == gi && named(&m.globals[o.global as usize].name));
         match fixed_of(pyxpic_ir::ir::AddrTarget::Global(gi as u32)) {
             Some(a) => {
                 let b = take(0, false);
                 fixed_blocks.push((b, a, n));
                 globals.push(Some(b));
             }
-            None => globals.push(Some(take(n, asm_texts.iter().any(|t| mentions(t, &g.name) || mentions(t, &format!("_{}", g.name)))))),
+            None => globals.push(Some(take(n, shared))),
         }
     }
     let used_arrays = used_arrays(m, live, &asm_texts);
@@ -618,7 +625,7 @@ fn allocate(m: &Module, live: &[usize], isr_ctx: &HashSet<usize>, opts: &Options
     for &a in &used {
         by_bank[(a >> 7) as usize & 3] += 1;
     }
-    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: globals.into_iter().map(at).collect(), arrays: all(arrays), used_arrays, locals, temps, used: used.len(), by_bank })
+    Ok(Alloc { delay_ws: at(delay_ws), rt: rt.map(at), rt_w, ret_hi: ret_hi.map(at), globals: (0..globals.len()).map(|i| m.overlays.iter().find(|o| o.global as usize == i).map_or_else(|| at(globals[i]), |o| at(globals[o.base as usize]) + o.offset)).collect(), arrays: all(arrays), used_arrays, locals, temps, used: used.len(), by_bank })
 }
 
 /// Pone cada local y temporal en la primera direccion libre de su grafo de interferencia: (item, direccion, bytes). Los mas anchos primero;
@@ -2075,7 +2082,7 @@ fn compile_mode(m: &Module, opts: &Options, mode: u8) -> Result<Compiled, Codege
         g.asm.i(Bcf(STATUS, BIT_RP0));
     }
     for (i, gl) in m.globals.iter().enumerate() {
-        if gl.is_const || m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Global(i as u32)) {
+        if gl.is_const || m.persistent.contains(&pyxpic_ir::ir::AddrTarget::Global(i as u32)) || m.overlays.iter().any(|o| o.global as usize == i) {
             continue;
         }
         let n = size(gl.ty)?;

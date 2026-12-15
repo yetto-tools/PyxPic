@@ -5,6 +5,7 @@ use crate::ir::*;
 
 pub fn verify(m: &Module) -> Result<(), Vec<String>> {
     let mut errs = Vec::new();
+    verify_overlays(m, &mut errs);
     for f in &m.functions {
         verify_fn(m, f, &mut errs);
     }
@@ -12,6 +13,42 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
         Ok(())
     } else {
         Err(errs)
+    }
+}
+
+fn verify_overlays(m: &Module, errs: &mut Vec<String>) {
+    let bytes = |g: usize| match m.globals[g].ty {
+        Type::Int { bits, .. } => Some(usize::from(bits) / 8),
+        _ => None,
+    };
+    let mut seen = std::collections::HashSet::new();
+    for o in &m.overlays {
+        let (g, b) = (o.global as usize, o.base as usize);
+        if g >= m.globals.len() || b >= m.globals.len() {
+            errs.push(format!("overlay {}<-{}: variable inexistente", o.global, o.base));
+            continue;
+        }
+        let name = &m.globals[g].name;
+        if g == b {
+            errs.push(format!("overlay: '{name}' no puede compartir RAM consigo misma"));
+        }
+        if !seen.insert(g) {
+            errs.push(format!("overlay: '{name}' esta en dos overlays"));
+        }
+        if m.overlays.iter().any(|x| x.global == o.base) {
+            errs.push(format!("overlay: la base '{}' de '{name}' es a su vez un overlay", m.globals[b].name));
+        }
+        if m.globals[g].is_const || m.globals[b].is_const {
+            errs.push(format!("overlay: '{name}' o su base es constante (no ocupa RAM)"));
+        }
+        match (bytes(g), bytes(b)) {
+            (Some(n), Some(nb)) if usize::from(o.offset) + n <= nb => {}
+            (Some(_), Some(_)) => errs.push(format!("overlay: '{name}' en el byte {} se sale de '{}'", o.offset, m.globals[b].name)),
+            _ => errs.push(format!("overlay: '{name}' y su base deben ser enteros")),
+        }
+        if m.absolute.iter().any(|(t, _)| *t == AddrTarget::Global(o.global)) {
+            errs.push(format!("overlay: '{name}' no puede tener direccion fija propia"));
+        }
     }
 }
 

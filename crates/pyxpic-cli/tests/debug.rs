@@ -40,7 +40,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = e.path();
         if p.is_dir() {
             sources(&p, out);
-        } else if matches!(p.extension().and_then(|e| e.to_str()), Some("py" | "bas" | "c" | "s")) {
+        } else if matches!(p.extension().and_then(|e| e.to_str()), Some("py" | "bas")) {
             out.push(p);
         }
     }
@@ -158,23 +158,6 @@ fn a_python_program_stops_on_its_lines_with_the_right_values() {
 }
 
 #[test]
-fn a_c_program_stops_on_its_lines_with_the_right_values() {
-    let src = "// PIC: 16F887\n#include <xc.h>\n#pragma config FOSC = INTRC_NOCLKOUT, WDTE = OFF\nuint8_t g;\nstatic uint8_t suma(uint8_t a, uint8_t b) {\n    uint8_t r = a + b;\n    return r;\n}\nvoid main(void) {\n    uint8_t k = 7;\n    g = 1;\n    while (g < 20) {\n        g = suma(g, k);\n    }\n    g = k;\n    while (1) {}\n}\n";
-    let mut s = Session::new("c", "p.c", src);
-    for want in [1u64, 8, 15] {
-        s.run_to(13);
-        assert_eq!(s.function(), "main");
-        assert_eq!(s.value(None, "g"), Some(want));
-        assert_eq!(s.value(Some("main"), "k"), Some(7));
-        s.run_to(7);
-        assert_eq!(s.function(), "suma");
-        assert_eq!(s.value(Some("suma"), "r"), Some(want + 7));
-    }
-    s.run_to(15);
-    assert_eq!(s.value(None, "g"), Some(22));
-}
-
-#[test]
 fn a_basic_program_stops_on_its_lines() {
     let src = "' PyxPic BASIC
 DEVICE PIC16F887
@@ -192,16 +175,3 @@ main:
     assert_eq!(s.value(None, "b0"), Some(7));
 }
 
-#[test]
-fn an_assembly_program_has_lines_labels_and_data_names() {
-    let src = "PROCESSOR 16F887\n#include <xc.inc>\nPSECT udata_bank0\ncuenta: DS 1\ntabla: DS 6\nPSECT resetVec,class=CODE,delta=2\n    goto inicio\nPSECT intentry,class=CODE,delta=2\n    retfie\nPSECT code\ninicio:\n    clrf cuenta\n    incf cuenta,f\n    call suma\n    goto fin\nsuma:\n    incf cuenta,f\n    return\nfin:\n    goto fin\n";
-    let mut s = Session::new("asm", "p.s", src);
-    s.run_to(14);
-    assert_eq!(s.value(None, "cuenta"), Some(1));
-    assert_eq!(s.function(), "inicio");
-    s.run_to(18);
-    assert_eq!(s.value(None, "cuenta"), Some(2));
-    assert_eq!(s.function(), "suma");
-    let tabla = s.info["variables"].as_array().unwrap().iter().find(|v| v["name"] == "tabla").unwrap().clone();
-    assert_eq!((tabla["bytes"].as_u64(), tabla["kind"].as_str()), (Some(6), Some("array")));
-}

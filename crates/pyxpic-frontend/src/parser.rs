@@ -31,7 +31,7 @@ pub fn parse(src: &str, d: &mut Diagnostics) -> Module {
     let toks = lex(src, d);
     let mut p = Parser { toks, pos: 0, d, next_id: 0 };
     let items = p.module();
-    Module { items, expr_count: p.next_id }
+    Module { items, expr_count: p.next_id, overlays: Vec::new() }
 }
 
 struct Parser<'a> {

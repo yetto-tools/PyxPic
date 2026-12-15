@@ -65,7 +65,7 @@ BAUD 9600                   ' velocidad de la UART (8N1): la de SERTXD, SERRXD y
 
 Para una fuente externa se acepta `SETFREQ EM<n>` (por ejemplo `EM16`, `EM32` o `EM40`). `<n>` no es una lista fija: el Device Pack valida la capacidad real del PIC, selecciona automáticamente el modo compatible (`EC`, `XT`, `HS`...) y reserva los pines del oscilador. Debe aparecer al inicio del programa, antes del código ejecutable, porque el reloj externo se fija mediante las palabras de configuración y no puede cambiarse en ejecución escribiendo `OSCCON`. En el PIC16F887 `EM16` es válido y `EM32` falla porque el modo externo llega hasta 20 MHz.
 
-**Lista de variables.** `pyxpic vars programa.bas` (o `--format json`) muestra, como el IDE de PICAXE, las variables del programa: las declaradas con `DIM` y los alias de `SYMBOL` (con su tipo, la línea donde se declaran y su valor) y las predefinidas `b0`..`b27` y `w0`..`w13`, cada una marcada **usada** o **sin usar**. Solo lee el programa (no lo compila), así que sirve aunque tenga errores. En VS Code, al abrir un `.bas` aparece la vista **Variables** de PyxPic, que sigue lo que escribes sin guardar y lleva a la línea de cada declaración.
+**Lista de variables.** `pyxpic vars programa.bas` (o `--format json`) muestra, como el IDE de PICAXE, las variables del programa: las declaradas con `DIM` y los alias de `SYMBOL` (con su tipo, la línea donde se declaran y su valor) y las predefinidas `b0`..`b27` y `w0`..`w13` (en un `#picaxe` X2, `b0`..`b55` y `w0`..`w27`), cada una marcada **usada** o **sin usar**. Solo lee el programa (no lo compila), así que sirve aunque tenga errores. En VS Code, al abrir un `.bas` aparece la vista **Variables** de PyxPic, que sigue lo que escribes sin guardar y lleva a la línea de cada declaración.
 
 **No hay importaciones.** Los periféricos del SDK (`ADC`, `UART`, `EEPROM`, `PWM1`, `CMP1`, `CVREF`, `TMR2`...) y sus constantes (`AN0`, `FOSC_8`, `C12IN0`, `REF_PIN`...) se importan solos cuando el programa los usa, y no distinguen mayúsculas (`adc`, `an0`). Los pines y las pausas también. Solo los módulos que no son periféricos (`pyxpic.regs`) se importan con `FROM pyxpic.regs IMPORT STATUS`; hacerlo con un periférico sigue funcionando.
 
@@ -230,9 +230,27 @@ w1 = ADC.read(AN0)                                    ' un método que devuelve 
 
 Los nombres de los métodos y de los objetos no distinguen mayúsculas. Un método del SDK que devuelve un booleano (`out`, `expired`, `rx_ready`, `overrun`...) se usa directamente como condición. Los tipos de los argumentos los comprueba el verificador de siempre.
 
+## El dialecto PICAXE (`#picaxe 40X2`)
+
+Un programa que empieza con `#picaxe <chip>` (`08M2`, `14M2`, `18M2`, `20M2`, `20X2`, `28X2` o `40X2`) se compila con las reglas de PICAXE y no con las de PyxPic BASIC. Las dos formas no se mezclan: lo que decide es esa línea. Las directivas de entorno (`#terminal`, `#com`, `#no_data`, `#no_table`, `#slot`) se aceptan y se ignoran.
+
+| | PyxPic BASIC | Dialecto PICAXE |
+|---|---|---|
+| Operadores | precedencia normal | `+ - * / // & \| ^ << >>` en **un solo nivel, de izquierda a derecha**: `b0 = 2 + 3 * 4` es 20; `//` es el resto |
+| Aritmética | en el ancho de las variables; error si algo no cabe | **siempre de 16 bits** y se **trunca en silencio** al asignar (`b0 = 200 + 100` da 44) |
+| Variables | `b0`..`b27` y `w0`..`w13`, sin solaparse | `b0`..`b55` y `w0`..`w27` (en los M2, `b0`..`b27` y `w0`..`w13`) **solapadas**: `w0 = b1:b0`, `w1 = b3:b2`... (comparten RAM de verdad: `Module::overlays` en el IR) |
+| Bits | no hay | `bit0`..`bit31` son los bits de `b0`..`b3` (`bit9` es el bit 1 de `b1`) |
+| `INC` / `DEC` | no existen | `inc b0`, `dec w1` |
+| Reloj de arranque | el que declara `CLOCK` | 8 MHz en los X2 y 4 MHz en los M2, o el de un `SETFREQ` constante que sea la **primera instrucción**; `CLOCK` o `SETFREQ EM<n>` lo declaran a mano |
+| Velocidad de `SERTXD` / `SERRXD` | `BAUD` (9600 por defecto) | **1200 baudios por MHz del reloj de arranque** (4800 a 4 MHz, 9600 a 8 MHz, 19200 a 16 MHz); un `BAUD` explícito manda |
+
+Mientras no exista el backend PIC18, el programa sigue declarando `DEVICE PIC16F887` (u otro PIC16) y compila para él; el pin `A.4` y las demás diferencias de pines del 40X2 llegan con el perfil de ese chip.
+
+Límites de la primera entrega: `FOR bitN` no está soportado (`PYB0122`); `**` (parte alta de la multiplicación) tampoco (`PYB0121`); un `SETFREQ` que no sea la primera instrucción cambia `OSCCON` en ejecución pero los tiempos de `PAUSE` y `SERTXD` siguen calculándose con el reloj de arranque (`PYB0123`, advertencia).
+
 ## Errores
 
-Los errores propios de BASIC son `PYB0001`–`PYB0110` y salen con `archivo.bas:línea:columna`. Los demás (tipos, periféricos, pines, pila, interrupciones) son los `PYP...` de Python, con la posición en el `.bas`. Los principales:
+Los errores propios de BASIC son `PYB0001`–`PYB0124` y salen con `archivo.bas:línea:columna`. Los demás (tipos, periféricos, pines, pila, interrupciones) son los `PYP...` de Python, con la posición en el `.bas`. Los principales:
 
 | Código | Qué dice |
 |---|---|
@@ -244,6 +262,11 @@ Los errores propios de BASIC son `PYB0001`–`PYB0110` y salen con `archivo.bas:
 | `PYB0054` | el `FOR` desborda su variable |
 | `PYB0062` | `HIGH`, `LOW`... necesitan un pin (`B.0`, o un nombre de `SYMBOL`) |
 | `PYB0107`–`PYB0109` | `BAUD` repetido, no constante o combinado con `UART.start` |
+| `PYB0120` | `#picaxe` sin chip, con un chip desconocido o repetido |
+| `PYB0121` | `**` en el dialecto PICAXE |
+| `PYB0122` | `FOR bitN = ...` en el dialecto PICAXE |
+| `PYB0123` | `SETFREQ` que no es la primera instrucción en el dialecto PICAXE (advertencia) |
+| `PYB0124` | `READADC`, `READADC10`, `READ` o `SERRXD` guardan su resultado en un `bitN` (usa un `bN`) |
 | `PYB0110` | `SETFREQ` pide una frecuencia interna que el Device Pack no admite, o el PIC no tiene `OSCCON` |
 | `PYB0111` | `SETFREQ EM<n>` no está al inicio del programa, o se intenta cambiar un reloj externo durante la ejecución |
 | `PYB0074` | uso a la vez de `wN` y `b(2N)`/`b(2N+1)` (se solapan en PICAXE) |
