@@ -66,6 +66,11 @@ fn lower_with(prog: &Program, source: Option<&str>) -> Module {
         gidx.insert("__t2_hit".to_string(), m.globals.len());
         m.globals.push(Global { name: "__t2_hit".into(), ty: Type::Int { bits: 8, signed: false }, init: 0, is_const: false });
     }
+    for (name, base, byte) in &prog.module.overlays {
+        if let (Some(&g), Some(&b)) = (gidx.get(name), gidx.get(base)) {
+            m.overlays.push(crate::ir::Overlay { global: g as u32, base: b as u32, offset: *byte });
+        }
+    }
     let mut pin_idx: HashMap<String, usize> = HashMap::new();
     for p in &prog.pins {
         pin_idx.insert(p.pin.clone(), m.pins.len());

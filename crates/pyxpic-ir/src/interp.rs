@@ -75,6 +75,39 @@ struct Frame {
 
 impl<'m> Machine<'m> {
     pub fn new(module: &'m Module) -> Self {
+        let mut m = Self::new_raw(module);
+        m.sync_overlays();
+        m
+    }
+
+    /// Los overlays (`Module::overlays`) comparten bytes con su base: el valor de cada uno se vuelve a leer de ella.
+    fn sync_overlays(&mut self) {
+        for o in &self.module.overlays {
+            let (g, b) = (o.global as usize, o.base as usize);
+            let (ty, bty) = (self.module.globals[g].ty, self.module.globals[b].ty);
+            let raw = crate::eval::stored(Type::Int { bits: (Self::type_bytes(bty) * 8) as u8, signed: false }, self.globals[b]);
+            let mask = (1i128 << (8 * Self::type_bytes(ty))) - 1;
+            self.globals[g] = crate::eval::stored(ty, (raw >> (8 * o.offset)) & mask);
+        }
+    }
+
+    /// Escribe una global; si es un overlay, escribe sus bytes en la base, y si es una base, actualiza sus overlays.
+    fn set_global(&mut self, g: usize, v: i128) {
+        match self.module.overlays.iter().find(|o| o.global as usize == g) {
+            Some(o) => {
+                let (b, n) = (o.base as usize, Self::type_bytes(self.module.globals[g].ty));
+                let bty = self.module.globals[b].ty;
+                let raw = crate::eval::stored(Type::Int { bits: (Self::type_bytes(bty) * 8) as u8, signed: false }, self.globals[b]);
+                let mask = ((1i128 << (8 * n)) - 1) << (8 * o.offset);
+                let part = (crate::eval::stored(Type::Int { bits: (n * 8) as u8, signed: false }, v) << (8 * o.offset)) & mask;
+                self.globals[b] = crate::eval::stored(bty, (raw & !mask) | part);
+            }
+            None => self.globals[g] = v,
+        }
+        self.sync_overlays();
+    }
+
+    fn new_raw(module: &'m Module) -> Self {
         let n = module.pins.len();
         Machine {
             module,
@@ -153,7 +186,7 @@ impl<'m> Machine<'m> {
                 let n = Self::type_bytes(ty);
                 let mut raw = crate::eval::stored(Type::Int { bits: (n * 8) as u8, signed: false }, self.globals[g as usize]);
                 raw = (raw & !(0xFFi128 << (8 * off))) | (i128::from(v) << (8 * off));
-                self.globals[g as usize] = crate::eval::stored(ty, raw);
+                self.set_global(g as usize, crate::eval::stored(ty, raw));
             }
             (AddrTarget::Local(_), _) => return Err(Trap::Pointer("local".into())),
         }
@@ -269,7 +302,7 @@ impl<'m> Machine<'m> {
         match p {
             Place::Temp(i) => fr.temps[i as usize] = v,
             Place::Local(i) => fr.locals[i as usize] = v,
-            Place::Global(i) => self.globals[i as usize] = v,
+            Place::Global(i) => self.set_global(i as usize, v),
         }
     }
 

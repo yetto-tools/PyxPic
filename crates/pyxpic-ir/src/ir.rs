@@ -311,6 +311,15 @@ pub struct Pin {
     pub analog: Option<u8>,
 }
 
+/// Una variable que comparte RAM con otra, como los miembros de una `union`: `global` ocupa los bytes `offset..` de `base` (little-endian). `base` no es a su vez
+/// un overlay y las dos son escalares enteros de RAM; el que ocupa los bytes es `base`, que es el que se reserva y se inicializa.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Overlay {
+    pub global: u32,
+    pub base: u32,
+    pub offset: u16,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     /// Los archivos fuente a los que se refieren las marcas `Inst::Line`.
@@ -332,6 +341,9 @@ pub struct Module {
     /// Variables y arreglos en una direccion de datos fija (`__at(0x30)`, `@ 0x30`).
     #[serde(default)]
     pub absolute: Vec<(AddrTarget, u16)>,
+    /// Variables que comparten bytes con otra (`PICAXE`: `w0` es `b1:b0`).
+    #[serde(default)]
+    pub overlays: Vec<Overlay>,
     /// Datos iniciales de la EEPROM (`__eeprom`, `__EEPROM_DATA`): (direccion en la EEPROM, bytes). Van al `.hex`, no al arranque.
     #[serde(default)]
     pub eeprom: Vec<(u16, Vec<u8>)>,

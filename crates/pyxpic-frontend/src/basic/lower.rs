@@ -1486,7 +1486,7 @@ impl<'a> Lw<'a> {
             }
         }
         items.extend(funcs);
-        Module { items, expr_count: self.next_id }
+        Module { items, expr_count: self.next_id, overlays: Vec::new() }
     }
 
     fn func(&mut self, name: &str, span: Span, mut body: Vec<Stmt>, assigned: BTreeSet<String>) -> Item {
