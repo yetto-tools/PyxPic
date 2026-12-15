@@ -18,12 +18,11 @@ pub fn to_module(source: &str, d: &mut Diagnostics, target: &crate::target::Targ
     d.phase = crate::diag::Phase::Syntax;
     let (stmts, dialect) = parse::parse_dialect(source, d);
     d.phase = crate::diag::Phase::Semantic;
-    let picaxe = dialect.is_some();
     let stmts = match &dialect {
         Some(chip) => picaxe::rewrite(stmts, d, chip),
         None => stmts,
     };
-    lower::lower(&stmts, d, target, picaxe)
+    lower::lower(&stmts, d, target, dialect.as_deref())
 }
 
 /// El PIC que declara el programa (`DEVICE PIC16F887`), sin analizar nada mas.

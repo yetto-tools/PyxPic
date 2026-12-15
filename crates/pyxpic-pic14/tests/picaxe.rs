@@ -121,6 +121,18 @@ b0 = b1 * 4 / 2",
 }
 
 #[test]
+fn constant_expressions_wrap_in_16_bits_like_the_same_expression_with_variables() {
+    // 3 - 5 = 65534 en 16 bits; en un byte queda 254 (antes era el error PYB0040)
+    assert_eq!(run("b0 = 3 - 5", &["b0"]), [254]);
+    assert_eq!(run("w0 = 3 - 5", &["b0", "b1"]), [0xFE, 0xFF]);
+    // el intermedio 300 * 300 = 90000 da la vuelta a 24464 antes de dividir: 244
+    assert_eq!(run("w0 = 300 * 300 / 100", &["b0", "b1"]), [244, 0]);
+    assert_eq!(run("b0 = -1", &["b0"]), [255]);
+    // la misma expresion con variables da lo mismo
+    assert_eq!(run("w1 = 300\nw0 = w1 * 300 / 100", &["b0", "b1"]), [244, 0]);
+}
+
+#[test]
 fn bits_alias_the_first_four_bytes() {
     assert_eq!(
         run(
@@ -193,6 +205,41 @@ end
 ",
     );
     assert!(!ok && msg.contains("PYB0120"), "{msg}");
+}
+
+#[test]
+fn a_bit_cannot_receive_the_result_of_a_command_and_the_m2_chips_have_28_bytes() {
+    for body in ["readadc 0, bit3", "read 0, bit3", "serrxd(bit0)"] {
+        let (ok, msg) = diagnostics(&format!("{HEAD}main:
+{body}
+end
+"));
+        assert!(!ok && msg.contains("PYB0124"), "{body}
+{msg}");
+    }
+    // un byte si
+    let (ok, msg) = diagnostics(&format!("{HEAD}main:
+readadc 0, b0
+end
+"));
+    assert!(ok, "{msg}");
+    // un 14M2 no tiene b28 ni w14, un 40X2 si
+    let m2 = |v: &str| diagnostics(&format!("#picaxe 14M2
+DEVICE PIC16F887
+main:
+{v} = 1
+end
+"));
+    let (ok, msg) = m2("b27");
+    assert!(ok, "{msg}");
+    let (ok, msg) = m2("b28");
+    assert!(!ok && msg.contains("b0 a b27, w0 a w13"), "{msg}");
+    let (ok, msg) = diagnostics(&format!("{HEAD}main:
+b55 = 1
+w27 = 2
+end
+"));
+    assert!(ok, "{msg}");
 }
 
 #[test]
@@ -269,6 +316,12 @@ DEVICE PIC16F887
 setfreq m4
 main:
 {tx}")), (4800, 4_000_000));
+    // un CLOCK declarado manda sobre el reloj de fabrica: 16 MHz dan 19200 baudios
+    assert_eq!(uart(&format!("#picaxe 40X2
+DEVICE PIC16F887
+CLOCK CRYSTAL 16MHZ
+main:
+{tx}")), (19200, 16_000_000));
     // un BAUD explicito manda
     assert_eq!(uart(&format!("#picaxe 40X2
 DEVICE PIC16F887

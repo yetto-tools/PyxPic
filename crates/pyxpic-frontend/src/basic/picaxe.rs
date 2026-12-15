@@ -164,6 +164,23 @@ impl Rw<'_> {
                 }
                 *default = self.stmts(std::mem::take(default));
             }
+            BStmtKind::Cmd { obj: None, name, args, .. } => {
+                // los comandos que guardan un resultado en una variable no pueden guardarlo en un `bitN` (no es una variable): en vez de dejar que
+                // `(b0 >> 3) & 1` llegue como destino, se avisa
+                let first = match name.to_ascii_uppercase().as_str() {
+                    "READADC" | "READADC10" | "READ" => 1,
+                    "SERRXD" => 0,
+                    _ => usize::MAX,
+                };
+                for a in args.iter().skip(first) {
+                    if let BExprKind::Name(n) = &a.value.kind {
+                        if self.virt(n).is_some() {
+                            self.d.error("PYB0124", a.value.span, format!("{name} no puede guardar el resultado en '{n}': un bitN no es una variable (usa un bN)"));
+                        }
+                    }
+                }
+                self.args(args)
+            }
             BStmtKind::Cmd { args, .. } => self.args(args),
             BStmtKind::SetFreq { external: false, .. } => self.d.warning(
                 "PYB0123",
@@ -190,6 +207,8 @@ pub fn rewrite(mut stmts: Vec<BStmt>, d: &mut Diagnostics, chip: &str) -> Vec<BS
     let nowhere = Span::new(0, 0);
     let explicit_clock = stmts.iter().any(|s| matches!(s.kind, BStmtKind::Clock { .. } | BStmtKind::SetFreq { external: true, .. }));
     let mut hz = default_hz(chip);
+    // true si el reloj declarado no es una constante: el BAUD por defecto no se puede calcular
+    let mut hz_unknown = false;
     if !explicit_clock {
         // un SETFREQ constante como primera instruccion fija el reloj de arranque
         let first = stmts.iter().position(|s| !matches!(s.kind, BStmtKind::Device(_) | BStmtKind::Baud(_) | BStmtKind::ClockSetting { .. } | BStmtKind::Import { .. } | BStmtKind::Symbol { .. } | BStmtKind::Dim { .. } | BStmtKind::Label(_)));
@@ -203,8 +222,15 @@ pub fn rewrite(mut stmts: Vec<BStmt>, d: &mut Diagnostics, chip: &str) -> Vec<BS
         stmts.insert(0, BStmt { span: nowhere, kind: BStmtKind::Clock { kind: "Internal".into(), freq: Some(freq), mode: None } });
     } else if let Some(BStmtKind::SetFreq { hz: Some(em), .. }) = stmts.iter().map(|s| &s.kind).find(|k| matches!(k, BStmtKind::SetFreq { external: true, .. })) {
         hz = *em;
+    } else if let Some(BStmtKind::Clock { freq, .. }) = stmts.iter().map(|s| &s.kind).find(|k| matches!(k, BStmtKind::Clock { .. })) {
+        // `CLOCK ... <frecuencia>`: el BAUD por defecto sale de esa frecuencia, no del reloj de fabrica
+        match freq.as_ref().map(|f| &f.kind) {
+            Some(BExprKind::Quantity(v, crate::units::Dim::Frequency)) => hz = u32::try_from(*v).unwrap_or(hz),
+            Some(_) => hz_unknown = true,
+            None => {}
+        }
     }
-    if !stmts.iter().any(|s| matches!(s.kind, BStmtKind::Baud(_))) {
+    if !hz_unknown && !stmts.iter().any(|s| matches!(s.kind, BStmtKind::Baud(_))) {
         stmts.insert(0, BStmt { span: nowhere, kind: BStmtKind::Baud(int(nowhere, i128::from(u64::from(hz) * 12 / 10_000))) });
     }
     Rw { d, aliases: HashMap::new() }.stmts(stmts)

@@ -82,8 +82,16 @@ impl<'m> Machine<'m> {
 
     /// Los overlays (`Module::overlays`) comparten bytes con su base: el valor de cada uno se vuelve a leer de ella.
     fn sync_overlays(&mut self) {
+        self.sync_overlays_of(None);
+    }
+
+    /// Como `sync_overlays`, pero solo los overlays de la base `only` (`None`: todos).
+    fn sync_overlays_of(&mut self, only: Option<usize>) {
         for o in &self.module.overlays {
             let (g, b) = (o.global as usize, o.base as usize);
+            if only.is_some_and(|base| base != b) {
+                continue;
+            }
             let (ty, bty) = (self.module.globals[g].ty, self.module.globals[b].ty);
             let raw = crate::eval::stored(Type::Int { bits: (Self::type_bytes(bty) * 8) as u8, signed: false }, self.globals[b]);
             let mask = (1i128 << (8 * Self::type_bytes(ty))) - 1;
@@ -93,8 +101,15 @@ impl<'m> Machine<'m> {
 
     /// Escribe una global; si es un overlay, escribe sus bytes en la base, y si es una base, actualiza sus overlays.
     fn set_global(&mut self, g: usize, v: i128) {
+        if self.module.overlays.is_empty() {
+            self.globals[g] = v;
+            return;
+        }
+        // la base cuyos overlays hay que releer: la propia global, o la base de la que es overlay
+        let mut base = g;
         match self.module.overlays.iter().find(|o| o.global as usize == g) {
             Some(o) => {
+                base = o.base as usize;
                 let (b, n) = (o.base as usize, Self::type_bytes(self.module.globals[g].ty));
                 let bty = self.module.globals[b].ty;
                 let raw = crate::eval::stored(Type::Int { bits: (Self::type_bytes(bty) * 8) as u8, signed: false }, self.globals[b]);
@@ -104,7 +119,7 @@ impl<'m> Machine<'m> {
             }
             None => self.globals[g] = v,
         }
-        self.sync_overlays();
+        self.sync_overlays_of(Some(base));
     }
 
     fn new_raw(module: &'m Module) -> Self {
