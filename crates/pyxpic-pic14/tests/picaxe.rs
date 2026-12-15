@@ -17,7 +17,6 @@ fn pack() -> DevicePack {
 const HEAD: &str = "#picaxe 40X2
 #terminal 9600
 DEVICE PIC16F887
-CLOCK INTERNAL 4 MHZ
 ";
 
 fn diagnostics(src: &str) -> (bool, String) {
@@ -186,14 +185,14 @@ next bit0
 end
 "
     ));
-    assert!(!ok && msg.contains("PYB0103"), "{msg}");
+    assert!(!ok && msg.contains("PYB0122"), "{msg}");
     let (ok, msg) = diagnostics(
         "#picaxe 99X9
 main:
 end
 ",
     );
-    assert!(!ok && msg.contains("PYB0100"), "{msg}");
+    assert!(!ok && msg.contains("PYB0120"), "{msg}");
 }
 
 #[test]
@@ -241,4 +240,139 @@ w1 = 513
 end
 "));
     assert_eq!(c.ram_bytes, c2.ram_bytes);
+}
+
+
+fn uart(src: &str) -> (u32, u32) {
+    let (_, c) = build(src);
+    let u = c.uart.expect("el programa usa la UART");
+    (u.baud, u.fosc_hz)
+}
+
+#[test]
+fn the_factory_clock_and_the_sertxd_speed_follow_the_chip_and_the_first_setfreq() {
+    let tx = "sertxd(\"x\")
+end
+";
+    // sin SETFREQ: 8 MHz y 9600 baudios en un X2; 4 MHz y 4800 en un M2
+    assert_eq!(uart(&format!("#picaxe 40X2
+DEVICE PIC16F887
+main:
+{tx}")), (9600, 8_000_000));
+    assert_eq!(uart(&format!("#picaxe 14M2
+DEVICE PIC16F887
+main:
+{tx}")), (4800, 4_000_000));
+    // un SETFREQ constante como primera instruccion fija el reloj de arranque (y se quita)
+    assert_eq!(uart(&format!("#picaxe 40X2
+DEVICE PIC16F887
+setfreq m4
+main:
+{tx}")), (4800, 4_000_000));
+    // un BAUD explicito manda
+    assert_eq!(uart(&format!("#picaxe 40X2
+DEVICE PIC16F887
+BAUD 19200
+main:
+{tx}")).0, 19200);
+}
+
+#[test]
+fn a_later_setfreq_warns_that_the_timing_does_not_follow_it() {
+    let (ok, msg) = diagnostics(&format!("{HEAD}main:
+high B.0
+setfreq m4
+pause 10
+end
+"));
+    assert!(ok && msg.contains("PYB0123"), "ok={ok} msg={msg}");
+    let (ok, msg) = diagnostics(&format!("{HEAD}setfreq m4
+main:
+pause 10
+end
+"));
+    assert!(ok && !msg.contains("PYB0123"), "{msg}");
+}
+
+#[test]
+fn the_shared_example_runs_and_sends_the_counter_over_the_uart() {
+    let src = format!(
+        "{HEAD}symbol LED = B.0
+symbol contador = b0
+setfreq m8
+main:
+    high LED
+    pause 500
+    low LED
+    pause 500
+    inc contador
+    sertxd(\"Contador: \", #contador, 13, 10)
+    goto main
+"
+    );
+    let (_, c) = build(&src);
+    let mut s = Sim::new(&c.image);
+    s.run_until(8_000_000, |sim| sim.uart_tx.len() >= 26);
+    let text: String = s.uart_tx.iter().map(|(b, _)| *b as char).collect();
+    assert!(text.starts_with("Contador: 1\r\nContador: 2\r\n"), "{text:?}");
+}
+
+#[test]
+fn the_picaxe_flow_commands_compile() {
+    for body in [
+        "symbol x = b0
+main:
+ inc x
+ if x < 10 then main
+ if x = 10 then done
+ high B.1
+done:
+ end
+",
+        "main:
+ for b0 = 1 to 10
+  toggle B.2
+  pause 100
+ next b0
+ end
+",
+        "main:
+ gosub blink
+ gosub blink
+ end
+blink:
+ high B.0
+ pause 10
+ low B.0
+ return
+",
+        "main:
+ do
+  inc b0
+ loop until b0 = 5
+ do while b1 < 3
+  inc b1
+ loop
+ end
+",
+        "main:
+ if b0 = 0 then
+  high B.0
+ else
+  low B.0
+ endif
+ end
+",
+        "main:
+ input C.0
+ output B.0
+ readadc 0, b0
+ b1 = b0 + 1
+ end
+",
+    ] {
+        let (ok, msg) = diagnostics(&format!("{HEAD}{body}"));
+        assert!(ok, "{body}
+{msg}");
+    }
 }

@@ -4,6 +4,11 @@
 //!  * leer `bitN`    -> `(bK >> j) & 1`
 //!  * `bitN = e`     -> `IF e <> 0 THEN bK = bK | mascara ELSE bK = bK & ~mascara`
 //! Los `SYMBOL` que nombran un `bitN` se resuelven aqui y desaparecen.
+//!
+//! Tambien fija el reloj de arranque y la velocidad de SERTXD, que en PICAXE dependen del chip y de `SETFREQ` (docs/basic-picaxe.md):
+//!  * sin `CLOCK` ni `SETFREQ EM<n>`, el reloj es el de un `SETFREQ` constante que sea la primera instruccion (esa instruccion se quita: el reloj ya
+//!    sale de la configuracion) o, si no hay, el de fabrica del chip: 8 MHz en los X2 y 4 MHz en los M2;
+//!  * sin `BAUD`, SERTXD y SERRXD van a 1200 baudios por MHz de ese reloj (4800 a 4 MHz, 9600 a 8 MHz, 19200 a 16 MHz...).
 
 use std::collections::HashMap;
 
@@ -124,7 +129,7 @@ impl Rw<'_> {
             }
             BStmtKind::For { var, var_span, from, to, step, body } => {
                 if self.virt(var).is_some() {
-                    self.d.error("PYB0103", *var_span, format!("FOR {var} = ...: un contador bitN todavia no esta soportado en el dialecto PICAXE (usa un bN)"));
+                    self.d.error("PYB0122", *var_span, format!("FOR {var} = ...: un contador bitN todavia no esta soportado en el dialecto PICAXE (usa un bN)"));
                 }
                 self.expr(from);
                 self.expr(to);
@@ -160,13 +165,47 @@ impl Rw<'_> {
                 *default = self.stmts(std::mem::take(default));
             }
             BStmtKind::Cmd { args, .. } => self.args(args),
+            BStmtKind::SetFreq { external: false, .. } => self.d.warning(
+                "PYB0123",
+                sp,
+                "SETFREQ cambia el reloj en ejecucion: PAUSE y SERTXD siguen calculandose con el reloj de arranque (pon el SETFREQ como primera instruccion para cambiarlo)",
+            ),
             _ => {}
         }
         out.push(s);
     }
 }
 
-/// Reescribe los `bitN` del programa PICAXE como operaciones sobre `b0`..`b3`.
-pub fn rewrite(stmts: Vec<BStmt>, d: &mut Diagnostics) -> Vec<BStmt> {
+/// El reloj de fabrica del chip (Hz): 8 MHz en los X2, 4 MHz en los M2.
+fn default_hz(chip: &str) -> u32 {
+    if chip.ends_with("X2") {
+        8_000_000
+    } else {
+        4_000_000
+    }
+}
+
+/// Reescribe el programa PICAXE: los `bitN` como operaciones sobre `b0`..`b3`, y el reloj y el BAUD de arranque.
+pub fn rewrite(mut stmts: Vec<BStmt>, d: &mut Diagnostics, chip: &str) -> Vec<BStmt> {
+    let nowhere = Span::new(0, 0);
+    let explicit_clock = stmts.iter().any(|s| matches!(s.kind, BStmtKind::Clock { .. } | BStmtKind::SetFreq { external: true, .. }));
+    let mut hz = default_hz(chip);
+    if !explicit_clock {
+        // un SETFREQ constante como primera instruccion fija el reloj de arranque
+        let first = stmts.iter().position(|s| !matches!(s.kind, BStmtKind::Device(_) | BStmtKind::Baud(_) | BStmtKind::ClockSetting { .. } | BStmtKind::Import { .. } | BStmtKind::Symbol { .. } | BStmtKind::Dim { .. } | BStmtKind::Label(_)));
+        if let Some(i) = first {
+            if let BStmtKind::SetFreq { hz: first_hz, external: false } = stmts[i].kind {
+                hz = first_hz.unwrap_or(hz);
+                stmts.remove(i);
+            }
+        }
+        let freq = BExpr { span: nowhere, kind: BExprKind::Quantity(i128::from(hz), crate::units::Dim::Frequency) };
+        stmts.insert(0, BStmt { span: nowhere, kind: BStmtKind::Clock { kind: "Internal".into(), freq: Some(freq), mode: None } });
+    } else if let Some(BStmtKind::SetFreq { hz: Some(em), .. }) = stmts.iter().map(|s| &s.kind).find(|k| matches!(k, BStmtKind::SetFreq { external: true, .. })) {
+        hz = *em;
+    }
+    if !stmts.iter().any(|s| matches!(s.kind, BStmtKind::Baud(_))) {
+        stmts.insert(0, BStmt { span: nowhere, kind: BStmtKind::Baud(int(nowhere, i128::from(u64::from(hz) * 12 / 10_000))) });
+    }
     Rw { d, aliases: HashMap::new() }.stmts(stmts)
 }

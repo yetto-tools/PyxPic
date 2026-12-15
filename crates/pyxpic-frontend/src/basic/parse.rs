@@ -243,11 +243,11 @@ fn extract_directives(src: &str, d: &mut Diagnostics) -> (String, Option<String>
                 match words.next().map(|w| w.to_ascii_uppercase()) {
                     Some(c) if PICAXE_CHIPS.contains(&c.as_str()) => {
                         if chip.is_some() {
-                            d.error("PYB0100", span, "#picaxe aparece dos veces");
+                            d.error("PYB0120", span, "#picaxe aparece dos veces");
                         }
                         chip = Some(c);
                     }
-                    _ => d.error("PYB0100", span, format!("#picaxe lleva el chip: #picaxe {} (u otro de {})", "40X2", PICAXE_CHIPS.join(", "))),
+                    _ => d.error("PYB0120", span, format!("#picaxe lleva el chip: #picaxe {} (u otro de {})", "40X2", PICAXE_CHIPS.join(", "))),
                 }
                 keep = false;
             } else if PICAXE_IGNORED.contains(&name.as_str()) {
@@ -432,7 +432,7 @@ impl<'a> Parser<'a> {
                 (T::Minus, _) => BOp::Sub,
                 (T::Star, T::Star) => {
                     let sp = self.span();
-                    self.err("PYB0102", sp, "'**' (parte alta de la multiplicacion de PICAXE) todavia no esta soportado");
+                    self.err("PYB0121", sp, "'**' (parte alta de la multiplicacion de PICAXE) todavia no esta soportado");
                     return None;
                 }
                 (T::Star, _) => BOp::Mul,

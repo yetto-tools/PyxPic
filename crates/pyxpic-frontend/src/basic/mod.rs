@@ -19,7 +19,10 @@ pub fn to_module(source: &str, d: &mut Diagnostics, target: &crate::target::Targ
     let (stmts, dialect) = parse::parse_dialect(source, d);
     d.phase = crate::diag::Phase::Semantic;
     let picaxe = dialect.is_some();
-    let stmts = if picaxe { picaxe::rewrite(stmts, d) } else { stmts };
+    let stmts = match &dialect {
+        Some(chip) => picaxe::rewrite(stmts, d, chip),
+        None => stmts,
+    };
     lower::lower(&stmts, d, target, picaxe)
 }
 
