@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 
 use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 
+use crate::adc::Adc;
+use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
@@ -74,6 +76,8 @@ struct FoscField {
 pub struct System {
     pub cpu: Cpu,
     pub bus: Bus,
+    /// Alimentación, temperatura y lo que hay conectado a las entradas analógicas.
+    pub analog: AnalogEnv,
     periph: Vec<Box<dyn Peripheral>>,
     sources: Vec<Source>,
     gie: (u16, u8),
@@ -127,6 +131,17 @@ impl System {
         if let Some(u) = Unmodeled::new(&bus, "OSCTUNE", "el ajuste fino de frecuencia del HFINTOSC todavía no se modela") {
             periph.push(Box::new(u));
         }
+        if bus.bit_of("ADON").is_some() {
+            match Adc::new(&bus, electrical) {
+                Some(a) => periph.push(Box::new(a)),
+                None => {
+                    warnings.push("sin los datos eléctricos del ADC en electrical.json (tabla 17-10 y 17-11): la conversión no se modela".into());
+                    if let Some(u) = Unmodeled::new(&bus, "ADCON0", "sin datos eléctricos del ADC la conversión no se modela") {
+                        periph.push(Box::new(u));
+                    }
+                }
+            }
+        }
         let lfintosc = electrical.and_then(|e| e.param("osc.lfintosc_khz")).and_then(|p| p.typ).map(|k| k * 1000.0);
         let nominal = electrical.and_then(|e| e.param("reset.twdt_ms")).and_then(|p| p.typ).map(|ms| ms / 1000.0);
         let wdte = pack.config.words.iter().find_map(|w| {
@@ -158,6 +173,7 @@ impl System {
         let mut sys = System {
             cpu,
             bus,
+            analog: AnalogEnv::new(),
             periph,
             sources,
             gie,
@@ -274,7 +290,7 @@ impl System {
     fn tick(&mut self, now: u64, t_end: SimTime, req: &mut Requests) {
         let tcy_ps = self.tcy_ps();
         for p in &mut self.periph {
-            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, warn: &mut self.warnings, log: &mut self.events });
+            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, analog: &self.analog, warn: &mut self.warnings, log: &mut self.events });
         }
         // el oscilador interno terminó de conmutar: desde el próximo ciclo el reloj del sistema es otro
         if let Some(hz) = req.set_fosc_hz.take() {
@@ -342,7 +358,7 @@ impl System {
         let tcy_ps = self.tcy_ps();
         let mut req = Requests::default();
         for p in &mut self.periph {
-            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end: self.cpu.time, req: &mut req, warn: &mut self.warnings, log: &mut self.events });
+            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end: self.cpu.time, req: &mut req, analog: &self.analog, warn: &mut self.warnings, log: &mut self.events });
         }
         if req.wdt_overflow {
             self.bus.hw_set(STATUS, TO, 0);

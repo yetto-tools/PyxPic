@@ -36,7 +36,7 @@ Claves usadas hasta ahora (prefijos): `abs_max.*` (máximos absolutos), `dc.*` (
 - `dc.voh_drop_v` es la caída máxima desde VDD (el datasheet escribe `VOH mín. = VDD − 0,7 V`).
 - `abs_max.vpin_over_vdd_v` es el exceso máximo sobre VDD (`VDD + 0,3 V`).
 
-El simulador usa hoy, entre otras: `osc.lfintosc_khz` y `reset.twdt_ms` (perro guardián), `osc.hfintosc_start_5v_us` y `osc.twarm_tosc` (cambio de frecuencia del oscilador interno). Si falta una clave, el simulador usa un valor por omisión y lo dice en `System::warnings`; no inventa en silencio.
+El simulador usa hoy, entre otras: `osc.lfintosc_khz` y `reset.twdt_ms` (perro guardián), `osc.hfintosc_start_5v_us` y `osc.twarm_tosc` (cambio de frecuencia del oscilador interno). Para el ADC: `adc.tad_*` (tabla 17-11), `adc.tcnv_tad`, `adc.tgo_tosc`, `adc.chold_pf`, `adc.ric_kohm`, `adc.rss_kohm_5v/2v` (modelo de entrada, figura 9-4 y ecuación 9-1), `adc.eoff_lsb`, `adc.egn_lsb`, `adc.eil_lsb` (errores). Si falta una clave, el simulador usa un valor por omisión y lo dice en `System::warnings`; no inventa en silencio.
 
 Hechos: PIC16F887 (DS40001291H) y PIC16F628A (DS40044G). Pendiente: las curvas VOH/VOL contra corriente (`curves`), que el datasheet da como gráficas y hay que leer de la figura.
 

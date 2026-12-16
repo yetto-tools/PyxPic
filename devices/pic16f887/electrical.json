@@ -603,6 +603,193 @@
         "page": 257,
         "table": "Table 17-10 AD08"
       }
+    },
+    "adc.vref_min_v": {
+      "unit": "V",
+      "min": 2.2,
+      "conditions": "Tensión de referencia mínima (VREF+ menos VREF-) para la precisión especificada",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 257,
+        "table": "Table 17-10 AD06"
+      }
+    },
+    "adc.vref_accurate_min_v": {
+      "unit": "V",
+      "min": 2.7,
+      "conditions": "Mínimo absoluto para asegurar 1 LSb de exactitud",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 257,
+        "table": "Table 17-10 AD06A"
+      }
+    },
+    "adc.tad_tosc_us": {
+      "unit": "µs",
+      "min": 1.6,
+      "max": 9.0,
+      "conditions": "Reloj del ADC derivado de TOSC, VREF ≥ 3,0 V",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD130"
+      }
+    },
+    "adc.tad_tosc_fullref_us": {
+      "unit": "µs",
+      "min": 3.0,
+      "max": 9.0,
+      "conditions": "Reloj del ADC derivado de TOSC, VREF en todo el rango",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD130"
+      }
+    },
+    "adc.tad_rc_vdd2v5_us": {
+      "unit": "µs",
+      "min": 3.0,
+      "typ": 6.0,
+      "max": 9.0,
+      "conditions": "Oscilador RC interno del ADC (ADCS<1:0> = 11), VDD = 2,5 V",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD130"
+      }
+    },
+    "adc.tad_rc_vdd5v_us": {
+      "unit": "µs",
+      "min": 1.6,
+      "typ": 4.0,
+      "max": 6.0,
+      "conditions": "Oscilador RC interno del ADC (ADCS<1:0> = 11), VDD = 5,0 V",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD130"
+      }
+    },
+    "adc.tcnv_tad": {
+      "unit": "TAD",
+      "typ": 11,
+      "conditions": "Tiempo de conversión sin contar la adquisición",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD131"
+      }
+    },
+    "adc.tacq_us": {
+      "unit": "µs",
+      "typ": 11.5,
+      "conditions": "Tiempo de adquisición (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD132"
+      }
+    },
+    "adc.tamp_us": {
+      "unit": "µs",
+      "max": 5,
+      "conditions": "Tiempo de establecimiento del amplificador (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD133"
+      }
+    },
+    "adc.tgo_tosc": {
+      "unit": "TOSC",
+      "typ": 0.5,
+      "conditions": "Desde Q4 de la instrucción que pone GO/DONE hasta que arranca el reloj del ADC (TOSC/2); con reloj RC se suma un TCY",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 258,
+        "table": "Table 17-11 AD134"
+      }
+    },
+    "adc.tamp_eq_us": {
+      "unit": "µs",
+      "typ": 2,
+      "conditions": "Valor de TAMP que usa la ecuación 9-1 (VDD = 5 V)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 107,
+        "table": "Equation 9-1"
+      }
+    },
+    "adc.tcoff_us_per_c": {
+      "unit": "µs/°C",
+      "typ": 0.05,
+      "conditions": "Coeficiente de temperatura del tiempo de adquisición, por grado sobre 25 °C",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 107,
+        "table": "Equation 9-1"
+      }
+    },
+    "adc.chold_pf": {
+      "unit": "pF",
+      "typ": 10,
+      "conditions": "Condensador de muestreo y retención",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 108,
+        "table": "Figure 9-4"
+      }
+    },
+    "adc.ric_kohm": {
+      "unit": "kΩ",
+      "max": 1,
+      "conditions": "Resistencia de interconexión",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 108,
+        "table": "Figure 9-4"
+      }
+    },
+    "adc.rss_kohm_5v": {
+      "unit": "kΩ",
+      "typ": 7,
+      "conditions": "Resistencia del interruptor de muestreo con VDD = 5,0 V (valor que usa la ecuación 9-1)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 107,
+        "table": "Equation 9-1"
+      }
+    },
+    "adc.rss_kohm_2v": {
+      "unit": "kΩ",
+      "typ": 11,
+      "conditions": "Resistencia del interruptor de muestreo con VDD = 2,0 V, leída de la gráfica (aproximada)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 108,
+        "table": "Figure 9-4"
+      }
+    },
+    "adc.cpin_pf": {
+      "unit": "pF",
+      "typ": 5,
+      "conditions": "Capacidad de entrada del pin analógico",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 108,
+        "table": "Figure 9-4"
+      }
+    },
+    "adc.ileak_na": {
+      "unit": "nA",
+      "min": -500,
+      "max": 500,
+      "conditions": "Fuga del pin por las uniones (±)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 108,
+        "table": "Figure 9-4"
+      }
     }
   }
 }

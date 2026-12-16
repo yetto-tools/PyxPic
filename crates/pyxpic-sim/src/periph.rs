@@ -4,6 +4,7 @@
 //! `tick` se llama una vez por cada ciclo de instrucción terminado, después de la instrucción que lo contiene (los efectos de escritura de esa instrucción ya
 //! están aplicados), como el simulador de MPLAB.
 
+use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Path, ResetKind};
 use crate::time::SimTime;
 
@@ -25,6 +26,8 @@ pub struct TickCx<'a> {
     /// La hora al terminar el ciclo `now`.
     pub t_end: SimTime,
     pub req: &'a mut Requests,
+    /// El entorno analógico (alimentación, temperatura, fuentes de las entradas).
+    pub analog: &'a AnalogEnv,
     /// Avisos para el usuario (una escritura a un registro que todavía no se modela...).
     pub warn: &'a mut Vec<String>,
     /// Cada bandera que un periférico levanta, con el ciclo.
@@ -58,7 +61,7 @@ fn bit_value(bus: &Bus, name: &str) -> Option<bool> {
 }
 
 /// Levanta una bandera de interrupción (la escribe el hardware, no el programa).
-fn raise(cx: &mut TickCx, flag: &'static str) {
+pub(crate) fn raise(cx: &mut TickCx, flag: &'static str) {
     if let Some((a, b)) = cx.bus.bit_of(flag) {
         cx.bus.hw_set(a, 1 << b, 1 << b);
         if cx.log.len() < 4096 {
