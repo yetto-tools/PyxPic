@@ -1,0 +1,12 @@
+[package]
+name = "pyxpic-sim-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Differential and conformance tests: pyxpic-sim against the frozen pyxpic-pic14 reference simulator (test-only crate)"
+publish = false
+
+[dev-dependencies]
+pyxpic-sim = { path = "../pyxpic-sim" }
+pyxpic-pic14 = { path = "../pyxpic-pic14" }
+pyxpic-device = { path = "../pyxpic-device" }

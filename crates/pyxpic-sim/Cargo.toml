@@ -1,0 +1,9 @@
+[package]
+name = "pyxpic-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PyxPic simulator engine: bus driven by device data, per-family cores with Q-cycle timestamps, event queue (no GUI code)"
+
+[dependencies]
+pyxpic-device = { path = "../pyxpic-device" }

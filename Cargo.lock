@@ -283,6 +283,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyxpic-sim"
+version = "0.1.0"
+dependencies = [
+ "pyxpic-device",
+]
+
+[[package]]
+name = "pyxpic-sim-conformance"
+version = "0.1.0"
+dependencies = [
+ "pyxpic-device",
+ "pyxpic-pic14",
+ "pyxpic-sim",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
