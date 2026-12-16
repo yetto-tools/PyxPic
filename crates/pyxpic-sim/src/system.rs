@@ -17,7 +17,7 @@ use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
-use crate::periph::{Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
+use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::time::SimTime;
 
 /// Una fuente de interrupción: (dirección y bit de la bandera, dirección y bit de la habilitación, ¿necesita PEIE?).
@@ -63,6 +63,14 @@ struct WdteField {
     on: u32,
 }
 
+/// El campo FOSC de la configuración: bits de la palabra (del menos al más significativo) y los valores que significan oscilador interno.
+#[derive(Clone, Debug)]
+struct FoscField {
+    address: u32,
+    positions: Vec<u32>,
+    internal: Vec<u32>,
+}
+
 pub struct System {
     pub cpu: Cpu,
     pub bus: Bus,
@@ -74,6 +82,7 @@ pub struct System {
     interrupt_vector: u16,
     fill: Fill,
     wdte: Option<WdteField>,
+    fosc: Option<FoscField>,
     config: BTreeMap<u32, u16>,
     /// Cada bandera de temporizador que se levantó y el ciclo (los primeros 4096).
     pub events: Vec<(&'static str, u64)>,
@@ -106,11 +115,16 @@ impl System {
         if let Some(t) = Timer2::new(&bus) {
             periph.push(Box::new(t));
         }
-        if let Some(u) = Unmodeled::new(
-            &bus,
-            "OSCCON",
-            "el cambio de frecuencia del oscilador interno todavía no se modela; el reloj sigue como estaba (los tiempos del perro guardián y de los temporizadores quedarían mal)",
-        ) {
+        let internal_table: Vec<(u8, f64)> = pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).map(|i| i.frequencies.iter().map(|f| (f.ircf, f64::from(f.hz))).collect()).unwrap_or_default();
+        let hf_start = electrical.and_then(|e| e.param("osc.hfintosc_start_5v_us")).and_then(|p| p.typ).map(|us| us * 1e-6);
+        let twarm = electrical.and_then(|e| e.param("osc.twarm_tosc")).and_then(|p| p.max);
+        if let Some(o) = Oscillator::new(&bus, internal_table, hf_start, twarm) {
+            if hf_start.is_none() {
+                warnings.push("sin electrical.json: el arranque del HFINTOSC (osc.hfintosc_start_5v_us) no se conoce; el cambio desde 31 kHz solo cuenta la sincronización".into());
+            }
+            periph.push(Box::new(o));
+        }
+        if let Some(u) = Unmodeled::new(&bus, "OSCTUNE", "el ajuste fino de frecuencia del HFINTOSC todavía no se modela") {
             periph.push(Box::new(u));
         }
         let lfintosc = electrical.and_then(|e| e.param("osc.lfintosc_khz")).and_then(|p| p.typ).map(|k| k * 1000.0);
@@ -124,6 +138,13 @@ impl System {
             }
             periph.push(Box::new(wdt));
         }
+        let fosc = pack.config.words.iter().find_map(|w| {
+            w.fields.iter().find(|f| f.name == "FOSC").map(|f| FoscField {
+                address: w.address.0,
+                positions: f.positions().collect(),
+                internal: f.names.iter().filter(|(n, _)| n.starts_with("INTRC") || n.starts_with("INTOSC")).filter_map(|(_, v)| v.parse().ok()).collect(),
+            })
+        });
         let mut sources = Vec::new();
         for per in &pack.peripherals.peripherals {
             for i in &per.interrupts {
@@ -145,6 +166,7 @@ impl System {
             interrupt_vector: pack.memory.program.interrupt_vector.0 as u16,
             fill,
             wdte,
+            fosc,
             config: BTreeMap::new(),
             events: Vec::new(),
             wdt_resets: 0,
@@ -155,6 +177,7 @@ impl System {
         for w in &pack.config.words {
             sys.set_config(w.address.0, w.default.0 as u16);
         }
+        sys.refresh_clock();
         Ok(sys)
     }
 
@@ -168,6 +191,23 @@ impl System {
                 self.set_config(a, w);
             }
         }
+        self.refresh_clock();
+    }
+
+    /// Los periféricos ajustan los bits que el hardware pone tras un reinicio (HTS, LTS...) y el reloj del sistema toma la frecuencia del oscilador
+    /// interno si es el que manda.
+    fn refresh_clock(&mut self) {
+        for p in &mut self.periph {
+            p.after_reset(&mut self.bus, ResetKind::Por);
+        }
+        if let Some(hz) = self.periph.iter().find_map(|p| p.clock_hz()) {
+            self.cpu.set_fosc_hz(hz as u64);
+        }
+    }
+
+    /// La frecuencia del reloj del sistema cuando es externa (cristal, EC, RC): el programa la declara, el chip no la conoce.
+    pub fn set_clock_hz(&mut self, hz: u64) {
+        self.cpu.set_fosc_hz(hz);
     }
 
     /// Escribe una palabra de configuración y recalcula lo que depende de ella.
@@ -176,6 +216,13 @@ impl System {
         if let Some(f) = self.wdte.filter(|f| f.address == address) {
             let v = (u32::from(value) >> f.lsb) & ((1u32 << f.width) - 1);
             self.set_wdt_fused(v == f.on);
+        }
+        if let Some(f) = self.fosc.clone().filter(|f| f.address == address) {
+            let v = f.positions.iter().enumerate().fold(0u32, |acc, (i, &pos)| acc | ((u32::from(value) >> pos & 1) << i));
+            let internal = f.internal.contains(&v);
+            for p in &mut self.periph {
+                p.on_config("FOSC_INTERNAL", internal);
+            }
         }
     }
 
@@ -192,6 +239,12 @@ impl System {
             p.reset(kind);
         }
         self.irq_since = None;
+        for p in &mut self.periph {
+            p.after_reset(&mut self.bus, kind);
+        }
+        if let Some(hz) = self.periph.iter().find_map(|p| p.clock_hz()) {
+            self.cpu.set_fosc_hz(hz as u64);
+        }
     }
 
     fn bit(&self, (a, b): (u16, u8)) -> bool {
@@ -218,10 +271,14 @@ impl System {
         4 * self.cpu.tosc_ps
     }
 
-    fn tick(&mut self, now: u64, req: &mut Requests) {
+    fn tick(&mut self, now: u64, t_end: SimTime, req: &mut Requests) {
         let tcy_ps = self.tcy_ps();
         for p in &mut self.periph {
-            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, req, warn: &mut self.warnings, log: &mut self.events });
+            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, warn: &mut self.warnings, log: &mut self.events });
+        }
+        // el oscilador interno terminó de conmutar: desde el próximo ciclo el reloj del sistema es otro
+        if let Some(hz) = req.set_fosc_hz.take() {
+            self.cpu.set_fosc_hz(hz as u64);
         }
         self.note_interrupt(now);
     }
@@ -240,11 +297,14 @@ impl System {
             return self.sleep_cycle();
         }
         let start = self.cpu.cycles;
+        let t_start = self.cpu.time;
         let is_sleep = decode(self.cpu.fetch_word(self.cpu.pc)) == Op::Sleep;
         let cyc = self.cpu.step(&mut self.bus, &mut Dispatch(&mut self.periph));
         let mut req = Requests::default();
+        let mut t_end = t_start;
         for i in 1..=cyc as u64 {
-            self.tick(start + i, &mut req);
+            t_end = t_end.plus_ps(self.tcy_ps());
+            self.tick(start + i, t_end, &mut req);
         }
         if req.wdt_overflow {
             if self.cpu.halted {
@@ -264,8 +324,12 @@ impl System {
             self.cpu.enter_interrupt(&mut self.bus, self.interrupt_vector);
             let arrive = (since + 3).max(end + 1);
             self.cpu.set_cycles(arrive);
+            // la hora al terminar cada uno de los ciclos de entrada: el último es la hora actual del núcleo
+            let tcy = self.tcy_ps();
+            let mut t_end = SimTime(self.cpu.time.0.saturating_sub((arrive - end) * tcy));
             for now in end + 1..=arrive {
-                self.tick(now, &mut Requests::default());
+                t_end = t_end.plus_ps(tcy);
+                self.tick(now, t_end, &mut Requests::default());
             }
         }
         (self.cpu.cycles - start) as u32
@@ -278,7 +342,7 @@ impl System {
         let tcy_ps = self.tcy_ps();
         let mut req = Requests::default();
         for p in &mut self.periph {
-            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, req: &mut req, warn: &mut self.warnings, log: &mut self.events });
+            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end: self.cpu.time, req: &mut req, warn: &mut self.warnings, log: &mut self.events });
         }
         if req.wdt_overflow {
             self.bus.hw_set(STATUS, TO, 0);

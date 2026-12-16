@@ -412,6 +412,16 @@
         "table": "Table 17-2 OS08"
       }
     },
+    "osc.twarm_tosc": {
+      "unit": "TOSC",
+      "max": 2,
+      "conditions": "Cambio de oscilador interno en marcha; TOSC del reloj más lento",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 250,
+        "table": "Table 17-2 OS06"
+      }
+    },
     "osc.lfintosc_khz": {
       "unit": "kHz",
       "min": 15,

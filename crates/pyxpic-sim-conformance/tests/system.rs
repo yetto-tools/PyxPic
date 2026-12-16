@@ -563,8 +563,9 @@ fn random_programs_with_sleep_clrwdt_and_the_watchdog_run_in_lockstep() {
             if sys.interrupts > 0 {
                 break;
             }
-            // OSCCON cambia el reloj en el viejo y todavía no en el nuevo: el motor nuevo lo avisa y la comparación acaba ahí
-            if sys.warnings.iter().any(|w| w.starts_with("OSCCON escrito")) {
+            // OSCCON cambia el reloj: el viejo lo aplica al instante y el nuevo tras el tiempo de sincronización del conmutador (DS40001291H 4.5.5),
+            // de modo que los ciclos del perro guardián pueden diferir en uno o dos; la comparación acaba ahí (los directos están en pyxpic-sim)
+            if old.fosc_hz != 4_000_000 {
                 break;
             }
             if old.board().unwrap().wdt_resets != resets_before || sys.wdt_resets > 0 {
@@ -605,4 +606,36 @@ fn random_programs_with_sleep_clrwdt_and_the_watchdog_run_in_lockstep() {
     }
     println!("{compared} pasos comparados, {asleep} ciclos dormido, {sleeps} SLEEP ejecutados, {wakes} despertares");
     assert!(sleeps >= 10 && wakes >= 5, "la prueba no durmió ni despertó lo bastante: {sleeps} SLEEP, {wakes} despertares");
+}
+
+#[test]
+fn the_watchdog_period_follows_the_internal_oscillator_after_osccon_changes_like_the_old_simulator() {
+    // OSCCON = 0x70 (8 MHz) y luego dormir con el perro guardián sin preescalador: 512 / 31 kHz = 16,5 ms = 33 032 ciclos de 0,5 µs
+    let a = program_wdt(
+        true,
+        "",
+        "    BANKSEL OSCCON
+    movlw 0x70
+    movwf BANKMASK(OSCCON)
+    BANKSEL OPTION_REG
+    movlw 0
+    movwf BANKMASK(OPTION_REG)
+    BANKSEL PORTB
+    nop
+    nop
+    nop
+    sleep
+    nop
+    incf m,f",
+    );
+    let (old, new) = run_both(&a, 200_000);
+    assert_eq!(old.fosc_hz, 8_000_000);
+    assert_eq!(1_000_000_000_000 / new.cpu.tosc_ps, 8_000_000, "el reloj del sistema pasó a 8 MHz");
+    assert!((33_000..33_200).contains(&new.cpu.cycles), "{}", new.cpu.cycles);
+    // el viejo aplica el cambio al instante y el nuevo tras la sincronización del conmutador: mismo ciclo o a lo sumo unos pocos de diferencia
+    let diff = new.cpu.cycles.abs_diff(old.cycles);
+    assert!(diff <= 3, "ciclos nuevo={} viejo={}", new.cpu.cycles, old.cycles);
+    assert_eq!(new.bus.peek(M), 1);
+    // HTS = 1 (HFINTOSC estable) y, con el perro guardián habilitado, LTS = 1 también
+    assert_eq!(new.bus.peek(0x8F) & 0x06, 0x06);
 }

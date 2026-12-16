@@ -12,6 +12,8 @@ use crate::time::SimTime;
 pub struct Requests {
     /// El perro guardián venció: despierta del sueño (TO = 0) o reinicia el programa.
     pub wdt_overflow: bool,
+    /// El reloj del sistema cambió a esta frecuencia (el oscilador interno terminó de conmutar).
+    pub set_fosc_hz: Option<f64>,
 }
 
 pub struct TickCx<'a> {
@@ -20,6 +22,8 @@ pub struct TickCx<'a> {
     pub now: u64,
     /// Duración de un ciclo de instrucción (4 · Tosc) en picosegundos.
     pub tcy_ps: u64,
+    /// La hora al terminar el ciclo `now`.
+    pub t_end: SimTime,
     pub req: &'a mut Requests,
     /// Avisos para el usuario (una escritura a un registro que todavía no se modela...).
     pub warn: &'a mut Vec<String>,
@@ -40,6 +44,12 @@ pub trait Peripheral {
     /// Cambió un fusible de configuración (`"WDTE"`...) a ON (`true`) u OFF.
     fn on_config(&mut self, _field: &str, _on: bool) {}
     fn reset(&mut self, _kind: ResetKind) {}
+    /// Después de que el chip aplicó un reinicio al bus: el periférico ajusta los bits que el hardware pone (HTS, LTS...).
+    fn after_reset(&mut self, _bus: &mut Bus, _kind: ResetKind) {}
+    /// La frecuencia de reloj del sistema que este periférico impone, si es el que la decide.
+    fn clock_hz(&self) -> Option<f64> {
+        None
+    }
 }
 
 fn bit_value(bus: &Bus, name: &str) -> Option<bool> {
@@ -360,5 +370,161 @@ impl Peripheral for Unmodeled {
             cx.warn.push(format!("{} escrito: {}", self.name, self.consequence));
         }
         self.pending = false;
+    }
+}
+
+/// El oscilador interno (DS40001291H sección 4.5): HFINTOSC con postescalador `IRCF` y LFINTOSC de 31 kHz.
+///
+/// **Cambio de frecuencia** (4.5.5, p.69): entre 8 MHz y 125 kHz no hay retardo de arranque, porque todas salen del mismo HFINTOSC; solo la sincronización
+/// del conmutador (espera un flanco del reloj actual y uno del nuevo: `T_viejo + T_nuevo`, que el datasheet acota en 2·TOSC del más lento, parámetro
+/// OS06). De o a los 31 kHz se suma el arranque del oscilador que estaba apagado: el HFINTOSC (`osc.hfintosc_start_5v_us`, OS10) al volver de 31 kHz; el
+/// LFINTOSC sigue encendido si el perro guardián está habilitado y, si estaba apagado, su arranque no está en el datasheet (se toma 0 y se avisa).
+/// Hasta que termina el cambio el sistema sigue con la frecuencia anterior. `HTS` y `LTS` indican qué oscilador funciona.
+///
+/// Solo manda el reloj del sistema si la configuración elige el oscilador interno (`FOSC = INTRC_*`) o si `SCS = 1`.
+pub struct Oscillator {
+    osccon: u16,
+    ircf: Vec<(u16, u8)>,
+    scs: (u16, u8),
+    hts: (u16, u8),
+    lts: (u16, u8),
+    osts: Option<(u16, u8)>,
+    swdten: Option<(u16, u8)>,
+    /// (IRCF, hercios) del oscilador interno, de `oscillator.json`.
+    table: Vec<(u8, f64)>,
+    hf_start_s: f64,
+    lf_start_s: Option<f64>,
+    twarm_tosc: Option<f64>,
+    internal_cfg: bool,
+    scs_set: bool,
+    wdt_cfg: bool,
+    active_ircf: u8,
+    pending: Option<(u8, SimTime)>,
+    said_lf_start: bool,
+}
+
+impl Oscillator {
+    pub fn new(bus: &Bus, table: Vec<(u8, f64)>, hf_start_s: Option<f64>, twarm_tosc: Option<f64>) -> Option<Oscillator> {
+        if table.len() < 2 {
+            return None;
+        }
+        let ircf = (0..3).filter_map(|i| bus.bit_of(&format!("IRCF{i}"))).collect::<Vec<_>>();
+        if ircf.len() != 3 {
+            return None;
+        }
+        Some(Oscillator {
+            osccon: bus.addr_of("OSCCON")?,
+            ircf,
+            scs: bus.bit_of("SCS")?,
+            hts: bus.bit_of("HTS")?,
+            lts: bus.bit_of("LTS")?,
+            osts: bus.bit_of("OSTS"),
+            swdten: bus.bit_of("SWDTEN"),
+            table,
+            hf_start_s: hf_start_s.unwrap_or(0.0),
+            lf_start_s: None,
+            twarm_tosc,
+            internal_cfg: false,
+            scs_set: false,
+            wdt_cfg: false,
+            active_ircf: 6,
+            pending: None,
+            said_lf_start: false,
+        })
+    }
+
+    fn hz(&self, ircf: u8) -> f64 {
+        self.table.iter().find(|(i, _)| *i == ircf).map(|(_, hz)| *hz).unwrap_or(4_000_000.0)
+    }
+
+    fn selected_ircf(&self, bus: &Bus) -> u8 {
+        self.ircf.iter().enumerate().fold(0u8, |acc, (i, &(a, b))| acc | ((bus.peek(a) >> b & 1) << i))
+    }
+
+    fn drives_the_system(&self, _bus: &Bus) -> bool {
+        self.internal_cfg || self.scs_set
+    }
+
+    fn lf_stays_on(&self, bus: &Bus) -> bool {
+        self.wdt_cfg || self.swdten.is_some_and(|(a, b)| bus.peek(a) >> b & 1 != 0)
+    }
+
+    fn update_status(&self, bus: &mut Bus, warn: &mut Vec<String>) {
+        let _ = warn;
+        let lf = self.active_ircf == 0 || self.lf_stays_on(bus);
+        let hf = self.active_ircf != 0;
+        bus.hw_set(self.hts.0, 1 << self.hts.1, if hf { 1 << self.hts.1 } else { 0 });
+        bus.hw_set(self.lts.0, 1 << self.lts.1, if lf { 1 << self.lts.1 } else { 0 });
+        if let Some((a, b)) = self.osts {
+            // OSTS = 1: el sistema corre del oscilador primario (el de FOSC); 0: del interno
+            let internal = self.drives_the_system(bus);
+            bus.hw_set(a, 1 << b, if internal { 0 } else { 1 << b });
+        }
+    }
+}
+
+impl Peripheral for Oscillator {
+    fn on_write(&mut self, addr: u16, _old: u8, new: u8, _path: Path, t: SimTime) {
+        if addr != self.osccon {
+            return;
+        }
+        self.scs_set = new >> self.scs.1 & 1 != 0;
+        // IRCF del valor que se acaba de escribir
+        let target = self.ircf.iter().enumerate().fold(0u8, |acc, (i, &(_, b))| acc | ((new >> b & 1) << i));
+        let from = self.pending.map(|(i, _)| i).unwrap_or(self.active_ircf);
+        if target == self.active_ircf && self.pending.is_none() || target == from && self.pending.is_some() {
+            return;
+        }
+        let (f_old, f_new) = (self.hz(self.active_ircf), self.hz(target));
+        let mut delay = 1.0 / f_old + 1.0 / f_new;
+        if let Some(twarm) = self.twarm_tosc {
+            delay = delay.min(twarm / f_old.min(f_new));
+        }
+        // arranque del oscilador que estaba apagado
+        if self.active_ircf == 0 && target != 0 {
+            delay += self.hf_start_s; // al elegir 31 kHz el HFINTOSC se apaga
+        }
+        self.pending = Some((target, t.plus_ps((delay * 1e12) as u64)));
+    }
+
+    fn tick(&mut self, cx: &mut TickCx) {
+        let Some((ircf, at)) = self.pending else { return };
+        if cx.t_end < at {
+            return;
+        }
+        self.pending = None;
+        self.active_ircf = ircf;
+        if self.drives_the_system(cx.bus) {
+            cx.req.set_fosc_hz = Some(self.hz(ircf));
+        }
+        self.update_status(cx.bus, cx.warn);
+        if ircf == 0 && !self.lf_stays_on(cx.bus) && self.lf_start_s.is_none() && !self.said_lf_start {
+            self.said_lf_start = true;
+            cx.warn.push("cambio a 31 kHz: el datasheet no da el arranque del LFINTOSC apagado; solo se cuenta la sincronización del conmutador".into());
+        }
+    }
+
+    fn reset(&mut self, _kind: ResetKind) {
+        self.pending = None;
+    }
+
+    fn after_reset(&mut self, bus: &mut Bus, _kind: ResetKind) {
+        self.pending = None;
+        self.active_ircf = self.selected_ircf(bus);
+        self.scs_set = bus.peek(self.scs.0) >> self.scs.1 & 1 != 0;
+        let mut sink = Vec::new();
+        self.update_status(bus, &mut sink);
+    }
+
+    fn on_config(&mut self, field: &str, on: bool) {
+        match field {
+            "FOSC_INTERNAL" => self.internal_cfg = on,
+            "WDTE" => self.wdt_cfg = on,
+            _ => {}
+        }
+    }
+
+    fn clock_hz(&self) -> Option<f64> {
+        (self.internal_cfg || self.scs_set).then(|| self.hz(self.active_ircf))
     }
 }
