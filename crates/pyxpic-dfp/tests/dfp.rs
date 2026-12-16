@@ -196,3 +196,46 @@ fn real_chips_of_an_installed_atpack_generate_valid_packs() {
     }
     assert!(ok > 0, "ningun chip de gama media ({rejected} rechazados)");
 }
+
+// ------------------------------------------------------------------ simregs.json (simulador): cualquier arquitectura
+
+#[test]
+fn simregs_keep_por_mclr_access_and_impl_of_a_midrange_edc() {
+    let v = pyxpic_dfp::build_simregs(EDC, "Microchip.PIC16Fxxx_DFP.1.9.176.atpack").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v["arch"], "16xxxx");
+    assert_eq!(v["name"], "PIC16F999");
+    let regs = v["registers"].as_array().unwrap();
+    let status = regs.iter().find(|r| r["name"] == "STATUS").unwrap();
+    assert_eq!(status["por"], "00011xxx");
+    assert_eq!(status["mclr"].as_str().unwrap().len(), 8);
+    assert_eq!(status["access"].as_str().unwrap().len(), 8);
+    assert!(status["impl"].as_str().unwrap().starts_with("0x"));
+}
+
+#[test]
+fn simregs_accept_baseline_and_pic18_but_reject_unknown_architectures() {
+    let baseline = r#"<?xml version="1.0"?>
+<edc:PIC xmlns:edc="http://crownking/edc" edc:arch="16c5x" edc:name="PIC10F999">
+  <edc:ProgramSpace><edc:CodeSector edc:beginaddr="0x0" edc:endaddr="0x100" edc:issection="true" edc:regionid="page" edc:sectionname="PROG"/></edc:ProgramSpace>
+  <edc:DataSpace edc:endaddr="0x20"><edc:RegardlessOfMode>
+    <edc:SFRDataSector edc:bank="0x0" edc:beginaddr="0x0" edc:endaddr="0x8" edc:regionid="sfrs">
+      <edc:SFRDef edc:access="----rnnn" edc:impl="0xf" edc:mclr="----uuuu" edc:name="GPIO" edc:nzwidth="0x8" edc:por="----xxxx" edc:_addr="0x6"><edc:SFRModeList/></edc:SFRDef>
+    </edc:SFRDataSector>
+    <edc:SFRDef edc:access="----nnnn" edc:impl="0xff" edc:mclr="----1111" edc:name="TRISIO" edc:nzwidth="0x8" edc:por="----1111"><edc:SFRModeList/></edc:SFRDef>
+  </edc:RegardlessOfMode></edc:DataSpace>
+  <edc:MemTraits edc:hwstackdepth="2"/>
+</edc:PIC>"#;
+    let v = pyxpic_dfp::build_simregs(baseline, "x.atpack").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(v["arch"], "16c5x");
+    assert_eq!(v["stack_levels"], 2);
+    assert_eq!(v["registers"][0]["address"], "0x6");
+    assert_eq!(v["registers"][0]["access"], "----rnnn");
+    // TRIS no tiene dirección de datos: va en core_registers
+    assert_eq!(v["core_registers"][0]["name"], "TRISIO");
+    assert_eq!(v["core_registers"][0]["mclr"], "----1111");
+
+    let pic18 = baseline.replace("16c5x", "18xxxx").replace("PIC10F999", "PIC18F999");
+    assert_eq!(pyxpic_dfp::build_simregs(&pic18, "x").unwrap()["arch"], "18xxxx");
+    let err = pyxpic_dfp::build_simregs(&baseline.replace("16c5x", "32bit"), "x").unwrap_err();
+    assert!(err.contains("32bit"), "{err}");
+}

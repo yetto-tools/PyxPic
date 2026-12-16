@@ -15,3 +15,6 @@ docs/datasheets/
 
 # intermedios de XC8 (xc8-cc y pic-as trabajan en build/xc8 junto al fuente)
 **/build/xc8/
+
+# paquetes .atpack de Microchip (licencia y tamano; se bajan aparte)
+DFP_atpack/

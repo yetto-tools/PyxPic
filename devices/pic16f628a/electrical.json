@@ -1,0 +1,491 @@
+{
+  "schema_version": 1,
+  "chip": "PIC16F628A",
+  "doc": "DS40044G",
+  "params": {
+    "abs_max.ta_bias_c": {
+      "unit": "°C",
+      "min": -40,
+      "max": 125,
+      "conditions": "Temperatura ambiente con polarización",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.tstg_c": {
+      "unit": "°C",
+      "min": -65,
+      "max": 150,
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.vdd_v": {
+      "unit": "V",
+      "min": -0.3,
+      "max": 6.5,
+      "conditions": "VDD respecto a VSS",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.vmclr_v": {
+      "unit": "V",
+      "min": -0.3,
+      "max": 14,
+      "conditions": "MCLR y RA4 respecto a VSS",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.vpin_over_vdd_v": {
+      "unit": "V",
+      "min": -0.3,
+      "max": 0.3,
+      "conditions": "Cualquier otro pin: de -0,3 V a VDD + 0,3 V (el máximo es el exceso sobre VDD)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.pd_mw": {
+      "unit": "mW",
+      "max": 800,
+      "conditions": "Disipación total de potencia",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.i_vss_ma": {
+      "unit": "mA",
+      "max": 300,
+      "conditions": "Corriente máxima que sale por VSS",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.i_vdd_ma": {
+      "unit": "mA",
+      "max": 250,
+      "conditions": "Corriente máxima que entra por VDD",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.iik_ma": {
+      "unit": "mA",
+      "max": 20,
+      "conditions": "Corriente de clamp de entrada (VI < 0 o VI > VDD)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.iok_ma": {
+      "unit": "mA",
+      "max": 20,
+      "conditions": "Corriente de clamp de salida (VO < 0 o VO > VDD)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.pin_sink_ma": {
+      "unit": "mA",
+      "max": 25,
+      "conditions": "Corriente máxima que absorbe un pin de E/S",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.pin_source_ma": {
+      "unit": "mA",
+      "max": 25,
+      "conditions": "Corriente máxima que entrega un pin de E/S",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.port_ab_sink_ma": {
+      "unit": "mA",
+      "max": 200,
+      "conditions": "Corriente máxima que absorben PORTA y PORTB juntos",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "abs_max.port_ab_source_ma": {
+      "unit": "mA",
+      "max": 200,
+      "conditions": "Corriente máxima que entregan PORTA y PORTB juntos",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 135,
+        "table": "17.0 Absolute Maximum Ratings"
+      }
+    },
+    "dc.vdd_v": {
+      "unit": "V",
+      "min": 3.0,
+      "max": 5.5,
+      "conditions": "PIC16F627A/628A/648A (los LF llegan a 2,0 V)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 137,
+        "table": "17.1 DC Characteristics D001"
+      }
+    },
+    "dc.vdr_v": {
+      "unit": "V",
+      "typ": 1.5,
+      "conditions": "Retención de datos de RAM en Sleep (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 137,
+        "table": "17.1 DC Characteristics D002"
+      }
+    },
+    "dc.vdd_rise_v_per_ms": {
+      "unit": "V/ms",
+      "min": 0.05,
+      "conditions": "Velocidad mínima de subida de VDD para asegurar el POR (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 137,
+        "table": "17.1 DC Characteristics D004"
+      }
+    },
+    "reset.vbor_v": {
+      "unit": "V",
+      "min": 3.65,
+      "typ": 4.0,
+      "max": 4.35,
+      "conditions": "BOREN activado (a +125 °C el máximo es 4,4 V)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 137,
+        "table": "17.1 DC Characteristics D005"
+      }
+    },
+    "dc.vil_ttl_v": {
+      "unit": "V",
+      "min": 0,
+      "max": 0.8,
+      "conditions": "Buffer TTL, 4,5 V ≤ VDD ≤ 5,5 V (mín. = VSS)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D030"
+      }
+    },
+    "dc.vil_ttl_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0,
+      "max": 0.15,
+      "conditions": "Buffer TTL, resto de VDD",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D031"
+      }
+    },
+    "dc.vil_schmitt_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0,
+      "max": 0.2,
+      "conditions": "Buffer Schmitt Trigger",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D032"
+      }
+    },
+    "dc.vil_mclr_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0,
+      "max": 0.2,
+      "conditions": "MCLR, RA4/T0CKI, OSC1 (modo RC)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D033"
+      }
+    },
+    "dc.vih_ttl_v": {
+      "unit": "V",
+      "min": 2.0,
+      "conditions": "Buffer TTL, 4,5 V ≤ VDD ≤ 5,5 V (máx. = VDD)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D040"
+      }
+    },
+    "dc.vih_ttl_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0.25,
+      "conditions": "Buffer TTL, resto de VDD: VIH mín. = 0,25 VDD + 0,8 V (parte proporcional)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D041"
+      }
+    },
+    "dc.vih_ttl_offset_v": {
+      "unit": "V",
+      "min": 0.8,
+      "conditions": "Parte fija de 0,25 VDD + 0,8 V",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D041"
+      }
+    },
+    "dc.vih_schmitt_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0.8,
+      "conditions": "Buffer Schmitt Trigger",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D042"
+      }
+    },
+    "dc.vih_mclr_frac_vdd": {
+      "unit": "xVDD",
+      "min": 0.8,
+      "conditions": "MCLR y RA4/T0CKI",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D043"
+      }
+    },
+    "dc.ipur_ua": {
+      "unit": "µA",
+      "min": 50,
+      "typ": 200,
+      "max": 400,
+      "conditions": "Pull-up débil de PORTB, VDD = 5,0 V, VPIN = VSS",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D070"
+      }
+    },
+    "dc.iil_io_ua": {
+      "unit": "µA",
+      "max": 1.0,
+      "conditions": "Pines de E/S salvo PORTA, VSS ≤ VPIN ≤ VDD, alta impedancia",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D060"
+      }
+    },
+    "dc.iil_porta_ua": {
+      "unit": "µA",
+      "max": 0.5,
+      "conditions": "PORTA, VSS ≤ VPIN ≤ VDD, alta impedancia",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D061"
+      }
+    },
+    "dc.vol_v": {
+      "unit": "V",
+      "max": 0.6,
+      "conditions": "IOL = 8,5 mA, VDD = 4,5 V, -40 °C a +85 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D080"
+      }
+    },
+    "dc.vol_hot_v": {
+      "unit": "V",
+      "max": 0.6,
+      "conditions": "IOL = 7,0 mA, VDD = 4,5 V, +85 °C a +125 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D080"
+      }
+    },
+    "dc.voh_drop_v": {
+      "unit": "V",
+      "max": 0.7,
+      "conditions": "VOH mín. = VDD - 0,7 V con IOH = -3,0 mA, VDD = 4,5 V, -40 °C a +85 °C; el valor es la caída máxima",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D090"
+      }
+    },
+    "dc.voh_drop_hot_v": {
+      "unit": "V",
+      "max": 0.7,
+      "conditions": "VOH mín. = VDD - 0,7 V con IOH = -2,5 mA, VDD = 4,5 V, +85 °C a +125 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D090"
+      }
+    },
+    "dc.vod_ra4_v": {
+      "unit": "V",
+      "max": 8.5,
+      "conditions": "Tensión máxima en alto de RA4 (drenador abierto)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D150"
+      }
+    },
+    "dc.cio_pf": {
+      "unit": "pF",
+      "max": 50,
+      "conditions": "Capacidad de todos los pines de E/S y OSC2 (modo RC)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 140,
+        "table": "17.4 DC Characteristics D101"
+      }
+    },
+    "osc.intosc_1pct_mhz": {
+      "unit": "MHz",
+      "min": 3.96,
+      "typ": 4.0,
+      "max": 4.04,
+      "conditions": "VDD = 3,5 V, 25 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 145,
+        "table": "Table 17-5 F13"
+      }
+    },
+    "osc.intosc_2pct_mhz": {
+      "unit": "MHz",
+      "min": 3.92,
+      "typ": 4.0,
+      "max": 4.08,
+      "conditions": "2,0 V ≤ VDD ≤ 5,5 V, 0 °C ≤ TA ≤ +85 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 145,
+        "table": "Table 17-5 F13"
+      }
+    },
+    "osc.intosc_5pct_mhz": {
+      "unit": "MHz",
+      "min": 3.8,
+      "typ": 4.0,
+      "max": 4.2,
+      "conditions": "2,0 V ≤ VDD ≤ 5,5 V, -40 °C ≤ TA ≤ +85 °C (ind.) / +125 °C (ext.)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 145,
+        "table": "Table 17-5 F13"
+      }
+    },
+    "osc.intosc_wake_5v_us": {
+      "unit": "µs",
+      "typ": 3,
+      "max": 5,
+      "conditions": "Arranque desde Sleep, VDD = 5,0 V, -40 °C a +85 °C (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 145,
+        "table": "Table 17-5 F14"
+      }
+    },
+    "reset.tmcl_us": {
+      "unit": "µs",
+      "min": 2.0,
+      "conditions": "Ancho mínimo del pulso bajo en MCLR, VDD = 5 V, -40 °C a +85 °C",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 30"
+      }
+    },
+    "reset.twdt_ms": {
+      "unit": "ms",
+      "min": 7,
+      "typ": 18,
+      "max": 33,
+      "conditions": "WDT sin preescalador, VDD = 5 V, -40 °C a +85 °C (mín. y máx. caracterizados, no probados)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 31"
+      }
+    },
+    "reset.tost_tosc": {
+      "unit": "TOSC",
+      "typ": 1024,
+      "conditions": "Temporizador de arranque del oscilador",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 32"
+      }
+    },
+    "reset.tpwrt_ms": {
+      "unit": "ms",
+      "min": 28,
+      "typ": 72,
+      "max": 132,
+      "conditions": "Temporizador de encendido, VDD = 5 V, -40 °C a +85 °C (mín. y máx. caracterizados, no probados)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 33"
+      }
+    },
+    "reset.tioz_us": {
+      "unit": "µs",
+      "max": 2.0,
+      "conditions": "E/S en alta impedancia tras MCLR en bajo o reset del WDT (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 34"
+      }
+    },
+    "reset.tbor_us": {
+      "unit": "µs",
+      "min": 100,
+      "conditions": "Ancho mínimo del brown-out, VDD ≤ VBOR (D005)",
+      "cite": {
+        "doc": "DS40044G",
+        "page": 147,
+        "table": "Table 17-7 param 35"
+      }
+    }
+  }
+}

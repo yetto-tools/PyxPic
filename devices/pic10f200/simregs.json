@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "source": "Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack (edc/PIC10F200.PIC)",
+  "name": "PIC10F200",
+  "arch": "16c5x",
+  "program_end": "0x100",
+  "data_end": "0x20",
+  "stack_levels": 2,
+  "gpr": [
+    {
+      "bank": 0,
+      "start": "0x10",
+      "end": "0x20",
+      "shadow": null
+    }
+  ],
+  "eeprom": [],
+  "registers": [
+    {
+      "name": "INDF",
+      "address": "0x0",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "indirect": true,
+      "bank": 0
+    },
+    {
+      "name": "TMR0",
+      "address": "0x1",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 0
+    },
+    {
+      "name": "PCL",
+      "address": "0x2",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 0
+    },
+    {
+      "name": "STATUS",
+      "address": "0x3",
+      "width": 8,
+      "por": "0--11xxx",
+      "mclr": "q--qquuu",
+      "access": "nn-rrnnn",
+      "impl": "0xDF",
+      "bits": [
+        "C",
+        "DC",
+        "Z",
+        "PD",
+        "TO",
+        null,
+        null,
+        "GPWUF"
+      ],
+      "bank": 0
+    },
+    {
+      "name": "FSR",
+      "address": "0x4",
+      "width": 8,
+      "por": "111xxxxx",
+      "mclr": "111uuuuu",
+      "access": "rrrnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 0
+    },
+    {
+      "name": "OSCCAL",
+      "address": "0x5",
+      "width": 8,
+      "por": "11111110",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "FOSC4",
+        "CAL0",
+        "CAL1",
+        "CAL2",
+        "CAL3",
+        "CAL4",
+        "CAL5",
+        "CAL6"
+      ],
+      "volatile": true,
+      "bank": 0
+    },
+    {
+      "name": "GPIO",
+      "address": "0x6",
+      "width": 8,
+      "por": "----xxxx",
+      "mclr": "----uuuu",
+      "access": "----rnnn",
+      "impl": "0xF",
+      "bits": [
+        "GP0",
+        "GP1",
+        "GP2",
+        "GP3",
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 0
+    }
+  ],
+  "joined": [],
+  "core_registers": [
+    {
+      "name": "WREG",
+      "width": 8,
+      "por": "qqqqqqqq",
+      "mclr": "qqqqqqqq",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "STKPTR",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "hidden": true
+    },
+    {
+      "name": "TRISIO",
+      "width": 8,
+      "por": "----1111",
+      "mclr": "----1111",
+      "access": "----nnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TRISIO0",
+        "TRISIO1",
+        "TRISIO2",
+        "TRISIO3",
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true
+    },
+    {
+      "name": "OPTION_REG",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "PS0",
+        "PS1",
+        "PS2",
+        "PSA",
+        "T0SE",
+        "T0CS",
+        "GPPU",
+        "GPWU"
+      ],
+      "volatile": true
+    }
+  ],
+  "notes": [
+    "Generado de los atributos por, mclr, access e impl del EDC. Patron de reset: 0/1 valor, x desconocido, u sin cambio, q depende, - no implementado.",
+    "access: un caracter por bit, del 7 al 0 (r solo lectura, w solo escritura, n lectura y escritura, c borrable, s activable, - no implementado)."
+  ]
+}

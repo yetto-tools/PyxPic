@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
+mod sim_data;
+pub use sim_data::{parse_hex, Cite, Curve, ElectricalSpec, ErrataFile, Erratum, Param, SimGpr, SimJoined, SimRange, SimReg, SimRegisters};
+
 use pyxpic_frontend::{PinClaim, PinInfo, RegInfo, TargetProfile};
 use serde::{Deserialize, Deserializer};
 

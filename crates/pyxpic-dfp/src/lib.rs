@@ -8,6 +8,7 @@
 mod chip;
 mod extras;
 mod pack;
+mod simregs;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -15,6 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub use pack::{build, BuiltPack};
+pub use simregs::build as build_simregs;
 
 /// Un DFP: uno o varios `.atpack` y carpetas con `edc/`.
 pub struct Dfp {
@@ -150,6 +152,19 @@ fn family_and_version(origin: &str) -> (String, String) {
 }
 
 impl Dfp {
+    /// Escribe solo `simregs.json` (reset, acceso y máscaras de cada registro, para el simulador) en `out`; sirve para cualquier arquitectura
+    /// (`16c5x`, `16xxxx`, `18xxxx`) y no toca los demás archivos del pack. Devuelve la ruta escrita.
+    pub fn generate_simregs(&mut self, chip: &str, out: &Path) -> Result<PathBuf, String> {
+        let chip = chip.to_uppercase();
+        let chip = if chip.starts_with("PIC") { chip } else { format!("PIC{chip}") };
+        let (xml, origin) = self.read_edc(&chip)?;
+        let value = simregs::build(&xml, &origin)?;
+        std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let path = out.join("simregs.json");
+        std::fs::write(&path, extras::render(&value, b"  ", false).as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    }
+
     /// Genera el Device Pack completo de `chip` en `out` (que se crea si falta): los seis archivos de `pack_from_dfp.py`, `oscillator.json` si el PIC no
     /// tiene OSCCON, `mpasm.json`, `xc_inc.json` y la cabecera de C en `include/`. Lo que el datasheet pone y el `.atpack` no, no se inventa.
     pub fn generate(&mut self, chip: &str, out: &Path) -> Result<Generated, String> {

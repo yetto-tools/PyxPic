@@ -1,0 +1,4240 @@
+{
+  "schema_version": 1,
+  "source": "Microchip.PIC18F-K_DFP.1.17.312.atpack (edc/PIC18F45K22.PIC)",
+  "name": "PIC18F45K22",
+  "arch": "18xxxx",
+  "program_end": "0x8000",
+  "data_end": "0x1000",
+  "stack_levels": 31,
+  "gpr": [
+    {
+      "bank": 0,
+      "start": "0x60",
+      "end": "0x100",
+      "shadow": null
+    },
+    {
+      "bank": 1,
+      "start": "0x100",
+      "end": "0x200",
+      "shadow": null
+    },
+    {
+      "bank": 2,
+      "start": "0x200",
+      "end": "0x300",
+      "shadow": null
+    },
+    {
+      "bank": 3,
+      "start": "0x300",
+      "end": "0x400",
+      "shadow": null
+    },
+    {
+      "bank": 4,
+      "start": "0x400",
+      "end": "0x500",
+      "shadow": null
+    },
+    {
+      "bank": 5,
+      "start": "0x500",
+      "end": "0x600",
+      "shadow": null
+    },
+    {
+      "bank": 0,
+      "start": "0x0",
+      "end": "0x60",
+      "shadow": null
+    },
+    {
+      "bank": 0,
+      "start": "0x0",
+      "end": "0x60",
+      "shadow": null
+    }
+  ],
+  "eeprom": [
+    {
+      "start": "0xF00000",
+      "end": "0xF00100"
+    }
+  ],
+  "registers": [
+    {
+      "name": "ANSELA",
+      "address": "0xF38",
+      "width": 8,
+      "por": "--1-1111",
+      "mclr": "--1-1111",
+      "access": "--n-nnnn",
+      "impl": "0x2F",
+      "bits": [
+        "ANSA0",
+        "ANSA1",
+        "ANSA2",
+        "ANSA3",
+        null,
+        "ANSA5",
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ANSELB",
+      "address": "0xF39",
+      "width": 8,
+      "por": "--111111",
+      "mclr": "--111111",
+      "access": "--nnnnnn",
+      "impl": "0x3F",
+      "bits": [
+        "ANSB0",
+        "ANSB1",
+        "ANSB2",
+        "ANSB3",
+        "ANSB4",
+        "ANSB5",
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ANSELC",
+      "address": "0xF3A",
+      "width": 8,
+      "por": "111111--",
+      "mclr": "111111--",
+      "access": "nnnnnn--",
+      "impl": "0xFC",
+      "bits": [
+        null,
+        null,
+        "ANSC2",
+        "ANSC3",
+        "ANSC4",
+        "ANSC5",
+        "ANSC6",
+        "ANSC7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ANSELD",
+      "address": "0xF3B",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "ANSD0",
+        "ANSD1",
+        "ANSD2",
+        "ANSD3",
+        "ANSD4",
+        "ANSD5",
+        "ANSD6",
+        "ANSD7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ANSELE",
+      "address": "0xF3C",
+      "width": 8,
+      "por": "-----111",
+      "mclr": "-----111",
+      "access": "-----nnn",
+      "impl": "0x7",
+      "bits": [
+        "ANSE0",
+        "ANSE1",
+        "ANSE2",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PMD2",
+      "address": "0xF3D",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----0000",
+      "access": "----nnnn",
+      "impl": "0x7",
+      "bits": [
+        "ADCMD",
+        "CMP1MD",
+        "CMP2MD",
+        "CTMUMD",
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PMD1",
+      "address": "0xF3E",
+      "width": 8,
+      "por": "00-00000",
+      "mclr": "00-00000",
+      "access": "nn-nnnnn",
+      "impl": "0x7",
+      "bits": [
+        "CCP1MD",
+        "CCP2MD",
+        "CCP3MD",
+        "CCP4MD",
+        "CCP5MD",
+        null,
+        "MSSP1MD",
+        "MSSP2MD"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PMD0",
+      "address": "0xF3F",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "TMR1MD",
+        "TMR2MD",
+        "TMR3MD",
+        "TMR4MD",
+        "TMR5MD",
+        "TMR6MD",
+        "UART1MD",
+        "UART2MD"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "VREFCON2",
+      "address": "0xF40",
+      "width": 8,
+      "por": "---00000",
+      "mclr": "---00000",
+      "access": "---nnnnn",
+      "impl": "0x7",
+      "bits": [
+        "DACR0",
+        "DACR1",
+        "DACR2",
+        "DACR3",
+        "DACR4",
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "VREFCON1",
+      "address": "0xF41",
+      "width": 8,
+      "por": "000-00-0",
+      "mclr": "000-00-0",
+      "access": "nnn-nn-n",
+      "impl": "0x7",
+      "bits": [
+        "DACNSS",
+        null,
+        "DACPSS0",
+        "DACPSS1",
+        null,
+        "DACOE",
+        "DACLPS",
+        "DACEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "VREFCON0",
+      "address": "0xF42",
+      "width": 8,
+      "por": "0001----",
+      "mclr": "0001----",
+      "access": "nrnn----",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        "FVRS0",
+        "FVRS1",
+        "FVRST",
+        "FVREN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CTMUICON",
+      "address": "0xF43",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "IRNG0",
+        "IRNG1",
+        "ITRIM0",
+        "ITRIM1",
+        "ITRIM2",
+        "ITRIM3",
+        "ITRIM4",
+        "ITRIM5"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CTMUCONL",
+      "address": "0xF44",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "EDG1STAT",
+        "EDG2STAT",
+        "EDG1SEL0",
+        "EDG1SEL1",
+        "EDG1POL",
+        "EDG2SEL0",
+        "EDG2SEL1",
+        "EDG2POL"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CTMUCONH",
+      "address": "0xF45",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "CTTRIG",
+        "IDISSEN",
+        "EDGSEQEN",
+        "EDGEN",
+        "TGEN",
+        "CTMUSIDL",
+        "CTMUFRZ",
+        "CTMUEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SRCON1",
+      "address": "0xF46",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "SRRC1E",
+        "SRRC2E",
+        "SRRCKE",
+        "SRRPE",
+        "SRSC1E",
+        "SRSC2E",
+        "SRSCKE",
+        "SRSPE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SRCON0",
+      "address": "0xF47",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "SRPR",
+        "SRPS",
+        "SRNQEN",
+        "SRQEN",
+        "SRCLK0",
+        "SRCLK1",
+        "SRCLK2",
+        "SRLEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPTMRS1",
+      "address": "0xF48",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----0000",
+      "access": "----nnnn",
+      "impl": "0x7",
+      "bits": [
+        "C4TSEL0",
+        "C4TSEL1",
+        "C5TSEL0",
+        "C5TSEL1",
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPTMRS0",
+      "address": "0xF49",
+      "width": 8,
+      "por": "00-00-00",
+      "mclr": "00-00-00",
+      "access": "nn-nn-nn",
+      "impl": "0x7",
+      "bits": [
+        "C1TSEL0",
+        "C1TSEL1",
+        null,
+        "C2TSEL0",
+        "C2TSEL1",
+        null,
+        "C3TSEL0",
+        "C3TSEL1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T6CON",
+      "address": "0xF4A",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "T6CKPS0",
+        "T6CKPS1",
+        "TMR6ON",
+        "T6OUTPS0",
+        "T6OUTPS1",
+        "T6OUTPS2",
+        "T6OUTPS3",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PR6",
+      "address": "0xF4B",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR6",
+      "address": "0xF4C",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T5GCON",
+      "address": "0xF4D",
+      "width": 8,
+      "por": "00000x00",
+      "mclr": "00000x00",
+      "access": "nnnnnrnn",
+      "impl": "0x7",
+      "bits": [
+        "T5GSS0",
+        "T5GSS1",
+        "T5GVAL",
+        "T5GGO_nDONE",
+        "T5GSPM",
+        "T5GTM",
+        "T5GPOL",
+        "TMR5GE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T5CON",
+      "address": "0xF4E",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "TMR5ON",
+        "T5RD16",
+        "T5SYNC",
+        "T5SOSCEN",
+        "T5CKPS0",
+        "T5CKPS1",
+        "TMR5CS0",
+        "TMR5CS1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR5L",
+      "address": "0xF4F",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR5H",
+      "address": "0xF50",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T4CON",
+      "address": "0xF51",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "T4CKPS0",
+        "T4CKPS1",
+        "TMR4ON",
+        "T4OUTPS0",
+        "T4OUTPS1",
+        "T4OUTPS2",
+        "T4OUTPS3",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PR4",
+      "address": "0xF52",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR4",
+      "address": "0xF53",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCP5CON",
+      "address": "0xF54",
+      "width": 8,
+      "por": "--000000",
+      "mclr": "--000000",
+      "access": "--nnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "CCP5M0",
+        "CCP5M1",
+        "CCP5M2",
+        "CCP5M3",
+        "DC5B0",
+        "DC5B1",
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR5L",
+      "address": "0xF55",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR5H",
+      "address": "0xF56",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCP4CON",
+      "address": "0xF57",
+      "width": 8,
+      "por": "--000000",
+      "mclr": "--000000",
+      "access": "--nnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "CCP4M0",
+        "CCP4M1",
+        "CCP4M2",
+        "CCP4M3",
+        "DC4B0",
+        "DC4B1",
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR4L",
+      "address": "0xF58",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR4H",
+      "address": "0xF59",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PSTR3CON",
+      "address": "0xF5A",
+      "width": 8,
+      "por": "---00001",
+      "mclr": "---00001",
+      "access": "---nnnnn",
+      "impl": "0x7",
+      "bits": [
+        "STR3A",
+        "STR3B",
+        "STR3C",
+        "STR3D",
+        "STR3SYNC",
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ECCP3AS",
+      "address": "0xF5B",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "P3SSBD0",
+        "P3SSBD1",
+        "P3SSAC0",
+        "P3SSAC1",
+        "CCP3AS0",
+        "CCP3AS1",
+        "CCP3AS2",
+        "CCP3ASE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PWM3CON",
+      "address": "0xF5C",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "P3DC0",
+        "P3DC1",
+        "P3DC2",
+        "P3DC3",
+        "P3DC4",
+        "P3DC5",
+        "P3DC6",
+        "P3RSEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCP3CON",
+      "address": "0xF5D",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "CCP3M0",
+        "CCP3M1",
+        "CCP3M2",
+        "CCP3M3",
+        "DC3B0",
+        "DC3B1",
+        "P3M0",
+        "P3M1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR3L",
+      "address": "0xF5E",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR3H",
+      "address": "0xF5F",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SLRCON",
+      "address": "0xF60",
+      "width": 8,
+      "por": "---11111",
+      "mclr": "---11111",
+      "access": "---nnnnn",
+      "impl": "0x1F",
+      "bits": [
+        "SLRA",
+        "SLRB",
+        "SLRC",
+        "SLRD",
+        "SLRE",
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "WPUB",
+      "address": "0xF61",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0x0",
+      "bits": [
+        "WPUB0",
+        "WPUB1",
+        "WPUB2",
+        "WPUB3",
+        "WPUB4",
+        "WPUB5",
+        "WPUB6",
+        "WPUB7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IOCB",
+      "address": "0xF62",
+      "width": 8,
+      "por": "1111----",
+      "mclr": "1111----",
+      "access": "nnnn----",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        "IOCB4",
+        "IOCB5",
+        "IOCB6",
+        "IOCB7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PSTR2CON",
+      "address": "0xF63",
+      "width": 8,
+      "por": "---00001",
+      "mclr": "---00001",
+      "access": "---nnnnn",
+      "impl": "0x0",
+      "bits": [
+        "STR2A",
+        "STR2B",
+        "STR2C",
+        "STR2D",
+        "STR2SYNC",
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ECCP2AS",
+      "address": "0xF64",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "PSS2BD0",
+        "PSS2BD1",
+        "PSS2AC0",
+        "PSS2AC1",
+        "CCP2AS0",
+        "CCP2AS1",
+        "CCP2AS2",
+        "CCP2ASE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PWM2CON",
+      "address": "0xF65",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "P2DC0",
+        "P2DC1",
+        "P2DC2",
+        "P2DC3",
+        "P2DC4",
+        "P2DC5",
+        "P2DC6",
+        "P2RSEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCP2CON",
+      "address": "0xF66",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x3F",
+      "bits": [
+        "CCP2M0",
+        "CCP2M1",
+        "CCP2M2",
+        "CCP2M3",
+        "DC2B0",
+        "DC2B1",
+        "P2M0",
+        "P2M1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR2L",
+      "address": "0xF67",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR2H",
+      "address": "0xF68",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2CON3",
+      "address": "0xF69",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "rnnnnnnn",
+      "impl": "0x0",
+      "bits": [
+        "DHEN",
+        "AHEN",
+        "SBCDE",
+        "SDAHT",
+        "BOEN",
+        "SCIE",
+        "PCIE",
+        "ACKTIM"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2MSK",
+      "address": "0xF6A",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "MSK0",
+        "MSK1",
+        "MSK2",
+        "MSK3",
+        "MSK4",
+        "MSK5",
+        "MSK6",
+        "MSK7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2CON2",
+      "address": "0xF6B",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "SEN",
+        "RSEN",
+        "PEN",
+        "RCEN",
+        "ACKEN",
+        "ACKDT",
+        "ACKSTAT",
+        "GCEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2CON1",
+      "address": "0xF6C",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "SSPM0",
+        "SSPM1",
+        "SSPM2",
+        "SSPM3",
+        "CKP",
+        "SSPEN",
+        "SSPOV",
+        "WCOL"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2STAT",
+      "address": "0xF6D",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "BF",
+        "UA",
+        "R_W",
+        "S",
+        "P",
+        "D_A",
+        "CKE",
+        "SMP"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2ADD",
+      "address": "0xF6E",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "MSK02",
+        "MSK12",
+        "MSK22",
+        "MSK32",
+        "MSK42",
+        "MSK52",
+        "MSK62",
+        "MSK72"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP2BUF",
+      "address": "0xF6F",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "BAUDCON2",
+      "address": "0xF70",
+      "width": 8,
+      "por": "01x00-00",
+      "mclr": "01x00-00",
+      "access": "crnnn-nn",
+      "impl": "0xFB",
+      "bits": [
+        "ABDEN",
+        "WUE",
+        null,
+        "BRG16",
+        "CKTXP",
+        "DTRXP",
+        "RCIDL",
+        "ABDOVF"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "RCSTA2",
+      "address": "0xF71",
+      "width": 8,
+      "por": "0000000x",
+      "mclr": "0000000x",
+      "access": "nnnnnrrr",
+      "impl": "0xFF",
+      "bits": [
+        "RX9D",
+        "OERR",
+        "FERR",
+        "ADDEN",
+        "CREN",
+        "SREN",
+        "RX9",
+        "SPEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TXSTA2",
+      "address": "0xF72",
+      "width": 8,
+      "por": "00000010",
+      "mclr": "00000010",
+      "access": "nnnnnnrn",
+      "impl": "0xFF",
+      "bits": [
+        "TX9D",
+        "TRMT",
+        "BRGH",
+        "SENDB",
+        "SYNC",
+        "TXEN",
+        "TX9",
+        "CSRC"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TXREG2",
+      "address": "0xF73",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "wwwwwwww",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "RCREG2",
+      "address": "0xF74",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "rrrrrrrr",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SPBRG2",
+      "address": "0xF75",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SPBRGH2",
+      "address": "0xF76",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CM2CON1",
+      "address": "0xF77",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "rrnnnnnn",
+      "impl": "0xF0",
+      "bits": [
+        "C2SYNC",
+        "C1SYNC",
+        "C2HYS",
+        "C1HYS",
+        "C2RSEL",
+        "C1RSEL",
+        "MC2OUT",
+        "MC1OUT"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CM2CON0",
+      "address": "0xF78",
+      "width": 8,
+      "por": "00001000",
+      "mclr": "00001000",
+      "access": "nrnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "C2CH0",
+        "C2CH1",
+        "C2R",
+        "C2SP",
+        "C2POL",
+        "C2OE",
+        "C2OUT",
+        "C2ON"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CM1CON0",
+      "address": "0xF79",
+      "width": 8,
+      "por": "00001000",
+      "mclr": "00001000",
+      "access": "nrnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "C1CH0",
+        "C1CH1",
+        "C1R",
+        "C1SP",
+        "C1POL",
+        "C1OE",
+        "C1OUT",
+        "C1ON"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIE4",
+      "address": "0xF7A",
+      "width": 8,
+      "por": "-----000",
+      "mclr": "-----000",
+      "access": "-----nnn",
+      "impl": "0x0",
+      "bits": [
+        "CCP3IE",
+        "CCP4IE",
+        "CCP5IE",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIR4",
+      "address": "0xF7B",
+      "width": 8,
+      "por": "-----000",
+      "mclr": "-----000",
+      "access": "-----nnn",
+      "impl": "0x0",
+      "bits": [
+        "CCP3IF",
+        "CCP4IF",
+        "CCP5IF",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IPR4",
+      "address": "0xF7C",
+      "width": 8,
+      "por": "-----000",
+      "mclr": "-----000",
+      "access": "-----nnn",
+      "impl": "0x0",
+      "bits": [
+        "CCP3IP",
+        "CCP4IP",
+        "CCP5IP",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIE5",
+      "address": "0xF7D",
+      "width": 8,
+      "por": "-----000",
+      "mclr": "-----000",
+      "access": "-----nnn",
+      "impl": "0x0",
+      "bits": [
+        "TMR4IE",
+        "TMR5IE",
+        "TMR6IE",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIR5",
+      "address": "0xF7E",
+      "width": 8,
+      "por": "-----111",
+      "mclr": "-----111",
+      "access": "-----nnn",
+      "impl": "0xFF",
+      "bits": [
+        "TMR4IF",
+        "TMR5IF",
+        "TMR6IF",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IPR5",
+      "address": "0xF7F",
+      "width": 8,
+      "por": "-----111",
+      "mclr": "-----111",
+      "access": "-----nnn",
+      "impl": "0x1F",
+      "bits": [
+        "TMR4IP",
+        "TMR5IP",
+        "TMR6IP",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PORTA",
+      "address": "0xF80",
+      "width": 8,
+      "por": "xx0x0000",
+      "mclr": "uu0u0000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "RA0",
+        "RA1",
+        "RA2",
+        "RA3",
+        "RA4",
+        "RA5",
+        "RA6",
+        "RA7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PORTB",
+      "address": "0xF81",
+      "width": 8,
+      "por": "xxx00000",
+      "mclr": "uuu00000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "RB0",
+        "RB1",
+        "RB2",
+        "RB3",
+        "RB4",
+        "RB5",
+        "RB6",
+        "RB7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PORTC",
+      "address": "0xF82",
+      "width": 8,
+      "por": "000000xx",
+      "mclr": "000000uu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "RC0",
+        "RC1",
+        "RC2",
+        "RC3",
+        "RC4",
+        "RC5",
+        "RC6",
+        "RC7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PORTD",
+      "address": "0xF83",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "RD0",
+        "RD1",
+        "RD2",
+        "RD3",
+        "RD4",
+        "RD5",
+        "RD6",
+        "RD7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PORTE",
+      "address": "0xF84",
+      "width": 8,
+      "por": "----x000",
+      "mclr": "----u000",
+      "access": "----rnnn",
+      "impl": "0xF",
+      "bits": [
+        "RE0",
+        "RE1",
+        "RE2",
+        "RE3",
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "LATA",
+      "address": "0xF89",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "LATA0",
+        "LATA1",
+        "LATA2",
+        "LATA3",
+        "LATA4",
+        "LATA5",
+        "LATA6",
+        "LATA7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "LATB",
+      "address": "0xF8A",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "LATB0",
+        "LATB1",
+        "LATB2",
+        "LATB3",
+        "LATB4",
+        "LATB5",
+        "LATB6",
+        "LATB7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "LATC",
+      "address": "0xF8B",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "LATC0",
+        "LATC1",
+        "LATC2",
+        "LATC3",
+        "LATC4",
+        "LATC5",
+        "LATC6",
+        "LATC7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "LATD",
+      "address": "0xF8C",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "LATD0",
+        "LATD1",
+        "LATD2",
+        "LATD3",
+        "LATD4",
+        "LATD5",
+        "LATD6",
+        "LATD7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "LATE",
+      "address": "0xF8D",
+      "width": 8,
+      "por": "-----xxx",
+      "mclr": "-----uuu",
+      "access": "-----nnn",
+      "impl": "0x7",
+      "bits": [
+        "LATE0",
+        "LATE1",
+        "LATE2",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TRISA",
+      "address": "0xF92",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TRISA0",
+        "TRISA1",
+        "TRISA2",
+        "TRISA3",
+        "TRISA4",
+        "TRISA5",
+        "TRISA6",
+        "TRISA7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TRISB",
+      "address": "0xF93",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TRISB0",
+        "TRISB1",
+        "TRISB2",
+        "TRISB3",
+        "TRISB4",
+        "TRISB5",
+        "TRISB6",
+        "TRISB7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TRISC",
+      "address": "0xF94",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TRISC0",
+        "TRISC1",
+        "TRISC2",
+        "TRISC3",
+        "TRISC4",
+        "TRISC5",
+        "TRISC6",
+        "TRISC7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TRISD",
+      "address": "0xF95",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TRISD0",
+        "TRISD1",
+        "TRISD2",
+        "TRISD3",
+        "TRISD4",
+        "TRISD5",
+        "TRISD6",
+        "TRISD7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TRISE",
+      "address": "0xF96",
+      "width": 8,
+      "por": "1----111",
+      "mclr": "1----111",
+      "access": "n----nnn",
+      "impl": "0xF7",
+      "bits": [
+        "TRISE0",
+        "TRISE1",
+        "TRISE2",
+        null,
+        null,
+        null,
+        null,
+        "WPUE3"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "OSCTUNE",
+      "address": "0xF9B",
+      "width": 8,
+      "por": "00xxxxxx",
+      "mclr": "0-xxxxxx",
+      "access": "nnnnnnnn",
+      "impl": "0xDF",
+      "bits": [
+        "TUN0",
+        "TUN1",
+        "TUN2",
+        "TUN3",
+        "TUN4",
+        "TUN5",
+        "PLLEN",
+        "INTSRC"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "HLVDCON",
+      "address": "0xF9C",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nrrnnnnn",
+      "impl": "0xBF",
+      "bits": [
+        "HLVDL0",
+        "HLVDL1",
+        "HLVDL2",
+        "HLVDL3",
+        "HLVDEN",
+        "IRVST",
+        "BGVST",
+        "VDIRMAG"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIE1",
+      "address": "0xF9D",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TMR1IE",
+        "TMR2IE",
+        "CCP1IE",
+        "SSP1IE",
+        "TX1IE",
+        "RC1IE",
+        "ADIE",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIR1",
+      "address": "0xF9E",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nrrnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TMR1IF",
+        "TMR2IF",
+        "CCP1IF",
+        "SSP1IF",
+        "TX1IF",
+        "RC1IF",
+        "ADIF",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IPR1",
+      "address": "0xF9F",
+      "width": 8,
+      "por": "-1111111",
+      "mclr": "-1111111",
+      "access": "-nnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TMR1IP",
+        "TMR2IP",
+        "CCP1IP",
+        "SSP1IP",
+        "TX1IP",
+        "RC1IP",
+        "ADIP",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIE2",
+      "address": "0xFA0",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "CCP2IE",
+        "TMR3IE",
+        "HLVDIE",
+        "BCL1IE",
+        "EEIE",
+        "C2IE",
+        "C1IE",
+        "OSCFIE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIR2",
+      "address": "0xFA1",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "CCP2IF",
+        "TMR3IF",
+        "HLVDIF",
+        "BCL1IF",
+        "EEIF",
+        "C2IF",
+        "C1IF",
+        "OSCFIF"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IPR2",
+      "address": "0xFA2",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "CCP2IP",
+        "TMR3IP",
+        "HLVDIP",
+        "BCL1IP",
+        "EEIP",
+        "C2IP",
+        "C1IP",
+        "OSCFIP"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIE3",
+      "address": "0xFA3",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x0",
+      "bits": [
+        "TMR1GIE",
+        "TMR3GIE",
+        "TMR5GIE",
+        "CTMUIE",
+        "TX2IE",
+        "RC2IE",
+        "BCL2IE",
+        "SSP2IE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PIR3",
+      "address": "0xFA4",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnrrnnnn",
+      "impl": "0x0",
+      "bits": [
+        "TMR1GIF",
+        "TMR3GIF",
+        "TMR5GIF",
+        "CTMUIF",
+        "TX2IF",
+        "RC2IF",
+        "BCL2IF",
+        "SSP2IF"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "IPR3",
+      "address": "0xFA5",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x0",
+      "bits": [
+        "TMR1GIP",
+        "TMR3GIP",
+        "TMR5GIP",
+        "CTMUIP",
+        "TX2IP",
+        "RC2IP",
+        "BCL2IP",
+        "SSP2IP"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "EECON1",
+      "address": "0xFA6",
+      "width": 8,
+      "por": "xx-0x000",
+      "mclr": "uu-0u000",
+      "access": "nn-nnnss",
+      "impl": "0xDF",
+      "bits": [
+        "RD",
+        "WR",
+        "WREN",
+        "WRERR",
+        "FREE",
+        null,
+        "CFGS",
+        "EEPGD"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "EECON2",
+      "address": "0xFA7",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "wwwwwwww",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "EEDATA",
+      "address": "0xFA8",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "EEADR",
+      "address": "0xFA9",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "EEADR0",
+        "EEADR1",
+        "EEADR2",
+        "EEADR3",
+        "EEADR4",
+        "EEADR5",
+        "EEADR6",
+        "EEADR7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "RCSTA1",
+      "address": "0xFAB",
+      "width": 8,
+      "por": "0000000x",
+      "mclr": "0000000x",
+      "access": "nnnnnrrr",
+      "impl": "0xFF",
+      "bits": [
+        "RX9D",
+        "OERR",
+        "FERR",
+        "ADDEN",
+        "CREN",
+        "SREN",
+        "RX9",
+        "SPEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TXSTA1",
+      "address": "0xFAC",
+      "width": 8,
+      "por": "00000010",
+      "mclr": "00000010",
+      "access": "nnnnnnrn",
+      "impl": "0xFF",
+      "bits": [
+        "TX9D",
+        "TRMT",
+        "BRGH",
+        "SENDB",
+        "SYNC",
+        "TXEN",
+        "TX9",
+        "CSRC"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TXREG1",
+      "address": "0xFAD",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "RCREG1",
+      "address": "0xFAE",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "rrrrrrrr",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SPBRG1",
+      "address": "0xFAF",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SPBRGH1",
+      "address": "0xFB0",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T3CON",
+      "address": "0xFB1",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0x7",
+      "bits": [
+        "TMR3ON",
+        "T3RD16",
+        "T3SYNC",
+        "T3SOSCEN",
+        "T3CKPS0",
+        "T3CKPS1",
+        "TMR3CS0",
+        "TMR3CS1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR3L",
+      "address": "0xFB2",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR3H",
+      "address": "0xFB3",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T3GCON",
+      "address": "0xFB4",
+      "width": 8,
+      "por": "00000x00",
+      "mclr": "00000x00",
+      "access": "nnnnnrnn",
+      "impl": "0x7",
+      "bits": [
+        "T3GSS0",
+        "T3GSS1",
+        "T3GVAL",
+        "T3GGO_DONE",
+        "T3GSPM",
+        "T3GTM",
+        "T3GPOL",
+        "TMR3GE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ECCP1AS",
+      "address": "0xFB6",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "PSS1BD0",
+        "PSS1BD1",
+        "PSS1AC0",
+        "PSS1AC1",
+        "CCP1AS0",
+        "CCP1AS1",
+        "CCP1AS2",
+        "CCP1ASE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PWM1CON",
+      "address": "0xFB7",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "P1DC0",
+        "P1DC1",
+        "P1DC2",
+        "P1DC3",
+        "P1DC4",
+        "P1DC5",
+        "P1DC6",
+        "P1RSEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "BAUDCON1",
+      "address": "0xFB8",
+      "width": 8,
+      "por": "01000-00",
+      "mclr": "01000-00",
+      "access": "nrnnn-nn",
+      "impl": "0xFB",
+      "bits": [
+        "ABDEN",
+        "WUE",
+        null,
+        "BRG16",
+        "CKTXP",
+        "DTRXP",
+        "RCIDL",
+        "ABDOVF"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PSTR1CON",
+      "address": "0xFB9",
+      "width": 8,
+      "por": "---00001",
+      "mclr": "---00001",
+      "access": "---nnnnn",
+      "impl": "0x0",
+      "bits": [
+        "STR1A",
+        "STR1B",
+        "STR1C",
+        "STR1D",
+        "STR1SYNC",
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T2CON",
+      "address": "0xFBA",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nnnnnnn",
+      "impl": "0x7F",
+      "bits": [
+        "T2CKPS0",
+        "T2CKPS1",
+        "TMR2ON",
+        "T2OUTPS0",
+        "T2OUTPS1",
+        "T2OUTPS2",
+        "T2OUTPS3",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PR2",
+      "address": "0xFBB",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR2",
+      "address": "0xFBC",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCP1CON",
+      "address": "0xFBD",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "CCP1M0",
+        "CCP1M1",
+        "CCP1M2",
+        "CCP1M3",
+        "DC1B0",
+        "DC1B1",
+        "P1M0",
+        "P1M1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR1L",
+      "address": "0xFBE",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "CCPR1H",
+      "address": "0xFBF",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ADCON2",
+      "address": "0xFC0",
+      "width": 8,
+      "por": "0-000000",
+      "mclr": "0-000000",
+      "access": "n-nnnnnn",
+      "impl": "0xBF",
+      "bits": [
+        "ADCS0",
+        "ADCS1",
+        "ADCS2",
+        "ACQT0",
+        "ACQT1",
+        "ACQT2",
+        null,
+        "ADFM"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ADCON1",
+      "address": "0xFC1",
+      "width": 8,
+      "por": "0---0000",
+      "mclr": "0---0000",
+      "access": "n---nnnn",
+      "impl": "0x3F",
+      "bits": [
+        "NVCFG0",
+        "NVCFG1",
+        "PVCFG0",
+        "PVCFG1",
+        null,
+        null,
+        null,
+        "TRIGSEL"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ADCON0",
+      "address": "0xFC2",
+      "width": 8,
+      "por": "-0000000",
+      "mclr": "-0000000",
+      "access": "-nnnnnnn",
+      "impl": "0x3F",
+      "bits": [
+        "ADON",
+        "GO_DONE",
+        "CHS0",
+        "CHS1",
+        "CHS2",
+        "CHS3",
+        "CHS4",
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ADRESL",
+      "address": "0xFC3",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "ADRESH",
+      "address": "0xFC4",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1CON2",
+      "address": "0xFC5",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nrnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "SEN",
+        "RSEN",
+        "PEN",
+        "RCEN",
+        "ACKEN",
+        "ACKDT",
+        "ACKSTAT",
+        "GCEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1CON1",
+      "address": "0xFC6",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "SSPM0",
+        "SSPM1",
+        "SSPM2",
+        "SSPM3",
+        "CKP",
+        "SSPEN",
+        "SSPOV",
+        "WCOL"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1STAT",
+      "address": "0xFC7",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnrrrrrr",
+      "impl": "0xFF",
+      "bits": [
+        "BF",
+        "UA",
+        "R_W",
+        "S",
+        "P",
+        "D_A",
+        "CKE",
+        "SMP"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1ADD",
+      "address": "0xFC8",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "MSK0",
+        "MSK1",
+        "MSK2",
+        "MSK3",
+        "MSK4",
+        "MSK5",
+        "MSK6",
+        "MSK7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1BUF",
+      "address": "0xFC9",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1MSK",
+      "address": "0xFCA",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "MSK0",
+        "MSK1",
+        "MSK2",
+        "MSK3",
+        "MSK4",
+        "MSK5",
+        "MSK6",
+        "MSK7"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "SSP1CON3",
+      "address": "0xFCB",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "rnnnnnnn",
+      "impl": "0x0",
+      "bits": [
+        "DHEN",
+        "AHEN",
+        "SBCDE",
+        "SDAHT",
+        "BOEN",
+        "SCIE",
+        "PCIE",
+        "ACKTIM"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T1GCON",
+      "address": "0xFCC",
+      "width": 8,
+      "por": "00000x00",
+      "mclr": "00000x00",
+      "access": "nnnnnrnn",
+      "impl": "0x7",
+      "bits": [
+        "T1GSS0",
+        "T1GSS1",
+        "T1GVAL",
+        "T1GGO_nDONE",
+        "T1GSPM",
+        "T1GTM",
+        "T1GPOL",
+        "TMR1GE"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T1CON",
+      "address": "0xFCD",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "TMR1ON",
+        "T1RD16",
+        "T1SYNC",
+        "T1SOSCEN",
+        "T1CKPS0",
+        "T1CKPS1",
+        "TMR1CS0",
+        "TMR1CS1"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR1L",
+      "address": "0xFCE",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR1H",
+      "address": "0xFCF",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "RCON",
+      "address": "0xFD0",
+      "width": 8,
+      "por": "01-11100",
+      "mclr": "01-uqquu",
+      "access": "nn-nrrnn",
+      "impl": "0xDF",
+      "bits": [
+        "BOR",
+        "POR",
+        "PD",
+        "TO",
+        "RI",
+        null,
+        "SBOREN",
+        "IPEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "WDTCON",
+      "address": "0xFD1",
+      "width": 8,
+      "por": "-------0",
+      "mclr": "-------0",
+      "access": "-------n",
+      "impl": "0x1",
+      "bits": [
+        "SWDTEN",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "OSCCON2",
+      "address": "0xFD2",
+      "width": 8,
+      "por": "00-001x0",
+      "mclr": "00-0u1x0",
+      "access": "rr-nnnrr",
+      "impl": "0x0",
+      "bits": [
+        "LFIOFS",
+        "MFIOFS",
+        "PRISD",
+        "SOSCGO",
+        "MFIOSEL",
+        null,
+        "SOSCRUN",
+        "PLLRDY"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "OSCCON",
+      "address": "0xFD3",
+      "width": 8,
+      "por": "0110q000",
+      "mclr": "0110q000",
+      "access": "nnnnrrnn",
+      "impl": "0x74",
+      "bits": [
+        "SCS0",
+        "SCS1",
+        "HFIOFS",
+        "OSTS",
+        "IRCF0",
+        "IRCF1",
+        "IRCF2",
+        "IDLEN"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "T0CON",
+      "address": "0xFD5",
+      "width": 8,
+      "por": "11111111",
+      "mclr": "11111111",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "T0PS0",
+        "T0PS1",
+        "T0PS2",
+        "PSA",
+        "T0SE",
+        "T0CS",
+        "T08BIT",
+        "TMR0ON"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR0L",
+      "address": "0xFD6",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TMR0H",
+      "address": "0xFD7",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "STATUS",
+      "address": "0xFD8",
+      "width": 8,
+      "por": "---xxxxx",
+      "mclr": "---uuuuu",
+      "access": "---nnnnn",
+      "impl": "0x1F",
+      "bits": [
+        "C",
+        "DC",
+        "Z",
+        "OV",
+        "N",
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR2L",
+      "address": "0xFD9",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR2H",
+      "address": "0xFDA",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----0000",
+      "access": "----nnnn",
+      "impl": "0xF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "PLUSW2",
+      "address": "0xFDB",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "PREINC2",
+      "address": "0xFDC",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTDEC2",
+      "address": "0xFDD",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTINC2",
+      "address": "0xFDE",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "INDF2",
+      "address": "0xFDF",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "BSR",
+      "address": "0xFE0",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----0000",
+      "access": "----nnnn",
+      "impl": "0xF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR1L",
+      "address": "0xFE1",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR1H",
+      "address": "0xFE2",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----uuuu",
+      "access": "----nnnn",
+      "impl": "0xF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "PLUSW1",
+      "address": "0xFE3",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "PREINC1",
+      "address": "0xFE4",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTDEC1",
+      "address": "0xFE5",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTINC1",
+      "address": "0xFE6",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "INDF1",
+      "address": "0xFE7",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "WREG",
+      "address": "0xFE8",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR0L",
+      "address": "0xFE9",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "FSR0H",
+      "address": "0xFEA",
+      "width": 8,
+      "por": "----0000",
+      "mclr": "----uuuu",
+      "access": "----nnnn",
+      "impl": "0xF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "PLUSW0",
+      "address": "0xFEB",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "PREINC0",
+      "address": "0xFEC",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTDEC0",
+      "address": "0xFED",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "POSTINC0",
+      "address": "0xFEE",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "INDF0",
+      "address": "0xFEF",
+      "width": 8,
+      "por": "--------",
+      "mclr": "--------",
+      "access": "--------",
+      "impl": "0x0",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "indirect": true,
+      "bank": 15
+    },
+    {
+      "name": "INTCON3",
+      "address": "0xFF0",
+      "width": 8,
+      "por": "11-00-00",
+      "mclr": "11-00-00",
+      "access": "nn-nn-nn",
+      "impl": "0xDB",
+      "bits": [
+        "INT1IF",
+        "INT2IF",
+        null,
+        "INT1IE",
+        "INT2IE",
+        null,
+        "INT1IP",
+        "INT2IP"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "INTCON2",
+      "address": "0xFF1",
+      "width": 8,
+      "por": "1111-1-1",
+      "mclr": "1111-1-1",
+      "access": "nnnn-n-n",
+      "impl": "0xF5",
+      "bits": [
+        "RBIP",
+        null,
+        "TMR0IP",
+        null,
+        "INTEDG2",
+        "INTEDG1",
+        "INTEDG0",
+        "RBPU"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "INTCON",
+      "address": "0xFF2",
+      "width": 8,
+      "por": "0000000x",
+      "mclr": "0000000u",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        "RBIF",
+        "INT0IF",
+        "TMR0IF",
+        "RBIE",
+        "INT0IE",
+        "TMR0IE",
+        "PEIE_GIEL",
+        "GIE_GIEH"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PRODL",
+      "address": "0xFF3",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "PRODH",
+      "address": "0xFF4",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "TABLAT",
+      "address": "0xFF5",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TBLPTRL",
+      "address": "0xFF6",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TBLPTRH",
+      "address": "0xFF7",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TBLPTRU",
+      "address": "0xFF8",
+      "width": 8,
+      "por": "--xxxxxx",
+      "mclr": "--xxxxxx",
+      "access": "--nnnnnn",
+      "impl": "0x3F",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        "ACSS",
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PCL",
+      "address": "0xFF9",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PCLATH",
+      "address": "0xFFA",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "PCLATU",
+      "address": "0xFFB",
+      "width": 8,
+      "por": "---00000",
+      "mclr": "---00000",
+      "access": "---nnnnn",
+      "impl": "0x1F",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "STKPTR",
+      "address": "0xFFC",
+      "width": 8,
+      "por": "00-00000",
+      "mclr": "00-00000",
+      "access": "cc-nnnnn",
+      "impl": "0xDF",
+      "bits": [
+        "SP0",
+        "SP1",
+        "SP2",
+        "SP3",
+        "SP4",
+        null,
+        "STKUNF",
+        "STKFUL"
+      ],
+      "volatile": true,
+      "bank": 15
+    },
+    {
+      "name": "TOSL",
+      "address": "0xFFD",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "TOSH",
+      "address": "0xFFE",
+      "width": 8,
+      "por": "00000000",
+      "mclr": "00000000",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    },
+    {
+      "name": "TOSU",
+      "address": "0xFFF",
+      "width": 8,
+      "por": "---00000",
+      "mclr": "---00000",
+      "access": "---nnnnn",
+      "impl": "0x1F",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "bank": 15
+    }
+  ],
+  "joined": [
+    {
+      "name": "TMR5",
+      "address": "0xF4F",
+      "width": 16,
+      "parts": [
+        "TMR5L",
+        "TMR5H"
+      ]
+    },
+    {
+      "name": "CCPR5",
+      "address": "0xF55",
+      "width": 16,
+      "parts": [
+        "CCPR5L",
+        "CCPR5H"
+      ]
+    },
+    {
+      "name": "CCPR4",
+      "address": "0xF58",
+      "width": 16,
+      "parts": [
+        "CCPR4L",
+        "CCPR4H"
+      ]
+    },
+    {
+      "name": "CCPR3",
+      "address": "0xF5E",
+      "width": 16,
+      "parts": [
+        "CCPR3L",
+        "CCPR3H"
+      ]
+    },
+    {
+      "name": "CCPR2",
+      "address": "0xF67",
+      "width": 16,
+      "parts": [
+        "CCPR2L",
+        "CCPR2H"
+      ]
+    },
+    {
+      "name": "TMR3",
+      "address": "0xFB2",
+      "width": 16,
+      "parts": [
+        "TMR3L",
+        "TMR3H"
+      ]
+    },
+    {
+      "name": "CCPR1",
+      "address": "0xFBE",
+      "width": 16,
+      "parts": [
+        "CCPR1L",
+        "CCPR1H"
+      ]
+    },
+    {
+      "name": "ADRES",
+      "address": "0xFC3",
+      "width": 16,
+      "parts": [
+        "ADRESL",
+        "ADRESH"
+      ]
+    },
+    {
+      "name": "TMR1",
+      "address": "0xFCE",
+      "width": 16,
+      "parts": [
+        "TMR1L",
+        "TMR1H"
+      ]
+    },
+    {
+      "name": "TMR0",
+      "address": "0xFD6",
+      "width": 16,
+      "parts": [
+        "TMR0L",
+        "TMR0H"
+      ]
+    },
+    {
+      "name": "FSR2",
+      "address": "0xFD9",
+      "width": 16,
+      "parts": [
+        "FSR2L",
+        "FSR2H"
+      ]
+    },
+    {
+      "name": "FSR1",
+      "address": "0xFE1",
+      "width": 16,
+      "parts": [
+        "FSR1L",
+        "FSR1H"
+      ]
+    },
+    {
+      "name": "FSR0",
+      "address": "0xFE9",
+      "width": 16,
+      "parts": [
+        "FSR0L",
+        "FSR0H"
+      ]
+    },
+    {
+      "name": "PROD",
+      "address": "0xFF3",
+      "width": 16,
+      "parts": [
+        "PRODL",
+        "PRODH"
+      ]
+    },
+    {
+      "name": "TBLPTR",
+      "address": "0xFF6",
+      "width": 24,
+      "parts": [
+        "TBLPTRL",
+        "TBLPTRH",
+        "TBLPTRU"
+      ]
+    },
+    {
+      "name": "PCLAT",
+      "address": "0xFF9",
+      "width": 24,
+      "parts": [
+        "PCL",
+        "PCLATH",
+        "PCLATU"
+      ]
+    },
+    {
+      "name": "TOS",
+      "address": "0xFFD",
+      "width": 24,
+      "parts": [
+        "TOSL",
+        "TOSH",
+        "TOSU"
+      ]
+    }
+  ],
+  "core_registers": [
+    {
+      "name": "TMR0_Internal",
+      "width": 16,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "rrrrrrrr",
+      "impl": "0xFFFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR0_Prescale",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR1_Internal",
+      "width": 16,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "rrrrrrrr",
+      "impl": "0xFFFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR1_Prescale",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR2_Prescale",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR3_Internal",
+      "width": 16,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "rrrrrrrr",
+      "impl": "0xFFFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "TMR3_Prescale",
+      "width": 8,
+      "por": "xxxxxxxx",
+      "mclr": "uuuuuuuu",
+      "access": "nnnnnnnn",
+      "impl": "0xFF",
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  ],
+  "notes": [
+    "Generado de los atributos por, mclr, access e impl del EDC. Patron de reset: 0/1 valor, x desconocido, u sin cambio, q depende, - no implementado.",
+    "access: un caracter por bit, del 7 al 0 (r solo lectura, w solo escritura, n lectura y escritura, c borrable, s activable, - no implementado)."
+  ]
+}

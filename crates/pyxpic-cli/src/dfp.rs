@@ -85,6 +85,7 @@ pub fn from_dfp(args: &[String]) -> ExitCode {
     let mut out = PathBuf::from("devices");
     let mut force = false;
     let mut list = false;
+    let mut simregs = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -94,6 +95,7 @@ pub fn from_dfp(args: &[String]) -> ExitCode {
             },
             "--force" => force = true,
             "--list" => list = true,
+            "--simregs" => simregs = true,
             s if s.starts_with('-') => return crate::usage(),
             s if source.is_none() => source = Some(s.to_string()),
             s => chips.push(s.to_string()),
@@ -121,6 +123,16 @@ pub fn from_dfp(args: &[String]) -> ExitCode {
     for chip in chips {
         let chip = if chip.to_uppercase().starts_with("PIC") { chip.to_uppercase() } else { format!("PIC{}", chip.to_uppercase()) };
         let dir = out.join(chip.to_lowercase());
+        if simregs {
+            match dfp.generate_simregs(&chip, &dir) {
+                Ok(p) => println!("{chip}: {}", p.display()),
+                Err(e) => {
+                    eprintln!("{chip}: {e}");
+                    failed = true;
+                }
+            }
+            continue;
+        }
         if dir.join("device.json").is_file() && !force {
             eprintln!("{}: ya existe; usa --force para sobrescribirlo", dir.display());
             failed = true;

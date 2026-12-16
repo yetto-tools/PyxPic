@@ -37,7 +37,7 @@ const USAGE: &str = "uso:
   pyxpic asm <archivo.s> [-mcpu=16F887] [-Wl,-pNOMBRE=dir,...] [-o salida.hex] [--listing] [--debug] [--emit elf]
   pyxpic disasm <archivo.hex> [--pic-as] [-mcpu=16F887] [--devices-dir <dir>]
   pyxpic device validate <directorio-del-pack>
-  pyxpic device from-dfp <atpack|carpeta> <PIC>... [--out carpeta] [--force]   escribe los Device Packs de esos PIC desde un .atpack de Microchip (--list: los PIC del .atpack)
+  pyxpic device from-dfp <atpack|carpeta> <PIC>... [--out carpeta] [--force] [--simregs]   escribe los Device Packs de esos PIC desde un .atpack de Microchip (--list: los PIC del .atpack)
                           sin carpeta en devices/, un PIC se genera al vuelo desde ~/.mchp_packs o $PYXPIC_DFP (caché en ~/.pyxpic/cache o $PYXPIC_CACHE)
   pyxpic init [carpeta] [--name N] [--device PIC16F887] [--clock DECLARACION]   crea pyxpic.toml y un main.py de partida
   pyxpic project check [--project pyxpic.toml] [--target perfil] [--format text|json] [--devices-dir dir]   revisa el proyecto sin modificar nada
