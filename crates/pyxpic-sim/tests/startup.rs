@@ -65,10 +65,10 @@ fn wake_cycles(sys: &mut System) -> u64 {
 
 #[test]
 fn waking_with_the_hfintosc_takes_its_startup_time() {
-    // 4 MHz, 1 µs por ciclo: TIOSC ST típico a 5 V = 6 µs (OS10): 1 ciclo en notar la causa (como sin modelo) más 6 de arranque
+    // 4 MHz, 1 µs por ciclo: TIOSC ST típico a 5 V = 6 µs (OS10), contados desde el evento: el núcleo ejecuta 6 ciclos después
     let (_, _, e) = parts();
     let mut sys = build(&e, config(4, false), &sleeper(None));
-    assert_eq!(wake_cycles(&mut sys), 1 + 6);
+    assert_eq!(wake_cycles(&mut sys), 6);
     // sin modelar el arranque (como el simulador viejo) despierta de inmediato
     let mut sys = build(&e, config(4, false), &sleeper(None));
     sys.realistic_startup = false;
@@ -84,14 +84,14 @@ fn waking_with_the_lfintosc_off_uses_the_measured_startup_and_warns_while_it_is_
     assert_eq!(without, 1, "sin el dato no se inventa un retardo");
     assert!(sys.warnings.iter().any(|w| w.contains("LFINTOSC") && w.contains("T20")), "{:?}", sys.warnings);
 
-    // con una medida de 300 µs (a 31 kHz un ciclo dura 129 µs): 3 ciclos de arranque además del de detección
+    // con una medida de 300 µs desde el evento (a 31 kHz un ciclo dura 129 µs): 3 ciclos
     let mut with = e.clone();
     with.params.insert(
         "osc.lfintosc_start_us".into(),
         Param { unit: "µs".into(), min: None, typ: Some(300.0), max: None, conditions: Some("medida de prueba".into()), cite: Cite { doc: "MEDIDA-T20".into(), page: 1, table: None } },
     );
     let mut sys = build(&with, config(4, false), &sleeper(Some(0x01)));
-    assert_eq!(wake_cycles(&mut sys), 1 + 3);
+    assert_eq!(wake_cycles(&mut sys), 3);
     assert!(sys.warnings.iter().all(|w| !w.contains("T20")), "con el dato ya no se avisa: {:?}", sys.warnings);
 }
 
@@ -110,7 +110,7 @@ fn an_external_crystal_waits_1024_periods_for_the_ost_when_waking() {
     let (_, _, e) = parts();
     let mut sys = build(&e, config(2, false), &sleeper(None));
     sys.set_clock_hz(20_000_000);
-    assert_eq!(wake_cycles(&mut sys), 1 + 256);
+    assert_eq!(wake_cycles(&mut sys), 256);
 }
 
 #[test]

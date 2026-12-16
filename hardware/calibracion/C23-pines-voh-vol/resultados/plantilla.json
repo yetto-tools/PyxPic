@@ -1,0 +1,17 @@
+{
+  "example": true,
+  "test": "C23",
+  "chip": "PIC16F887-I/P (código de fecha)",
+  "date": "AAAA-MM-DD",
+  "temp_c": 25,
+  "instrument": "DSO3D12 multímetro",
+  "points": [
+    {
+      "level": "high",
+      "r_ohm": 1000.0,
+      "v_pin": 4.4,
+      "vdd": 5.0
+    }
+  ],
+  "notes": ""
+}

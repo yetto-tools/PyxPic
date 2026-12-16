@@ -1,0 +1,19 @@
+{
+  "example": true,
+  "test": "C22",
+  "chip": "PIC16F887-I/P (código de fecha)",
+  "date": "AAAA-MM-DD",
+  "vdd_v": 5.0,
+  "temp_c": 25,
+  "instrument": "USB-serie",
+  "events": [
+    {
+      "scenario": 1,
+      "adcon0": 65,
+      "adresh": 90,
+      "adresl": 90,
+      "pir1": 0
+    }
+  ],
+  "notes": ""
+}

@@ -10,3 +10,4 @@ publish = false
 pyxpic-sim = { path = "../pyxpic-sim" }
 pyxpic-pic14 = { path = "../pyxpic-pic14" }
 pyxpic-device = { path = "../pyxpic-device" }
+serde_json = "1"

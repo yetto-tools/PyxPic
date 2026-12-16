@@ -466,7 +466,10 @@ impl System {
         if delay == 0 {
             self.cpu.halted = false;
         } else {
-            self.wake_at = Some(self.cpu.time.plus_ps(delay));
+            // el retardo se cuenta desde el instante del evento, que es el inicio de este ciclo de sueño (lo que se mide en el banco es del flanco de despertar
+            // al primer reloj): el núcleo tarda lo que tarde el oscilador o, como mínimo, el ciclo en que nota la causa
+            let event = SimTime(self.cpu.time.0.saturating_sub(self.tcy_ps()));
+            self.wake_at = Some(event.plus_ps(delay));
         }
     }
 }

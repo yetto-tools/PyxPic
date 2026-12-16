@@ -296,6 +296,7 @@ dependencies = [
  "pyxpic-device",
  "pyxpic-pic14",
  "pyxpic-sim",
+ "serde_json",
 ]
 
 [[package]]

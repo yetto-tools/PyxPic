@@ -1,0 +1,22 @@
+{
+  "example": true,
+  "test": "C20",
+  "chip": "PIC16F887-I/P (código de fecha)",
+  "silicon_rev": "",
+  "date": "AAAA-MM-DD",
+  "vdd_v": 3.3,
+  "temp_c": 25,
+  "instrument": "DSO3D12, sonda x10",
+  "tcy_us": 129.0,
+  "captures": [
+    {
+      "run": "A",
+      "wake_to_marker_us": 0.0
+    },
+    {
+      "run": "B",
+      "wake_to_first_clkout_us": 0.0
+    }
+  ],
+  "notes": ""
+}

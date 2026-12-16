@@ -12,6 +12,8 @@ hardware/
     resultados/    <PIC>-<fecha>.md (plantilla-resultado.md) y los .hex grabados
 ```
 
+Calibración del **simulador** con silicio real (no son pruebas PyxPic-contra-XC8): [calibracion/](calibracion/README.md) y el registro de lagunas en [docs/simulador-lagunas.md](../docs/simulador-lagunas.md).
+
 Hecho: **T01** (parpadeo, PIC16F887): ambas versiones compilan; falta grabarlas y medirlas.
 
 Ejemplo de aplicación (no es una prueba del plan): reloj con PIC12F675 y TM1637, programa en C para XC8 con oscilador interno de 4 MHz.
