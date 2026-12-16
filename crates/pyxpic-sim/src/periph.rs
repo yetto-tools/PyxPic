@@ -49,6 +49,11 @@ pub trait Peripheral {
     fn reset(&mut self, _kind: ResetKind) {}
     /// Después de que el chip aplicó un reinicio al bus: el periférico ajusta los bits que el hardware pone (HTS, LTS...).
     fn after_reset(&mut self, _bus: &mut Bus, _kind: ResetKind) {}
+    /// Si el núcleo despierta de SLEEP con este periférico como reloj del sistema: cuánto tarda el oscilador en volver a arrancar (picosegundos) y, si falta
+    /// el dato, un aviso. `None` si el periférico no es el reloj.
+    fn wake_delay(&self, _bus: &Bus) -> Option<(u64, Option<String>)> {
+        None
+    }
     /// La frecuencia de reloj del sistema que este periférico impone, si es el que la decide.
     fn clock_hz(&self) -> Option<f64> {
         None
@@ -396,6 +401,7 @@ pub struct Oscillator {
     /// (IRCF, hercios) del oscilador interno, de `oscillator.json`.
     table: Vec<(u8, f64)>,
     hf_start_s: f64,
+    /// Arranque en frío del LFINTOSC tras SLEEP: no está en el datasheet; sale de una medida (`osc.lfintosc_start_us`, prueba T20) o falta.
     lf_start_s: Option<f64>,
     twarm_tosc: Option<f64>,
     internal_cfg: bool,
@@ -407,7 +413,7 @@ pub struct Oscillator {
 }
 
 impl Oscillator {
-    pub fn new(bus: &Bus, table: Vec<(u8, f64)>, hf_start_s: Option<f64>, twarm_tosc: Option<f64>) -> Option<Oscillator> {
+    pub fn new(bus: &Bus, table: Vec<(u8, f64)>, hf_start_s: Option<f64>, lf_start_s: Option<f64>, twarm_tosc: Option<f64>) -> Option<Oscillator> {
         if table.len() < 2 {
             return None;
         }
@@ -425,7 +431,7 @@ impl Oscillator {
             swdten: bus.bit_of("SWDTEN"),
             table,
             hf_start_s: hf_start_s.unwrap_or(0.0),
-            lf_start_s: None,
+            lf_start_s,
             twarm_tosc,
             internal_cfg: false,
             scs_set: false,
@@ -529,5 +535,28 @@ impl Peripheral for Oscillator {
 
     fn clock_hz(&self) -> Option<f64> {
         (self.internal_cfg || self.scs_set).then(|| self.hz(self.active_ircf))
+    }
+
+    fn wake_delay(&self, bus: &Bus) -> Option<(u64, Option<String>)> {
+        if !self.drives_the_system(bus) {
+            return None;
+        }
+        if self.active_ircf != 0 {
+            return Some(((self.hf_start_s * 1e12) as u64, None));
+        }
+        // LFINTOSC: apagado durante SLEEP (si el perro guardián no lo mantiene), y su arranque en frío no está en el datasheet
+        if self.lf_stays_on(bus) {
+            return Some((0, None));
+        }
+        match self.lf_start_s {
+            Some(s) => Some(((s * 1e12) as u64, None)),
+            None => Some((
+                0,
+                Some(
+                    "despertar con el LFINTOSC apagado como reloj: su arranque en frío no está en el datasheet y se toma 0 (laguna L1; se mide con la prueba T20 y entra como osc.lfintosc_start_us)"
+                        .into(),
+                ),
+            )),
+        }
     }
 }

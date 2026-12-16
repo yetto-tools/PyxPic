@@ -51,6 +51,8 @@ fn new_system(img: &Image) -> System {
     let (pack, sim) = pack();
     let electrical = ElectricalSpec::load(&devices().join("pic16f887")).unwrap_or_else(|e| panic!("{e}"));
     let mut sys = System::new_with(&pack, &sim, Some(&electrical), Fill::Zero).unwrap_or_else(|e| panic!("{e}"));
+    // el simulador viejo no modela el arranque del oscilador al despertar ni el PWRT: para compararlos se apaga
+    sys.realistic_startup = false;
     let words: Vec<(u32, u16)> = img.iter().collect();
     sys.load_words(words);
     sys
@@ -310,6 +312,7 @@ fn fuzz(seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64, u64) {
         img.set(0x2007, 0x2FE4).unwrap(); // sin perro guardián
         let mut old = Sim::device(&img);
         let mut sys = System::new(&pack, &sim, Fill::Zero).unwrap();
+        sys.realistic_startup = false;
         sys.cpu.load(0, &words);
         old.write(4, 0x20);
         sys.bus.poke(4, 0x20);
@@ -537,6 +540,7 @@ fn random_programs_with_sleep_clrwdt_and_the_watchdog_run_in_lockstep() {
         img.set(0x2007, 0x3FFF).unwrap(); // WDTE = 1
         let mut old = Sim::device(&img);
         let mut sys = System::new_with(&pack, &sim, Some(&electrical), Fill::Zero).unwrap();
+        sys.realistic_startup = false;
         sys.load_words(img.iter());
         // OPTION_REG = 0xD0: TMR0 con su preescalador y el perro guardián sin preescalador (16 516 ciclos), y FSR en la RAM de usuario
         for (a, v) in [(0x81, 0xD0u8), (4, 0x20)] {

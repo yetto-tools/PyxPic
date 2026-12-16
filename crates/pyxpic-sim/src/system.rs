@@ -65,12 +65,21 @@ struct WdteField {
     on: u32,
 }
 
+/// Parámetros de arranque (de `electrical.json`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Startup {
+    pwrt_s: Option<f64>,
+    tost_tosc: Option<f64>,
+}
+
 /// El campo FOSC de la configuración: bits de la palabra (del menos al más significativo) y los valores que significan oscilador interno.
 #[derive(Clone, Debug)]
 struct FoscField {
     address: u32,
     positions: Vec<u32>,
     internal: Vec<u32>,
+    /// Nombre del valor -> valor (para saber si es LP, XT o HS, que esperan al OST).
+    names: Vec<(String, u32)>,
 }
 
 pub struct System {
@@ -86,7 +95,14 @@ pub struct System {
     interrupt_vector: u16,
     fill: Fill,
     wdte: Option<WdteField>,
+    pwrte: Option<WdteField>,
     fosc: Option<FoscField>,
+    fosc_name: String,
+    startup: Startup,
+    /// Modelar el arranque del oscilador al despertar de SLEEP y el PWRT/OST al encender. El simulador viejo no lo modela: las pruebas que lo comparan lo apagan.
+    pub realistic_startup: bool,
+    wake_at: Option<SimTime>,
+    wake_noticed: bool,
     config: BTreeMap<u32, u16>,
     /// Cada bandera de temporizador que se levantó y el ciclo (los primeros 4096).
     pub events: Vec<(&'static str, u64)>,
@@ -121,8 +137,9 @@ impl System {
         }
         let internal_table: Vec<(u8, f64)> = pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).map(|i| i.frequencies.iter().map(|f| (f.ircf, f64::from(f.hz))).collect()).unwrap_or_default();
         let hf_start = electrical.and_then(|e| e.param("osc.hfintosc_start_5v_us")).and_then(|p| p.typ).map(|us| us * 1e-6);
+        let lf_start = electrical.and_then(|e| e.param("osc.lfintosc_start_us")).and_then(|p| p.typ).map(|us| us * 1e-6);
         let twarm = electrical.and_then(|e| e.param("osc.twarm_tosc")).and_then(|p| p.max);
-        if let Some(o) = Oscillator::new(&bus, internal_table, hf_start, twarm) {
+        if let Some(o) = Oscillator::new(&bus, internal_table, hf_start, lf_start, twarm) {
             if hf_start.is_none() {
                 warnings.push("sin electrical.json: el arranque del HFINTOSC (osc.hfintosc_start_5v_us) no se conoce; el cambio desde 31 kHz solo cuenta la sincronización".into());
             }
@@ -147,6 +164,12 @@ impl System {
         let wdte = pack.config.words.iter().find_map(|w| {
             w.fields.iter().find(|f| f.name == "WDTE").map(|f| WdteField { address: w.address.0, lsb: f.lsb, width: f.width, on: f.names.get("ON").and_then(|v| v.parse().ok()).unwrap_or(1) })
         });
+        let field_on = |name: &str| {
+            pack.config.words.iter().find_map(|w| {
+                w.fields.iter().find(|f| f.name == name).map(|f| WdteField { address: w.address.0, lsb: f.lsb, width: f.width, on: f.names.get("ON").and_then(|v| v.parse().ok()).unwrap_or(1) })
+            })
+        };
+        let pwrte = field_on("PWRTE");
         if let Some(wdt) = Watchdog::new(&bus, lfintosc, nominal) {
             if lfintosc.is_none() && nominal.is_none() {
                 warnings.push("sin electrical.json: el perro guardián usa el periodo nominal por omisión (31 kHz / 18 ms), no el del datasheet de este chip".into());
@@ -158,6 +181,7 @@ impl System {
                 address: w.address.0,
                 positions: f.positions().collect(),
                 internal: f.names.iter().filter(|(n, _)| n.starts_with("INTRC") || n.starts_with("INTOSC")).filter_map(|(_, v)| v.parse().ok()).collect(),
+                names: f.names.iter().filter_map(|(n, v)| v.parse().ok().map(|v| (n.clone(), v))).collect(),
             })
         });
         let mut sources = Vec::new();
@@ -182,7 +206,16 @@ impl System {
             interrupt_vector: pack.memory.program.interrupt_vector.0 as u16,
             fill,
             wdte,
+            pwrte,
             fosc,
+            fosc_name: String::new(),
+            startup: Startup {
+                pwrt_s: electrical.and_then(|e| e.param("reset.tpwrt_ms")).and_then(|p| p.typ).map(|ms| ms / 1000.0),
+                tost_tosc: electrical.and_then(|e| e.param("reset.tost_tosc")).and_then(|p| p.typ),
+            },
+            realistic_startup: true,
+            wake_at: None,
+            wake_noticed: false,
             config: BTreeMap::new(),
             events: Vec::new(),
             wdt_resets: 0,
@@ -212,12 +245,56 @@ impl System {
 
     /// Los periféricos ajustan los bits que el hardware pone tras un reinicio (HTS, LTS...) y el reloj del sistema toma la frecuencia del oscilador
     /// interno si es el que manda.
+    fn pwrt_enabled(&self) -> bool {
+        let Some(f) = self.pwrte else { return false };
+        let value = self.config.get(&f.address).copied().unwrap_or(0x3FFF);
+        (u32::from(value) >> f.lsb) & ((1u32 << f.width) - 1) == f.on
+    }
+
+    /// Cuánto pasa desde que llega la alimentación hasta la primera instrucción (DS40001291H 14.4): el PWRT si está habilitado, y luego el arranque del
+    /// oscilador (OST de 1024 periodos con LP, XT o HS; el arranque del HFINTOSC con el interno).
+    pub fn power_on_delay_ps(&self) -> u64 {
+        let mut ps = 0f64;
+        if self.pwrt_enabled() {
+            ps += self.startup.pwrt_s.unwrap_or(0.0) * 1e12;
+        }
+        if ["LP", "XT", "HS"].contains(&self.fosc_name.as_str()) {
+            ps += self.startup.tost_tosc.unwrap_or(0.0) * self.cpu.tosc_ps as f64;
+        } else if let Some((d, _)) = self.periph.iter().find_map(|p| p.wake_delay(&self.bus)) {
+            ps += d as f64;
+        }
+        ps as u64
+    }
+
+    /// El arranque del oscilador al despertar de SLEEP, y el aviso si falta el dato.
+    fn wake_delay_ps(&mut self) -> u64 {
+        if !self.realistic_startup {
+            return 0;
+        }
+        if ["LP", "XT", "HS"].contains(&self.fosc_name.as_str()) {
+            return (self.startup.tost_tosc.unwrap_or(0.0) * self.cpu.tosc_ps as f64) as u64;
+        }
+        match self.periph.iter().find_map(|p| p.wake_delay(&self.bus)) {
+            Some((d, note)) => {
+                if let Some(n) = note.filter(|_| !self.wake_noticed) {
+                    self.wake_noticed = true;
+                    self.warnings.push(n);
+                }
+                d
+            }
+            None => 0,
+        }
+    }
+
     fn refresh_clock(&mut self) {
         for p in &mut self.periph {
             p.after_reset(&mut self.bus, ResetKind::Por);
         }
         if let Some(hz) = self.periph.iter().find_map(|p| p.clock_hz()) {
             self.cpu.set_fosc_hz(hz as u64);
+        }
+        if self.realistic_startup && self.cpu.cycles == 0 {
+            self.cpu.time = SimTime(self.power_on_delay_ps());
         }
     }
 
@@ -236,6 +313,7 @@ impl System {
         if let Some(f) = self.fosc.clone().filter(|f| f.address == address) {
             let v = f.positions.iter().enumerate().fold(0u32, |acc, (i, &pos)| acc | ((u32::from(value) >> pos & 1) << i));
             let internal = f.internal.contains(&v);
+            self.fosc_name = f.names.iter().find(|(_, x)| *x == v).map(|(n, _)| n.clone()).unwrap_or_default();
             for p in &mut self.periph {
                 p.on_config("FOSC_INTERNAL", internal);
             }
@@ -255,6 +333,7 @@ impl System {
             p.reset(kind);
         }
         self.irq_since = None;
+        self.wake_at = None;
         for p in &mut self.periph {
             p.after_reset(&mut self.bus, kind);
         }
@@ -351,7 +430,8 @@ impl System {
         (self.cpu.cycles - start) as u32
     }
 
-    /// Un ciclo con el núcleo dormido: solo cuentan el perro guardián y lo que tenga reloj propio.
+    /// Un ciclo con el núcleo dormido: solo cuentan el perro guardián y lo que tenga reloj propio. Al llegar la causa de despertar el oscilador tiene que volver a
+    /// arrancar: el núcleo sigue dormido hasta que pasa ese tiempo.
     fn sleep_cycle(&mut self) -> u32 {
         let now = self.cpu.cycles + 1;
         self.cpu.set_cycles(now);
@@ -362,12 +442,31 @@ impl System {
         }
         if req.wdt_overflow {
             self.bus.hw_set(STATUS, TO, 0);
-            self.cpu.halted = false;
+            self.wake_trigger();
         }
         self.note_interrupt(now);
         if self.wake_pending() {
-            self.cpu.halted = false;
+            self.wake_trigger();
+        }
+        if let Some(at) = self.wake_at {
+            if self.cpu.time >= at {
+                self.wake_at = None;
+                self.cpu.halted = false;
+            }
         }
         1
+    }
+
+    /// Llegó una causa de despertar: si el oscilador tiene que arrancar, se anota cuándo estará listo; si no, despierta ya.
+    fn wake_trigger(&mut self) {
+        if self.wake_at.is_some() {
+            return;
+        }
+        let delay = self.wake_delay_ps();
+        if delay == 0 {
+            self.cpu.halted = false;
+        } else {
+            self.wake_at = Some(self.cpu.time.plus_ps(delay));
+        }
     }
 }

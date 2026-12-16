@@ -140,6 +140,13 @@ pub struct Adc {
     acq: Option<(u8, SimTime)>,
     v_hold: f64,
     conv: Option<Conv>,
+    /// El módulo se apagó durante SLEEP (9.2.4): ADON sigue en 1 pero no muestrea; vuelve a adquirir al despertar.
+    needs_reacquire: bool,
+    /// Pasó al menos un ciclo dormido desde que se apagó el módulo (el ciclo de la propia instrucción SLEEP no cuenta).
+    slept: bool,
+    /// Aviso que `on_sleep` no puede emitir (no ve `warn`): sale en el próximo ciclo.
+    notice: Option<String>,
+    adie: Option<BitRef>,
     said: Vec<String>,
 }
 
@@ -172,6 +179,10 @@ impl Adc {
             acq: None,
             v_hold: 0.0,
             conv: None,
+            needs_reacquire: false,
+            slept: false,
+            notice: None,
+            adie: bus.bit_of("ADIE"),
             said: Vec::new(),
         })
     }
@@ -227,6 +238,17 @@ impl Adc {
         (hi, lo)
     }
 
+    /// El periodo del reloj del ADC con ADCS y la frecuencia actuales, en picosegundos.
+    fn tad_ps(&self, cx: &TickCx) -> f64 {
+        let tosc = cx.tcy_ps as f64 / 4.0;
+        match Self::field(cx.bus, &self.adcs) {
+            0 => 2.0 * tosc,
+            1 => 8.0 * tosc,
+            2 => 32.0 * tosc,
+            _ => self.params.rc_tad_us(cx.analog.vdd) * 1e6,
+        }
+    }
+
     fn start_conversion(&mut self, cx: &mut TickCx, t: SimTime) {
         let p = self.params;
         // el tiempo que el condensador estuvo conectado antes de GO, comparado con lo que pide la ecuación 9-1
@@ -249,15 +271,9 @@ impl Adc {
                 ),
             );
         }
-        let adcs = Self::field(cx.bus, &self.adcs);
+        let rc_clock = Self::field(cx.bus, &self.adcs) == 3;
         let tosc = cx.tcy_ps as f64 / 4.0;
-        let rc_clock = adcs == 3;
-        let tad_ps = match adcs {
-            0 => 2.0 * tosc,
-            1 => 8.0 * tosc,
-            2 => 32.0 * tosc,
-            _ => p.rc_tad_us(vdd) * 1e6,
-        };
+        let tad_ps = self.tad_ps(cx);
         let (hi, lo) = self.references(cx);
         if !rc_clock {
             let tad_us = tad_ps / 1e6;
@@ -285,7 +301,7 @@ impl Adc {
         real.floor().clamp(0.0, 1023.0) as u16
     }
 
-    fn finish(&mut self, cx: &mut TickCx, conv: Conv) {
+    fn finish(&mut self, cx: &mut TickCx, conv: Conv, asleep: bool) {
         let v = self.code(cx, conv.sampled);
         let (hi, lo) = if Self::bit(cx.bus, self.adfm) { ((v >> 8) as u8, v as u8) } else { ((v >> 2) as u8, ((v & 3) << 6) as u8) };
         cx.bus.poke(self.adresh, hi);
@@ -294,12 +310,27 @@ impl Adc {
         raise(cx, "ADIF");
         self.conv = None;
         // el condensador no se descarga: el muestreo sigue desde la tensión que tenía
-        if Self::bit(cx.bus, self.on) {
+        if asleep && !self.adie.is_some_and(|b| Self::bit(cx.bus, b)) {
+            // dormido y sin interrupción del ADC: el módulo se apaga al terminar (ADON sigue en 1), 9.2.4
+            self.needs_reacquire = true;
+        } else if Self::bit(cx.bus, self.on) {
             self.acq = Some((self.channel, conv.done_at));
         }
     }
 
     fn run(&mut self, cx: &mut TickCx, asleep: bool) {
+        if let Some(m) = self.notice.take() {
+            self.warn_once(cx, m);
+        }
+        if asleep {
+            self.slept = true;
+        }
+        if !asleep && self.slept && self.needs_reacquire && self.powered && self.conv.is_none() {
+            // despertó: el módulo vuelve a muestrear desde ahora
+            self.needs_reacquire = false;
+            self.slept = false;
+            self.acq = Some((self.channel, cx.t_end));
+        }
         for ev in std::mem::take(&mut self.events) {
             match ev {
                 Ev::On(t, true) => {
@@ -330,8 +361,9 @@ impl Adc {
                 }
                 Ev::GoClear(t) => {
                     if self.conv.take().is_some() && self.powered {
-                        // se aborta sin actualizar el resultado y el muestreo se reanuda
-                        self.acq = Some((self.channel, t));
+                        // se aborta sin actualizar el resultado; hace falta un retardo de 2 TAD antes de que la adquisición se reanude solo (9.2.3, p.102)
+                        let tad_ps = self.tad_ps(cx);
+                        self.acq = Some((self.channel, t.plus_ps((2.0 * tad_ps) as u64)));
                     }
                 }
             }
@@ -342,7 +374,7 @@ impl Adc {
                 return;
             }
             if conv.done_at <= cx.t_end {
-                self.finish(cx, conv);
+                self.finish(cx, conv, asleep);
             }
         }
     }
@@ -369,11 +401,15 @@ impl Peripheral for Adc {
     }
 
     fn on_sleep(&mut self, _t: SimTime) {
+        // 9.2.4: con un reloj que no es FRC, SLEEP aborta la conversión y apaga el módulo (ADON sigue en 1); ADRES conserva el valor anterior
         if self.conv.is_some_and(|c| !c.rc_clock) {
-            // la conversión con reloj derivado de FOSC se queda sin reloj: se aborta (el resultado no cambia)
             self.conv = None;
             self.events.clear();
+            self.notice = Some("SLEEP con una conversión en curso y un reloj que no es FRC: se aborta (9.2.4). El datasheet no dice en qué estado queda GO/DONE; el simulador lo deja en 1 (pendiente de medir en el chip, prueba T22)".into());
+        }
+        if self.conv.is_none() {
             self.acq = None;
+            self.needs_reacquire = self.powered;
         }
     }
 

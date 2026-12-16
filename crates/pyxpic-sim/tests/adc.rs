@@ -197,3 +197,85 @@ fn a_sampled_error_profile_is_reproducible_and_stays_inside_the_datasheet_limits
     let all: std::collections::BTreeSet<u16> = (0..40).map(read).collect();
     assert!(all.len() > 2, "chips distintos deben dar lecturas distintas: {all:?}");
 }
+
+// ------------------------------------------------------------------ lo que el datasheet dice de SLEEP y de abortar (9.2.3 y 9.2.4, p.102)
+const BSF_INTE: u16 = 0x1400 | 4 << 7 | 0x0B;
+
+/// Duerme con la conversión en curso y, estando dormido, levanta INTF desde fuera (el pin INT llega con el modelo de pines).
+fn sleep_and_wake(adcon0: u8) -> System {
+    let mut p = vec![BSF_INTE, MOVLW | adcon0 as u16, MOVWF | ADCON0];
+    p.extend(std::iter::repeat_n(NOP, 25));
+    p.push(BSF_GO);
+    p.push(0x0063); // SLEEP
+    p.push(NOP);
+    let after = p.len();
+    p.push(BCF_GO); // el datasheet no dice en qué estado queda GO/DONE tras abortar: se borra para poder pedir otra
+    p.push(BSF_GO); // se vuelve a pedir una conversión nada más despertar
+    p.extend(std::iter::repeat_n(NOP, 60));
+    let end = p.len();
+    p.push(0x2800 | end as u16);
+    let mut sys = system(&p);
+    sys.analog.adc_errors = ErrorProfile::Ideal;
+    sys.analog.set_input(0, 2.5, 0.0);
+    sys.bus.poke(ADRESH, 0x5A);
+    while !sys.cpu.halted {
+        assert!(sys.cpu.cycles < 1_000);
+        sys.step();
+    }
+    // el mundo exterior despierta: pasan 300 ciclos dormido y llega INTF
+    for _ in 0..300 {
+        sys.step();
+    }
+    let (a, b) = sys.bus.bit_of("INTF").unwrap();
+    sys.bus.hw_set(a, 1 << b, 1 << b);
+    while (sys.cpu.pc as usize) < after {
+        sys.step();
+    }
+    let _ = end;
+    sys
+}
+
+#[test]
+fn sleep_with_a_clock_other_than_frc_aborts_the_conversion_and_the_result_keeps_its_old_value() {
+    let sys = sleep_and_wake(0x41); // ADCS = 01 (FOSC/8)
+    assert_eq!(sys.bus.peek(ADRESH), 0x5A, "ADRES conserva el valor anterior");
+    assert!(sys.warnings.iter().any(|w| w.contains("GO/DONE") && w.contains("T22")), "se avisa de lo que el datasheet no dice: {:?}", sys.warnings);
+    assert!(sys.events.iter().all(|e| e.0 != "ADIF"), "no hay ADIF: la conversión se abortó");
+}
+
+#[test]
+fn after_waking_the_module_acquires_again_from_the_wake_up_not_from_before_sleep() {
+    // se pone GO justo al despertar: el módulo estuvo apagado y la adquisición empieza de nuevo, así que es de ≈0 µs: la ecuación 9-1 se incumple
+    let mut sys = sleep_and_wake(0x41);
+    for _ in 0..40 {
+        sys.step();
+    }
+    assert!(sys.warnings.iter().any(|w| w.contains("adquisición") && w.contains("ecuación 9-1")), "{:?} pc={} halted={} cycles={}", sys.warnings, sys.cpu.pc, sys.cpu.halted, sys.cpu.cycles);
+}
+
+#[test]
+fn the_frc_conversion_finishes_in_sleep_and_without_adie_the_module_turns_off() {
+    let sys = sleep_and_wake(0xC1); // ADCS = 11 (FRC), ADIE = 0
+    assert_eq!(sys.bus.peek(ADRESH), 128, "terminó dormido: 2,5 V -> 512");
+    assert!(sys.events.iter().any(|e| e.0 == "ADIF"), "ADIF sube aunque no esté habilitado");
+}
+
+#[test]
+fn after_aborting_with_go_the_acquisition_resumes_only_after_two_tad() {
+    // BSF GO ; 5 NOP ; BCF GO ; BSF GO: el segundo GO llega antes de que pasen los 2 TAD (4 µs) y de que se reanude la adquisición
+    let mut p = vec![MOVLW | 0x41, MOVWF | ADCON0];
+    p.extend(std::iter::repeat_n(NOP, 25));
+    p.push(BSF_GO);
+    p.extend(std::iter::repeat_n(NOP, 5));
+    p.push(BCF_GO);
+    p.push(BSF_GO);
+    p.extend(std::iter::repeat_n(NOP, 40));
+    let end = p.len();
+    p.push(0x2800 | end as u16);
+    let mut sys = system(&p);
+    sys.analog.set_input(0, 2.5, 0.0);
+    while (sys.cpu.pc as usize) < end {
+        sys.step();
+    }
+    assert!(sys.warnings.iter().any(|w| w.contains("adquisición de 0.00 µs")), "{:?}", sys.warnings);
+}
