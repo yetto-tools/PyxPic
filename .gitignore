@@ -18,3 +18,6 @@ docs/datasheets/
 
 # paquetes .atpack de Microchip (licencia y tamano; se bajan aparte)
 DFP_atpack/
+
+# firmwares de calibracion compilados (se graban y el grabado va a resultados/)
+hardware/calibracion/_hex/

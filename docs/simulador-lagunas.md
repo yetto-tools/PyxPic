@@ -20,6 +20,11 @@ ningún documento y se mide en el chip). Mientras una laguna está abierta, el s
 | L11 | Ruido de una entrada flotante y ruido de lectura del ADC | **banco** | Abierta, sin prueba preparada: no existe en el datasheet; llega con el modelo de pines | por diseñar con M3 |
 | L12 | Fuentes INT y de cambio en PORTB (necesitan pines) | modelo de pines | Abierta: hasta M3 las pruebas levantan la bandera desde fuera | M3 |
 
+## Dónde se trabaja
+
+Las pruebas de banco se hacen en otro PC, en la rama **`calibracion/silicio`** (sale de `feat/simulador`); la guía de ese PC es [hardware/calibracion/BANCO.md](../hardware/calibracion/BANCO.md).
+Todo lo que se mide se commitea y se sube a esa rama; luego se integra en `feat/simulador`.
+
 ## Cómo se cierra una laguna de banco
 
 1. Se arma la prueba `Cxx` (montaje, firmware de XC8 que **compila** con el DFP local, plantilla de resultados).
