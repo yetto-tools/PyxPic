@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use pyxpic_device::{DevicePack, SimRegisters};
+use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 use pyxpic_pic14::hex::Image;
 use pyxpic_pic14::isa::Inst;
 use pyxpic_pic14::sim::Sim;
@@ -34,8 +34,13 @@ fn assemble(body: &str) -> Assembled {
 
 /// El mismo marco que `pyxpic-pic14/tests/board.rs`: CONFIG sin perro guardian, vectores, `isr` y `main`; `main` acaba en `fin`.
 fn program(isr: &str, main: &str) -> Assembled {
+    program_wdt(false, isr, main)
+}
+
+fn program_wdt(wdt: bool, isr: &str, main: &str) -> Assembled {
+    let wdte = if wdt { "ON" } else { "OFF" };
     assemble(&format!(
-        "CONFIG FOSC=INTRC_NOCLKOUT, WDTE=OFF, MCLRE=ON, LVP=OFF, PWRTE=OFF, BOREN=OFF\nPSECT udata_shr\nwsave: DS 1\nssave: DS 1\nn: DS 1\nm: DS 1\nPSECT resetVec,class=CODE,delta=2\n    goto main\nPSECT intVec,class=CODE,delta=2\n    movwf wsave\n    swapf STATUS,w\n    movwf ssave\n    clrf STATUS\n{isr}\n    swapf ssave,w\n    movwf STATUS\n    swapf wsave,f\n    swapf wsave,w\n    retfie\nPSECT code,class=CODE,delta=2\nmain:\n    clrf n\n    clrf m\n{main}\nfin:\n    goto fin\n"
+        "CONFIG FOSC=INTRC_NOCLKOUT, WDTE={wdte}, MCLRE=ON, LVP=OFF, PWRTE=OFF, BOREN=OFF\nPSECT udata_shr\nwsave: DS 1\nssave: DS 1\nn: DS 1\nm: DS 1\nPSECT resetVec,class=CODE,delta=2\n    goto main\nPSECT intVec,class=CODE,delta=2\n    movwf wsave\n    swapf STATUS,w\n    movwf ssave\n    clrf STATUS\n{isr}\n    swapf ssave,w\n    movwf STATUS\n    swapf wsave,f\n    swapf wsave,w\n    retfie\nPSECT code,class=CODE,delta=2\nmain:\n    clrf n\n    clrf m\n{main}\nfin:\n    goto fin\n"
     ))
 }
 
@@ -44,11 +49,10 @@ const M: u16 = 0x73;
 
 fn new_system(img: &Image) -> System {
     let (pack, sim) = pack();
-    let mut sys = System::new(&pack, &sim, Fill::Zero).unwrap_or_else(|e| panic!("{e}"));
-    let words: Vec<(u32, u16)> = img.iter().filter(|(a, _)| *a < 0x2000).collect();
-    for (a, w) in words {
-        sys.cpu.load(a as usize, &[w]);
-    }
+    let electrical = ElectricalSpec::load(&devices().join("pic16f887")).unwrap_or_else(|e| panic!("{e}"));
+    let mut sys = System::new_with(&pack, &sim, Some(&electrical), Fill::Zero).unwrap_or_else(|e| panic!("{e}"));
+    let words: Vec<(u32, u16)> = img.iter().collect();
+    sys.load_words(words);
     sys
 }
 
@@ -157,6 +161,10 @@ const KNOWN: &[(u16, &str)] = &[
 ];
 
 fn random_word(rng: &mut SplitMix) -> u16 {
+    random_word_with(rng, false)
+}
+
+fn random_word_with(rng: &mut SplitMix, allow_sleep: bool) -> u16 {
     loop {
         let mut w = rng.below(0x4000) as u16;
         if rng.below(100) < 80 {
@@ -177,7 +185,7 @@ fn random_word(rng: &mut SplitMix) -> u16 {
             w = (w & !0x7F) | f;
         }
         // sin SLEEP ni CLRWDT (el despertar y el perro guardián llegan después), y sin llegar a registros fuera de la lista
-        if matches!(decode(w), Op::Sleep | Op::Clrwdt | Op::Invalid) || Inst::decode(w).is_none() {
+        if matches!(decode(w), Op::Invalid) || (!allow_sleep && matches!(decode(w), Op::Sleep | Op::Clrwdt)) || Inst::decode(w).is_none() {
             continue;
         }
         return w;
@@ -340,4 +348,261 @@ fn random_programs_with_timers_and_interrupts_run_in_lockstep() {
     let (compared, synced, interrupts) = fuzz(0..80, 1500);
     println!("{compared} pasos comparados, {synced} sincronizados, {interrupts} interrupciones atendidas");
     assert!(compared > 40_000, "{compared}");
+}
+
+// ------------------------------------------------------------------------------------------- SLEEP y perro guardián
+/// Corre el nuevo hasta que `stop` sea cierto (con un tope de ciclos).
+fn run_new(sys: &mut System, max_cycles: u64, mut stop: impl FnMut(&System) -> bool) -> bool {
+    while sys.cpu.cycles < max_cycles {
+        if stop(sys) {
+            return true;
+        }
+        sys.step();
+    }
+    stop(sys)
+}
+
+const TO: u8 = 0x10;
+const PD: u8 = 0x08;
+
+#[test]
+fn the_watchdog_resets_a_stuck_program_and_clrwdt_prevents_it_like_the_old_simulator() {
+    // tras el reinicio, TO = 0 y el programa va directo a `fin`
+    let stuck = assemble(
+        "CONFIG FOSC=INTRC_NOCLKOUT, WDTE=ON, MCLRE=ON, LVP=OFF
+PSECT udata_shr
+n: DS 1
+PSECT resetVec,class=CODE,delta=2
+    goto main
+PSECT code,class=CODE,delta=2
+main:
+    btfss STATUS,4
+    goto fin
+    clrf n
+lazo:
+    goto lazo
+fin:
+    goto fin
+",
+    );
+    let end = stuck.symbols["fin"] as u16;
+    let mut old = Sim::device(&stuck.image);
+    assert!(old.run_until(3_000_000, |s| s.pc == end));
+    let mut new = new_system(&stuck.image);
+    assert!(run_new(&mut new, 3_000_000, |s| s.cpu.pc == end));
+    assert_eq!((new.wdt_resets, old.board().unwrap().wdt_resets), (1, 1));
+    // 512 * 128 / 31 kHz = 2,11 s a 4 MHz: el mismo ciclo en los dos
+    assert_eq!(new.cpu.cycles, old.cycles, "ciclo en que el programa llega a fin tras el reinicio");
+    assert!((2_100_000..2_130_000).contains(&new.cpu.cycles), "{}", new.cpu.cycles);
+    // TO = 0 (el programa lo vio) y PD = 1
+    assert_eq!(new.bus.peek(0x03) & (TO | PD), PD);
+    // el reinicio deja los registros como el viejo (que lo hace a mano): el nuevo lo saca de la columna MCLR/WDT de simregs.json
+    for (a, name) in [
+        (0x81, "OPTION_REG"),
+        (0x85, "TRISA"),
+        (0x86, "TRISB"),
+        (0x87, "TRISC"),
+        (0x88, "TRISD"),
+        (0x89, "TRISE"),
+        (0x0B, "INTCON"),
+        (0x8C, "PIE1"),
+        (0x8D, "PIE2"),
+        (0x188, "ANSEL"),
+        (0x189, "ANSELH"),
+    ] {
+        // solo los bits que existen: TRISE<7:4> no está implementado y el viejo lo guarda en 1
+        let m = new.bus.implemented(a);
+        assert_eq!(new.bus.peek(a) & m, old.read(a as usize) & m, "{name} tras el reinicio por el perro guardián");
+    }
+    assert!(new.warnings.iter().any(|w| w.contains("perro guardián")), "{:?}", new.warnings);
+
+    let fed = assemble(
+        "CONFIG FOSC=INTRC_NOCLKOUT, WDTE=ON, MCLRE=ON, LVP=OFF
+PSECT resetVec,class=CODE,delta=2
+    goto main
+PSECT code,class=CODE,delta=2
+main:
+    clrwdt
+    goto main
+",
+    );
+    let mut new = new_system(&fed.image);
+    run_new(&mut new, 5_000_000, |_| false);
+    assert_eq!(new.wdt_resets, 0);
+}
+
+#[test]
+fn the_watchdog_wakes_from_sleep_with_to_clear_like_the_old_simulator() {
+    let a = program_wdt(
+        true,
+        "",
+        "    BANKSEL OPTION_REG
+    movlw 0
+    movwf BANKMASK(OPTION_REG)
+    BANKSEL PORTB
+    sleep
+    nop
+    incf m,f",
+    );
+    let (old, new) = run_both(&a, 100_000);
+    // 512 / 31 kHz = 16,5 ms
+    assert!((16_000..17_500).contains(&new.cpu.cycles), "{}", new.cpu.cycles);
+    assert_eq!(new.cpu.cycles, old.cycles, "ciclos al llegar a fin");
+    assert_eq!((new.bus.peek(M), new.wdt_resets), (1, 0));
+    assert_eq!((old.read(M as usize), old.board().unwrap().wdt_resets), (1, 0));
+    // TO = 0 (despertó el perro guardián), PD = 0 (venía de dormir): lo que el programa ve en STATUS
+    assert_eq!(new.bus.peek(0x03) & (TO | PD), 0);
+    assert_eq!(old.read(0x03) & TO, 0);
+}
+
+#[test]
+fn sleep_wakes_on_an_enabled_flag_with_or_without_gie_and_keeps_to_set() {
+    for gie in [false, true] {
+        let main = format!(
+            "    BANKSEL ANSELH
+    clrf BANKMASK(ANSELH)
+    BANKSEL PORTB
+    bsf INTE
+{}    sleep
+    nop
+    incf m,f",
+            if gie {
+                "    bsf GIE
+"
+            } else {
+                ""
+            }
+        );
+        let a = program_wdt(
+            false,
+            "    bcf INTF
+    incf n,f",
+            &main,
+        );
+        let end = a.symbols["fin"] as u16;
+        let mut new = new_system(&a.image);
+        // el mundo exterior levanta INTF (el pin INT llegará con el modelo de pines): a los 5000 ciclos, estando dormido
+        assert!(run_new(&mut new, 5_000, |s| s.cpu.halted && s.cpu.cycles >= 5_000), "gie={gie}: no se durmió");
+        assert!(new.cpu.halted);
+        let (a_flag, b_flag) = new.bus.bit_of("INTF").unwrap();
+        new.bus.hw_set(a_flag, 1 << b_flag, 1 << b_flag);
+        assert!(run_new(&mut new, 100_000, |s| s.cpu.pc == end), "gie={gie}");
+        assert_eq!((new.bus.peek(N), new.bus.peek(M)), (u8::from(gie), 1), "gie={gie}");
+        // despertó una interrupción, no el perro guardián: TO sigue en 1 y PD en 0
+        assert_eq!(new.bus.peek(0x03) & (TO | PD), TO, "gie={gie}");
+    }
+}
+
+#[test]
+fn timers_stop_in_sleep_but_the_watchdog_keeps_counting() {
+    // WDTE = ON, OPTION_REG = 0xD0: T0CS = 0 (reloj interno), PSA = 0 (el preescalador es de TMR0, 1:2) y el perro guardián sin preescalador
+    // (512 / 31 kHz = 16 516 ciclos); TMR0 se pone a 0, se duerme, y al despertar se lee TMR0
+    let words: Vec<u16> = vec![
+        0x1683, 0x30D0, 0x0081, 0x1283, // BSF RP0 ; MOVLW 0xD0 ; MOVWF OPTION_REG ; BCF RP0
+        0x0181, // CLRF TMR0
+        0x0063, // SLEEP
+        0x0000, 0x0801, 0x00A0, 0x280A, // NOP ; MOVF TMR0,W ; MOVWF 0x20 ; GOTO $
+    ];
+    let mut img = Image::new();
+    img.extend(0, &words).unwrap();
+    img.set(0x2007, 0x3FFF).unwrap(); // WDTE = 1
+    let mut new = new_system(&img);
+    assert!(run_new(&mut new, 100_000, |s| s.cpu.pc == 9));
+    assert_eq!(new.wdt_resets, 0, "durmiendo vence el perro guardián y despierta; no reinicia");
+    assert!((16_000..17_500).contains(&new.cpu.cycles), "{}", new.cpu.cycles);
+    // si TMR0 hubiese seguido contando dormido valdría ~8000; despertó con el valor que tenía al dormirse (más lo de las instrucciones previas)
+    // CLRF TMR0 salta los tres siguientes incrementos (el de su ciclo, el de SLEEP y el primero tras despertar): TMR0 sigue en 0
+    assert_eq!(new.bus.peek(0x20), 0, "TMR0 = {}", new.bus.peek(0x20));
+}
+
+/// Programas al azar con SLEEP y CLRWDT y el perro guardián encendido, comparados ciclo a ciclo con el modo dispositivo del viejo. Cada semilla acaba en su primer
+/// reinicio por el perro guardián (el viejo no restablece todo lo que el silicio restablece: banderas de PIR1, estado interno de los temporizadores).
+#[test]
+fn random_programs_with_sleep_clrwdt_and_the_watchdog_run_in_lockstep() {
+    let (pack, sim) = pack();
+    let electrical = ElectricalSpec::load(&devices().join("pic16f887")).unwrap();
+    let (mut compared, mut asleep, mut wakes, mut sleeps) = (0u64, 0u64, 0u64, 0u64);
+    for seed in 100..130u64 {
+        let mut rng = SplitMix(seed);
+        // SLEEP y CLRWDT entre muchas instrucciones al azar (la palabra de SLEEP es 1 entre 16 384: sin inyectarla casi nunca saldría)
+        let words: Vec<u16> = (0..8192)
+            .map(|_| match rng.below(100) {
+                0..=1 => 0x0063, // SLEEP
+                2..=3 => 0x0064, // CLRWDT
+                _ => random_word_with(&mut rng, false),
+            })
+            .collect();
+        let mut img = Image::new();
+        img.extend(0, &words).unwrap();
+        img.set(0x2007, 0x3FFF).unwrap(); // WDTE = 1
+        let mut old = Sim::device(&img);
+        let mut sys = System::new_with(&pack, &sim, Some(&electrical), Fill::Zero).unwrap();
+        sys.load_words(img.iter());
+        // OPTION_REG = 0xD0: TMR0 con su preescalador y el perro guardián sin preescalador (16 516 ciclos), y FSR en la RAM de usuario
+        for (a, v) in [(0x81, 0xD0u8), (4, 0x20)] {
+            old.write(a, v);
+            sys.bus.poke(a as u16, v);
+        }
+        while old.cycles < 120_000 {
+            let was_halted = old.halted;
+            if was_halted != sys.cpu.halted {
+                panic!("semilla {seed}: dormido nuevo={} viejo={} en el ciclo {}", sys.cpu.halted, was_halted, old.cycles);
+            }
+            let op = decode(sys.cpu.fetch_word(old.pc));
+            let t = if was_halted { None } else { target(&old, op) };
+            if !was_halted && op_is_indirect(op) && t.is_some_and(|a| matches!(sys.bus.canonical(a), Some(0x02 | 0x0A))) {
+                break;
+            }
+            let to_status = t.is_some_and(|a| sys.bus.canonical(a) == Some(STATUS) && !matches!(op, Op::Btfsc(..) | Op::Btfss(..)));
+            let odd = t.is_some_and(|a| (!known_target(&sys, a) || sys.bus.implemented(a) != 0xFF) && sys.bus.canonical(a) != Some(STATUS));
+            let resets_before = old.board().unwrap().wdt_resets;
+            old.step();
+            sys.step();
+            // El perro guardián corre con su propio oscilador: cuenta también los ciclos de entrada a la interrupción. El viejo solo cuenta los de las
+            // instrucciones (diferencia deliberada, el viejo se atrasa 2 o 3 ciclos por interrupción): la comparación acaba en la primera.
+            if sys.interrupts > 0 {
+                break;
+            }
+            // OSCCON cambia el reloj en el viejo y todavía no en el nuevo: el motor nuevo lo avisa y la comparación acaba ahí
+            if sys.warnings.iter().any(|w| w.starts_with("OSCCON escrito")) {
+                break;
+            }
+            if old.board().unwrap().wdt_resets != resets_before || sys.wdt_resets > 0 {
+                assert_eq!(
+                    (sys.wdt_resets, old.board().unwrap().wdt_resets),
+                    (1, resets_before + 1),
+                    "semilla {seed}: el reinicio por el perro guardián no coincide (ciclos nuevo={} viejo={}, dormido antes={was_halted}, op={op:?}, OPTION nuevo={:#04x} viejo={:#04x}, WDTCON viejo={:#04x}, fosc viejo={}, sleeps={sleeps})",
+                    sys.cpu.cycles,
+                    old.cycles,
+                    sys.bus.peek(0x81),
+                    old.read(0x81),
+                    old.read(0x105),
+                    old.fosc_hz
+                );
+                assert_eq!(sys.cpu.cycles, old.cycles, "semilla {seed}: ciclo del reinicio");
+                break;
+            }
+            if was_halted {
+                asleep += 1;
+                if old.halted {
+                    // sigue dormido: no cambia nada salvo el reloj y el contador del perro guardián; el estado completo se compara al despertar
+                    assert_eq!((sys.cpu.cycles, sys.cpu.halted), (old.cycles, true), "semilla {seed}: durmiendo");
+                    continue;
+                }
+                wakes += 1;
+            } else if op == Op::Sleep {
+                sleeps += 1;
+            }
+            if to_status || odd {
+                resync(&old, &mut sys);
+                continue;
+            }
+            if let Some(m) = compare(&old, &sys) {
+                panic!("semilla {seed} (PC antes {:#06x}, {op:?}, dormido={was_halted}): {m}", sys.cpu.pc);
+            }
+            compared += 1;
+        }
+    }
+    println!("{compared} pasos comparados, {asleep} ciclos dormido, {sleeps} SLEEP ejecutados, {wakes} despertares");
+    assert!(sleeps >= 10 && wakes >= 5, "la prueba no durmió ni despertó lo bastante: {sleeps} SLEEP, {wakes} despertares");
 }

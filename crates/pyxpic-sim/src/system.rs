@@ -1,14 +1,23 @@
-//! El chip entero: el núcleo, el bus y los periféricos, con el reparto de interrupciones.
+//! El chip entero: el núcleo, el bus y los periféricos, con las interrupciones, el sueño y el perro guardián.
 //!
 //! **Interrupciones** (DS40001291H sección 14.4): una bandera con su habilitación (y PEIE si la bandera no está en INTCON) y GIE piden la interrupción. Se
 //! acepta al terminar la primera instrucción que acaba después del ciclo en que apareció la petición, y el vector se alcanza 3 ciclos después de ese
 //! ciclo, sea la instrucción de uno o de dos ciclos (como el simulador de MPLAB). Las fuentes salen de `peripherals.json`, no de una lista del código.
+//!
+//! **SLEEP** (sección 14.8): el reloj de instrucciones se detiene (los temporizadores con reloj interno no cuentan) y el perro guardián sigue. Despierta una
+//! bandera de interrupción con su habilitación **aunque GIE esté en 0** (con GIE = 1 se ejecuta una instrucción más y se entra a la interrupción), o el
+//! vencimiento del perro guardián (que deja TO = 0 y sigue en la instrucción siguiente). El tiempo dormido se cuenta en ciclos de instrucción de 4 · Tosc.
+//!
+//! **Perro guardián fuera del sueño**: el vencimiento reinicia el chip como un MCLR (la columna MCLR/WDT de `simregs.json`) con TO = 0 y PD = 1; la RAM de
+//! usuario se conserva.
 
-use pyxpic_device::{DevicePack, SimRegisters};
+use std::collections::BTreeMap;
+
+use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
-use crate::core::midrange14::{Cpu, INTCON};
-use crate::periph::{Peripheral, TickCx, Timer0, Timer1, Timer2};
+use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
+use crate::periph::{Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::time::SimTime;
 
 /// Una fuente de interrupción: (dirección y bit de la bandera, dirección y bit de la habilitación, ¿necesita PEIE?).
@@ -31,6 +40,27 @@ impl Peripherals for Dispatch<'_> {
             p.on_write(addr, old, new, path, t);
         }
     }
+
+    fn on_clrwdt(&mut self, t: SimTime) {
+        for p in self.0.iter_mut() {
+            p.on_clrwdt(t);
+        }
+    }
+
+    fn on_sleep(&mut self, t: SimTime) {
+        for p in self.0.iter_mut() {
+            p.on_sleep(t);
+        }
+    }
+}
+
+/// Donde está el bit WDTE en la palabra de configuración: (dirección de la palabra, bit menos significativo, ancho, valor que significa ON).
+#[derive(Clone, Copy, Debug)]
+struct WdteField {
+    address: u32,
+    lsb: u32,
+    width: u32,
+    on: u32,
 }
 
 pub struct System {
@@ -42,15 +72,30 @@ pub struct System {
     peie: (u16, u8),
     irq_since: Option<u64>,
     interrupt_vector: u16,
+    fill: Fill,
+    wdte: Option<WdteField>,
+    config: BTreeMap<u32, u16>,
     /// Cada bandera de temporizador que se levantó y el ciclo (los primeros 4096).
     pub events: Vec<(&'static str, u64)>,
+    /// Reinicios por desbordamiento del perro guardián.
+    pub wdt_resets: u64,
+    /// Interrupciones atendidas.
+    pub interrupts: u64,
+    /// Lo que el programa hizo mal o lo que el simulador no pudo modelar con los datos del chip.
+    pub warnings: Vec<String>,
 }
 
 impl System {
     pub fn new(pack: &DevicePack, sim: &SimRegisters, fill: Fill) -> Result<System, String> {
+        Self::new_with(pack, sim, None, fill)
+    }
+
+    /// `electrical` da la base de tiempo del perro guardián (`osc.lfintosc_khz`, `reset.twdt_ms`); sin él se usa el nominal del datasheet y se avisa.
+    pub fn new_with(pack: &DevicePack, sim: &SimRegisters, electrical: Option<&ElectricalSpec>, fill: Fill) -> Result<System, String> {
         let mut bus = Bus::build(pack, sim)?;
         let mut cpu = Cpu::new(pack.memory.program.words as usize);
         cpu.reset(&mut bus, ResetKind::Por, fill);
+        let mut warnings = Vec::new();
         let mut periph: Vec<Box<dyn Peripheral>> = Vec::new();
         if let Some(t) = Timer0::new(&bus) {
             periph.push(Box::new(t));
@@ -60,6 +105,24 @@ impl System {
         }
         if let Some(t) = Timer2::new(&bus) {
             periph.push(Box::new(t));
+        }
+        if let Some(u) = Unmodeled::new(
+            &bus,
+            "OSCCON",
+            "el cambio de frecuencia del oscilador interno todavía no se modela; el reloj sigue como estaba (los tiempos del perro guardián y de los temporizadores quedarían mal)",
+        ) {
+            periph.push(Box::new(u));
+        }
+        let lfintosc = electrical.and_then(|e| e.param("osc.lfintosc_khz")).and_then(|p| p.typ).map(|k| k * 1000.0);
+        let nominal = electrical.and_then(|e| e.param("reset.twdt_ms")).and_then(|p| p.typ).map(|ms| ms / 1000.0);
+        let wdte = pack.config.words.iter().find_map(|w| {
+            w.fields.iter().find(|f| f.name == "WDTE").map(|f| WdteField { address: w.address.0, lsb: f.lsb, width: f.width, on: f.names.get("ON").and_then(|v| v.parse().ok()).unwrap_or(1) })
+        });
+        if let Some(wdt) = Watchdog::new(&bus, lfintosc, nominal) {
+            if lfintosc.is_none() && nominal.is_none() {
+                warnings.push("sin electrical.json: el perro guardián usa el periodo nominal por omisión (31 kHz / 18 ms), no el del datasheet de este chip".into());
+            }
+            periph.push(Box::new(wdt));
         }
         let mut sources = Vec::new();
         for per in &pack.peripherals.peripherals {
@@ -71,10 +134,59 @@ impl System {
         }
         let gie = bus.bit_of("GIE").ok_or("el chip no tiene GIE")?;
         let peie = bus.bit_of("PEIE").ok_or("el chip no tiene PEIE")?;
-        Ok(System { cpu, bus, periph, sources, gie, peie, irq_since: None, interrupt_vector: pack.memory.program.interrupt_vector.0 as u16, events: Vec::new() })
+        let mut sys = System {
+            cpu,
+            bus,
+            periph,
+            sources,
+            gie,
+            peie,
+            irq_since: None,
+            interrupt_vector: pack.memory.program.interrupt_vector.0 as u16,
+            fill,
+            wdte,
+            config: BTreeMap::new(),
+            events: Vec::new(),
+            wdt_resets: 0,
+            interrupts: 0,
+            warnings,
+        };
+        // una memoria sin programar tiene la configuración por omisión (todo 1)
+        for w in &pack.config.words {
+            sys.set_config(w.address.0, w.default.0 as u16);
+        }
+        Ok(sys)
+    }
+
+    /// Carga palabras (dirección de palabra, valor): las de la memoria de programa van a la flash y las de la configuración al fusible que corresponda.
+    pub fn load_words(&mut self, words: impl IntoIterator<Item = (u32, u16)>) {
+        let flash = self.cpu.flash_len() as u32;
+        for (a, w) in words {
+            if a < flash {
+                self.cpu.load(a as usize, &[w]);
+            } else if self.config.contains_key(&a) {
+                self.set_config(a, w);
+            }
+        }
+    }
+
+    /// Escribe una palabra de configuración y recalcula lo que depende de ella.
+    pub fn set_config(&mut self, address: u32, value: u16) {
+        self.config.insert(address, value);
+        if let Some(f) = self.wdte.filter(|f| f.address == address) {
+            let v = (u32::from(value) >> f.lsb) & ((1u32 << f.width) - 1);
+            self.set_wdt_fused(v == f.on);
+        }
+    }
+
+    fn set_wdt_fused(&mut self, on: bool) {
+        for p in &mut self.periph {
+            p.on_config("WDTE", on);
+        }
     }
 
     pub fn reset(&mut self, kind: ResetKind, fill: Fill) {
+        self.fill = fill;
         self.cpu.reset(&mut self.bus, kind, fill);
         for p in &mut self.periph {
             p.reset(kind);
@@ -86,42 +198,96 @@ impl System {
         self.bus.peek(a) >> b & 1 != 0
     }
 
-    /// ¿Hay una interrupción que atender ahora?
-    pub fn interrupt_pending(&self) -> bool {
-        if !self.bit(self.gie) {
-            return false;
-        }
+    /// Hay una bandera con su habilitación (y PEIE si hace falta), sin mirar GIE: es lo que despierta de SLEEP.
+    pub fn wake_pending(&self) -> bool {
         let peie = self.bit(self.peie);
         self.sources.iter().any(|s| (!s.needs_peie || peie) && self.bit(s.flag) && self.bit(s.enable))
     }
 
-    fn tick(&mut self, now: u64) {
-        for p in &mut self.periph {
-            p.tick(&mut TickCx { bus: &mut self.bus, now, log: &mut self.events });
-        }
+    /// ¿Hay una interrupción que atender ahora?
+    pub fn interrupt_pending(&self) -> bool {
+        self.bit(self.gie) && self.wake_pending()
+    }
+
+    fn note_interrupt(&mut self, now: u64) {
         let pending = self.interrupt_pending();
         self.irq_since = if pending { self.irq_since.or(Some(now)) } else { None };
     }
 
-    /// Ejecuta una instrucción (y la entrada a la interrupción si corresponde). Devuelve los ciclos que pasaron; 0 si el núcleo duerme.
+    fn tcy_ps(&self) -> u64 {
+        4 * self.cpu.tosc_ps
+    }
+
+    fn tick(&mut self, now: u64, req: &mut Requests) {
+        let tcy_ps = self.tcy_ps();
+        for p in &mut self.periph {
+            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, req, warn: &mut self.warnings, log: &mut self.events });
+        }
+        self.note_interrupt(now);
+    }
+
+    /// Un reinicio por el perro guardián: como MCLR, con TO = 0 y PD = 1. La RAM de usuario se conserva.
+    fn watchdog_reset(&mut self) {
+        self.wdt_resets += 1;
+        self.warnings.push(format!("el perro guardián reinició el programa en {:#06X} (falta CLRWDT)", self.cpu.pc));
+        self.reset(ResetKind::Wdt, self.fill);
+        self.bus.hw_set(STATUS, TO | PD, PD);
+    }
+
+    /// Ejecuta una instrucción (y la entrada a la interrupción si corresponde) o, con el núcleo dormido, un ciclo de sueño. Devuelve los ciclos que pasaron.
     pub fn step(&mut self) -> u32 {
         if self.cpu.halted {
-            return 0;
+            return self.sleep_cycle();
         }
         let start = self.cpu.cycles;
+        let is_sleep = decode(self.cpu.fetch_word(self.cpu.pc)) == Op::Sleep;
         let cyc = self.cpu.step(&mut self.bus, &mut Dispatch(&mut self.periph));
+        let mut req = Requests::default();
         for i in 1..=cyc as u64 {
-            self.tick(start + i);
+            self.tick(start + i, &mut req);
+        }
+        if req.wdt_overflow {
+            if self.cpu.halted {
+                self.bus.hw_set(STATUS, TO, 0);
+                self.cpu.halted = false;
+            } else {
+                self.watchdog_reset();
+            }
+        }
+        // la instrucción SLEEP no deja pasar una interrupción en su propio paso: la petición se atiende al despertar
+        if is_sleep && self.cpu.halted {
+            return cyc;
         }
         let end = self.cpu.cycles;
         if let Some(since) = self.irq_since.filter(|&since| since < end) {
+            self.interrupts += 1;
             self.cpu.enter_interrupt(&mut self.bus, self.interrupt_vector);
             let arrive = (since + 3).max(end + 1);
             self.cpu.set_cycles(arrive);
             for now in end + 1..=arrive {
-                self.tick(now);
+                self.tick(now, &mut Requests::default());
             }
         }
         (self.cpu.cycles - start) as u32
+    }
+
+    /// Un ciclo con el núcleo dormido: solo cuentan el perro guardián y lo que tenga reloj propio.
+    fn sleep_cycle(&mut self) -> u32 {
+        let now = self.cpu.cycles + 1;
+        self.cpu.set_cycles(now);
+        let tcy_ps = self.tcy_ps();
+        let mut req = Requests::default();
+        for p in &mut self.periph {
+            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, req: &mut req, warn: &mut self.warnings, log: &mut self.events });
+        }
+        if req.wdt_overflow {
+            self.bus.hw_set(STATUS, TO, 0);
+            self.cpu.halted = false;
+        }
+        self.note_interrupt(now);
+        if self.wake_pending() {
+            self.cpu.halted = false;
+        }
+        1
     }
 }
