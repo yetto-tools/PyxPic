@@ -285,6 +285,10 @@ pub fn link(objects: &[Object]) -> Result<Module, Vec<String>> {
                 out.array_inits.push(m.array_inits.get(i).cloned().unwrap_or_default());
             }
         }
+        for o in &m.overlays {
+            let (global, base) = (map.globals[o.global as usize].expect("variable sin resolver") as u32, map.globals[o.base as usize].expect("variable sin resolver") as u32);
+            out.overlays.push(crate::ir::Overlay { global, base, offset: o.offset });
+        }
         for (t, a) in &m.absolute {
             let target = match *t {
                 AddrTarget::Global(g) => AddrTarget::Global(map.globals[g as usize].expect("variable sin resolver") as u32),

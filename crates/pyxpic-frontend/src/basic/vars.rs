@@ -1,4 +1,4 @@
-//! La lista de variables de un programa BASIC, como la del IDE de PICAXE: las predefinidas (`b0`..`b27`, `w0`..`w13`), las que declara `DIM` y los
+//! La lista de variables de un programa BASIC, como la del IDE de PICAXE: las predefinidas (`b0`..`b27`, `w0`..`w13`; en un PICAXE X2, `b0`..`b55` y `w0`..`w27`), las que declara `DIM` y los
 //! alias de `SYMBOL`, cada una con su tipo, la linea donde se declara y si el programa la usa. Solo lee el programa (no lo compila), asi que
 //! sirve mientras se escribe.
 
@@ -131,7 +131,8 @@ fn walk(stmts: &[BStmt], used: &mut HashSet<String>) {
 /// Las variables del programa: primero las declaradas (`DIM`, `SYMBOL`) en el orden del fuente y despues las predefinidas.
 pub fn variables(source: &str) -> Vec<VarInfo> {
     let mut d = Diagnostics::default();
-    let stmts = parse::parse(source, &mut d);
+    let (stmts, chip) = parse::parse_dialect(source, &mut d);
+    let nbytes = super::lower::picaxe_bytes(chip.as_deref());
     let mut used = HashSet::new();
     walk(&stmts, &mut used);
     let mut out = Vec::new();
@@ -164,11 +165,11 @@ pub fn variables(source: &str) -> Vec<VarInfo> {
             _ => {}
         }
     }
-    for i in 0..28 {
+    for i in 0..nbytes {
         let name = format!("b{i}");
         out.push(VarInfo { used: used.contains(&name.to_ascii_uppercase()), name, kind: "predefined", ty: "BYTE".into(), len: None, line: None, detail: String::new() });
     }
-    for i in 0..14 {
+    for i in 0..nbytes / 2 {
         let name = format!("w{i}");
         out.push(VarInfo { used: used.contains(&name.to_ascii_uppercase()), name, kind: "predefined", ty: "WORD".into(), len: None, line: None, detail: String::new() });
     }
@@ -206,6 +207,23 @@ mod tests {
         let src = "DIM n AS BYTE\nDIM m AS BYTE\nDIM k AS BYTE\nmain:\n  FOR n = 1 TO 5\n    SERTXD(#N, CR)\n  NEXT\n  SELECT CASE M\n    CASE 1\n      B1 = K\n  END SELECT\n  GOTO main\n";
         let v = variables(src);
         assert!(find(&v, "n").used && find(&v, "m").used && find(&v, "k").used && find(&v, "b1").used);
+    }
+
+    #[test]
+    fn a_picaxe_x2_lists_56_bytes_and_28_words_and_an_m2_lists_28_and_14() {
+        let x2 = variables("#picaxe 40X2
+DEVICE PIC16F887
+main:
+end
+");
+        assert_eq!(x2.iter().filter(|x| x.kind == "predefined").count(), 84);
+        assert!(x2.iter().any(|x| x.name == "b55") && x2.iter().any(|x| x.name == "w27"));
+        let m2 = variables("#picaxe 14M2
+DEVICE PIC16F887
+main:
+end
+");
+        assert_eq!(m2.iter().filter(|x| x.kind == "predefined").count(), 42);
     }
 
     #[test]

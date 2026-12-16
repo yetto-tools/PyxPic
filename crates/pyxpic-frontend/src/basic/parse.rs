@@ -178,6 +178,8 @@ struct Parser<'a> {
     d: &'a mut Diagnostics,
     /// Los cuerpos `ASM ... END ASM` sacados del fuente antes de analizarlo, en orden.
     asm: std::collections::VecDeque<(String, usize)>,
+    /// Dialecto PICAXE (`#picaxe 40X2`): las operaciones aritmeticas y de bits se leen de izquierda a derecha, sin precedencia.
+    picaxe: bool,
 }
 
 /// Saca los cuerpos de ensamblador del fuente: en el texto que se analiza quedan en blanco (con los mismos saltos de linea y la misma longitud en bytes, para que
@@ -214,9 +216,60 @@ fn extract_asm(src: &str) -> (String, std::collections::VecDeque<(String, usize)
 }
 
 pub fn parse(src: &str, d: &mut Diagnostics) -> Vec<BStmt> {
-    let (clean, asm) = extract_asm(src);
+    parse_dialect(src, d).0
+}
+
+/// Dispositivos PICAXE que acepta `#picaxe` (el 40X2 es el primero que se compila a un PIC propio).
+const PICAXE_CHIPS: &[&str] = &["08M2", "14M2", "18M2", "20M2", "20X2", "28X2", "40X2"];
+
+/// Directivas de entorno de PICAXE que no cambian el programa (`#terminal 9600`): se aceptan y se ignoran.
+const PICAXE_IGNORED: &[&str] = &["TERMINAL", "COM", "NO_DATA", "NO_TABLE", "NO_SAVE", "SLOT", "PICAXE_FREQ"];
+
+/// Saca las directivas `#picaxe <chip>` y las de entorno del fuente (quedan en blanco, con las mismas posiciones) y devuelve el chip.
+fn extract_directives(src: &str, d: &mut Diagnostics) -> (String, Option<String>) {
+    let mut out = String::with_capacity(src.len());
+    let mut chip = None;
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        let code = line.split('\'').next().unwrap_or("");
+        let t = code.trim_start();
+        let mut keep = true;
+        if let Some(rest) = t.strip_prefix('#') {
+            let mut words = rest.split_whitespace();
+            let name = words.next().unwrap_or("").to_ascii_uppercase();
+            let at = offset + (code.len() - t.len());
+            let span = Span::new(at, at + t.trim_end().len());
+            if name == "PICAXE" {
+                match words.next().map(|w| w.to_ascii_uppercase()) {
+                    Some(c) if PICAXE_CHIPS.contains(&c.as_str()) => {
+                        if chip.is_some() {
+                            d.error("PYB0120", span, "#picaxe aparece dos veces");
+                        }
+                        chip = Some(c);
+                    }
+                    _ => d.error("PYB0120", span, format!("#picaxe lleva el chip: #picaxe {} (u otro de {})", "40X2", PICAXE_CHIPS.join(", "))),
+                }
+                keep = false;
+            } else if PICAXE_IGNORED.contains(&name.as_str()) {
+                keep = false;
+            }
+        }
+        if keep {
+            out.push_str(line);
+        } else {
+            out.extend(line.chars().map(|c| if c == '\n' { "\n".to_string() } else { " ".repeat(c.len_utf8()) }));
+        }
+        offset += line.len();
+    }
+    (out, chip)
+}
+
+/// Igual que `parse`, y devuelve el chip de `#picaxe` si el programa esta escrito en el dialecto PICAXE.
+pub fn parse_dialect(src: &str, d: &mut Diagnostics) -> (Vec<BStmt>, Option<String>) {
+    let (src, chip) = extract_directives(src, d);
+    let (clean, asm) = extract_asm(&src);
     let toks = lex(&clean, d);
-    let mut p = Parser { toks, pos: 0, d, asm };
+    let mut p = Parser { toks, pos: 0, d, asm, picaxe: chip.is_some() };
     let mut out = Vec::new();
     loop {
         p.skip_newlines();
@@ -228,7 +281,7 @@ pub fn parse(src: &str, d: &mut Diagnostics) -> Vec<BStmt> {
             None => p.recover(),
         }
     }
-    out
+    (out, chip)
 }
 
 fn kw(t: &T, word: &str) -> bool {
@@ -361,8 +414,49 @@ impl<'a> Parser<'a> {
         self.cmp_expr()
     }
 
+    /// El operando de una comparacion: en PICAXE, una cadena de operaciones de izquierda a derecha; en PyxPic BASIC, con precedencia.
+    fn arith(&mut self) -> Option<BExpr> {
+        if self.picaxe {
+            self.ltr_expr()
+        } else {
+            self.bitor_expr()
+        }
+    }
+
+    /// PICAXE: `2 + 3 * 4` es 20. Todas las operaciones (`+ - * / // & | ^ << >>`) tienen el mismo nivel y se calculan en el orden en que se leen.
+    fn ltr_expr(&mut self) -> Option<BExpr> {
+        let mut l = self.unary_expr()?;
+        loop {
+            let op = match (self.peek(), self.peek_at(1)) {
+                (T::Plus, _) => BOp::Add,
+                (T::Minus, _) => BOp::Sub,
+                (T::Star, T::Star) => {
+                    let sp = self.span();
+                    self.err("PYB0121", sp, "'**' (parte alta de la multiplicacion de PICAXE) todavia no esta soportado");
+                    return None;
+                }
+                (T::Star, _) => BOp::Mul,
+                (T::Slash, T::Slash) => {
+                    self.bump();
+                    BOp::Mod
+                }
+                (T::Slash, _) => BOp::Div,
+                (T::Amp, _) => BOp::And,
+                (T::Pipe, _) => BOp::Or,
+                (T::Caret, _) => BOp::Xor,
+                (T::Shl, _) => BOp::Shl,
+                (T::Shr, _) => BOp::Shr,
+                (t, _) if kw(t, "MOD") => BOp::Mod,
+                _ => return Some(l),
+            };
+            self.bump();
+            let r = self.unary_expr()?;
+            l = self.bin(op, l, r);
+        }
+    }
+
     fn cmp_expr(&mut self) -> Option<BExpr> {
-        let l = self.bitor_expr()?;
+        let l = self.arith()?;
         let op = match self.peek() {
             T::Eq => BCmp::Eq,
             T::Ne => BCmp::Ne,
@@ -373,7 +467,7 @@ impl<'a> Parser<'a> {
             _ => return Some(l),
         };
         self.bump();
-        let r = self.bitor_expr()?;
+        let r = self.arith()?;
         Some(BExpr { span: l.span.to(r.span), kind: BExprKind::Cmp(op, Box::new(l), Box::new(r)) })
     }
 
@@ -823,6 +917,19 @@ impl<'a> Parser<'a> {
             T::Ident(n) => (n, self.span()),
             _ => unreachable!(),
         };
+        // PICAXE: `inc b0` y `dec w1` son `b0 = b0 + 1` y `w1 = w1 - 1`
+        if self.picaxe && matches!(name.to_ascii_uppercase().as_str(), "INC" | "DEC") {
+            self.bump();
+            let (var, vsp) = self.ident("una variable")?;
+            if !self.end_of_statement() {
+                return None;
+            }
+            let one = BExpr { span: vsp, kind: BExprKind::Int(1) };
+            let cur = BExpr { span: vsp, kind: BExprKind::Name(var.clone()) };
+            let op = if name.eq_ignore_ascii_case("INC") { BOp::Add } else { BOp::Sub };
+            let value = self.bin(op, cur, one);
+            return Some(vec![BStmt { span: nsp.to(vsp), kind: BStmtKind::Assign { target: var, target_span: vsp, index: None, value } }]);
+        }
         match self.peek_at(1) {
             T::Eq | T::LParen if !is_command(&name) => self.assignment(),
             T::AugAssign(_) => self.assignment(),

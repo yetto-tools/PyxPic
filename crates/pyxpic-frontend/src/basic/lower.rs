@@ -68,6 +68,10 @@ type Import = (String, Span, Vec<(String, Span)>);
 
 struct Lw<'a> {
     d: &'a mut Diagnostics,
+    /// Dialecto PICAXE (`#picaxe 40X2`): aritmetica de 16 bits que trunca al asignar, `b0`..`b55`; `wN` y `bitN` los reescribe `picaxe.rs` antes.
+    picaxe: bool,
+    /// Bytes de variables predefinidas (`b0`..): ver `picaxe_bytes`.
+    nbytes: u32,
     /// El dispositivo y sus pines (de su Device Pack): solo existen RA0..RE7 los que el PIC tiene. `None` = sin validar.
     device: String,
     dev_pins: Option<std::collections::BTreeMap<String, crate::target::PinInfo>>,
@@ -111,9 +115,11 @@ struct Lw<'a> {
     isr: Option<(String, Span)>,
 }
 
-pub fn lower(stmts: &[BStmt], d: &mut Diagnostics, target: &crate::target::TargetProfile) -> Module {
+pub fn lower(stmts: &[BStmt], d: &mut Diagnostics, target: &crate::target::TargetProfile, chip: Option<&str>) -> Module {
     let mut lw = Lw {
         d,
+        picaxe: chip.is_some(),
+        nbytes: picaxe_bytes(chip),
         device: target.device.clone().unwrap_or_else(|| target.name.clone()),
         dev_pins: target.pins.clone(),
         pin_reported: false,
@@ -148,15 +154,31 @@ pub fn lower(stmts: &[BStmt], d: &mut Diagnostics, target: &crate::target::Targe
     lw.run(stmts)
 }
 
-fn implicit(name: &str) -> Option<(char, u32)> {
+/// Las variables predefinidas `bN` y `wN`: hay `nbytes` bytes (`b0`..`b{nbytes-1}`) y la mitad de palabras. PyxPic BASIC tiene 28 bytes; en PICAXE, 56 en los
+/// X2 y 28 en los M2 (`picaxe_bytes`).
+fn implicit(name: &str, nbytes: u32) -> Option<(char, u32)> {
     let l = name.to_ascii_lowercase();
-    let kind = l.chars().next()?;
-    let n: u32 = l[1..].parse().ok()?;
+    // el primer caracter tiene que ser ASCII (un identificador puede empezar con una letra de varios bytes)
+    let kind = if l.starts_with('b') { 'b' } else if l.starts_with('w') { 'w' } else { return None };
+    let n: u32 = l.get(1..)?.parse().ok()?;
     match kind {
-        'b' if n <= 27 => Some(('b', n)),
-        'w' if n <= 13 => Some(('w', n)),
+        'b' if n < nbytes => Some(('b', n)),
+        'w' if n < nbytes / 2 => Some(('w', n)),
         _ => None,
     }
+}
+
+/// Cuantos bytes de variables predefinidas tiene el dialecto: 28 en PyxPic BASIC y en los PICAXE M2, 56 en los X2.
+pub(super) fn picaxe_bytes(chip: Option<&str>) -> u32 {
+    match chip {
+        Some(c) if c.to_ascii_uppercase().ends_with("X2") => 56,
+        _ => 28,
+    }
+}
+
+/// El texto 'b0 a b27, w0 a w13' (o el de los X2) para los mensajes.
+fn predefined_range(nbytes: u32) -> String {
+    format!("b0 a b{}, w0 a w{}", nbytes - 1, nbytes / 2 - 1)
 }
 
 fn pin_name_of(name: &str) -> Option<(char, u8)> {
@@ -246,7 +268,7 @@ impl<'a> Lw<'a> {
         if let Some(v) = self.vars.get(&key) {
             return Res::Var(v.clone());
         }
-        if let Some((kind, _)) = implicit(name) {
+        if let Some((kind, _)) = implicit(name, self.nbytes) {
             let v = Var { name: key.clone(), bits: if kind == 'b' { 8 } else { 16 }, array: None };
             self.vars.insert(key.clone(), v.clone());
             self.decl_order.push(key.clone());
@@ -381,11 +403,16 @@ impl<'a> Lw<'a> {
                 Res::Const(v) => Some(v),
                 _ => None,
             },
-            BExprKind::Neg(x) => self.const_eval(x).map(|v| -v),
+            // PICAXE calcula siempre en 16 bits sin signo: cada resultado intermedio da la vuelta (3 - 5 = 65534)
+            BExprKind::Neg(x) => {
+                let wrap = if self.picaxe { 0xFFFF } else { -1 };
+                self.const_eval(x).map(|v| (-v) & wrap)
+            }
             BExprKind::Not(x) => self.const_eval(x).map(|v| !v & 0xFFFF),
             BExprKind::Bin(op, l, r) => {
                 let (a, b) = (self.const_eval(l)?, self.const_eval(r)?);
-                Some(match op {
+                let wrap = if self.picaxe { 0xFFFF } else { -1 };
+                Some(wrap & match op {
                     BOp::Add => a + b,
                     BOp::Sub => a - b,
                     BOp::Mul => a * b,
@@ -419,9 +446,13 @@ impl<'a> Lw<'a> {
             BExprKind::Bin(op, l, r) => {
                 let wl = self.width(l);
                 if matches!(op, BOp::Shl | BOp::Shr) {
-                    return wl;
+                    return if self.picaxe { Some(16) } else { wl };
                 }
                 let wr = self.width(r);
+                // PICAXE calcula siempre en 16 bits
+                if self.picaxe {
+                    return Some(16);
+                }
                 wl.max(wr)
             }
             BExprKind::Cmp(_, l, r) => {
@@ -639,6 +670,9 @@ impl<'a> Lw<'a> {
     fn assigned_value(&mut self, value: &BExpr, target_bits: u8, what: &str) -> Option<Expr> {
         if let Some(v) = self.const_eval(value) {
             let max = if target_bits == 8 { 255 } else { 65535 };
+            if self.picaxe {
+                return Some(self.int(value.span, v & max));
+            }
             if v < 0 || v > max {
                 self.err("PYB0040", value.span, format!("{v} no cabe en {what} (0 a {max})"));
                 return None;
@@ -683,7 +717,7 @@ impl<'a> Lw<'a> {
                 None
             }
             Res::Other => {
-                self.err("PYB0047", span, format!("la variable '{name}' no existe: declarala con DIM {name} AS BYTE (b0 a b27 y w0 a w13 existen siempre)"));
+                self.err("PYB0047", span, format!("la variable '{name}' no existe: declarala con DIM {name} AS BYTE ({} existen siempre)", predefined_range(self.nbytes)));
                 None
             }
         }
@@ -1417,7 +1451,7 @@ impl<'a> Lw<'a> {
         // w0 comparte memoria con b0 y b1 en PICAXE: aqui no se solapan, asi que usar los dos seria un error silencioso
         let used: Vec<String> = self.decl_order.clone();
         for n in &used {
-            if let Some(('w', k)) = implicit(n) {
+            if let (false, Some(('w', k))) = (self.picaxe, implicit(n, self.nbytes)) {
                 for b in [2 * k, 2 * k + 1] {
                     let bn = format!("b{b}");
                     if used.contains(&bn) {
@@ -1469,6 +1503,30 @@ impl<'a> Lw<'a> {
             items.push(Item::Import { span: sp, module: m, names: names.into_iter().map(|(n, s)| Ident { name: n, span: s }).collect() });
         }
         items.extend(clock);
+        // PICAXE: `b0`..`b55` son los bytes de `w0`..`w27` (`w0 = b1:b0`): el WORD ocupa la RAM y los dos bytes comparten la suya
+        let mut overlays: Vec<(String, String, u16)> = Vec::new();
+        if self.picaxe {
+            // el WORD de un byte usado y los dos bytes de un WORD usado se declaran: los bytes no ocupan RAM propia
+            for key in self.decl_order.clone() {
+                let pair = match implicit(&key, self.nbytes) {
+                    Some(('b', n)) => n / 2,
+                    Some(('w', k)) => k,
+                    _ => continue,
+                };
+                for name in [format!("w{pair}"), format!("b{}", 2 * pair), format!("b{}", 2 * pair + 1)] {
+                    if !self.vars.contains_key(&name) {
+                        let bits = if name.starts_with('w') { 16 } else { 8 };
+                        self.vars.insert(name.clone(), Var { name: name.clone(), bits, array: None });
+                        self.decl_order.push(name);
+                    }
+                }
+            }
+            for key in self.decl_order.clone() {
+                if let Some(('b', n)) = implicit(&key, self.nbytes) {
+                    overlays.push((key, format!("w{}", n / 2), (n % 2) as u16));
+                }
+            }
+        }
         let order = self.decl_order.clone();
         for key in order {
             let v = self.vars[&key].clone();
@@ -1486,7 +1544,7 @@ impl<'a> Lw<'a> {
             }
         }
         items.extend(funcs);
-        Module { items, expr_count: self.next_id }
+        Module { items, expr_count: self.next_id, overlays }
     }
 
     fn func(&mut self, name: &str, span: Span, mut body: Vec<Stmt>, assigned: BTreeSet<String>) -> Item {
@@ -1503,7 +1561,7 @@ impl<'a> Lw<'a> {
         let mut out = String::with_capacity(text.len());
         let mut word = String::new();
         let flush = |this: &mut Self, word: &mut String, out: &mut String| {
-            if implicit(word).is_some() {
+            if implicit(word, this.nbytes).is_some() {
                 this.resolve(word, Span::new(0, 0));
                 out.push_str(&word.to_ascii_lowercase());
             } else {
@@ -1525,8 +1583,8 @@ impl<'a> Lw<'a> {
 
     fn declare(&mut self, name: &str, span: Span) -> bool {
         let key = name.to_ascii_lowercase();
-        if self.vars.contains_key(&key) || self.consts.contains_key(&key) || self.pins.contains_key(&key) || self.aliases.contains_key(&key) || implicit(name).is_some() {
-            self.err("PYB0080", span, format!("'{name}' ya esta definido (b0 a b27, w0 a w13 y los nombres de SYMBOL o DIM no se repiten)"));
+        if self.vars.contains_key(&key) || self.consts.contains_key(&key) || self.pins.contains_key(&key) || self.aliases.contains_key(&key) || implicit(name, self.nbytes).is_some() {
+            self.err("PYB0080", span, format!("'{name}' ya esta definido ({} y los nombres de SYMBOL o DIM no se repiten)", predefined_range(self.nbytes)));
             return false;
         }
         true

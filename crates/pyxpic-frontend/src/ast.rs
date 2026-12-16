@@ -312,4 +312,6 @@ pub enum Item {
 pub struct Module {
     pub items: Vec<Item>,
     pub expr_count: u32,
+    /// Variables que comparten RAM (`(nombre, base, byte)`: `nombre` ocupa el byte `byte` de `base`, como los miembros de una `union`); solo las declara el dialecto PICAXE de BASIC.
+    pub overlays: Vec<(String, String, u16)>,
 }

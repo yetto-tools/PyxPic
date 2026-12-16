@@ -245,6 +245,18 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
         return r;
     };
     r.device = Some(device.clone());
+    // el C y el ensamblador los compila XC8 (xc8-cc y pic-as), sin Device Pack de PyxPic
+    if let Some(main) = project.main.as_ref().filter(|m| m.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) || is_asm_source(m)) {
+        let Some(chip) = crate::xc8::chip_name(&device) else {
+            r.errors.push(format!("'{device}' no es un PIC que XC8 conozca"));
+            return r;
+        };
+        let is_c = main.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"));
+        let mut files = vec![main.clone()];
+        files.extend(project.source_files().into_iter().filter(|f| if is_c { f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) } else { is_asm_source(f) }));
+        r.errors.extend(crate::xc8::check(&files, &chip, &[], &[]));
+        return r;
+    }
     let pack = match locate_pack(&device, devices_dir.as_deref()) {
         Ok(p) => p,
         Err((m, _)) => {
@@ -252,26 +264,6 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
             return r;
         }
     };
-    if project.main.as_deref().is_some_and(|m| left_to_xc8(&pack, m)) {
-        r.warnings.push(format!("PyxPic no compila para {}: el programa en C o ensamblador no se comprobo (se compila con XC8)", pack.device.name));
-        return r;
-    }
-    if project.main.as_ref().is_some_and(|m| m.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))) {
-        let mut files = vec![project.main.clone().expect("main comprobado")];
-        files.extend(project.source_files().into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c"))));
-        let args = crate::c::CArgs {
-            devices_dir: project.devices_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
-            profile_device: Some(pack.device.name.clone()),
-            settings: t.config.clone(),
-            ..Default::default()
-        };
-        r.errors.extend(crate::c::project_diagnostics(&files, &args));
-        return r;
-    }
-    if project.main.as_ref().is_some_and(|m| is_asm_source(m)) {
-        check_asm_project(project, name, t, &pack, &mut r);
-        return r;
-    }
     let target = pack.target_profile();
     let mut project_clock = None;
     if let Some(text) = &t.clock {
@@ -316,68 +308,6 @@ fn check_target_with(project: &Project, name: &str, t: &Target, source: Option<&
 
 fn is_asm_source(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))
-}
-
-/// Verifica un proyecto PIC-AS sin escribir el HEX. Los fuentes ASM se ensamblan como una unidad,
-/// igual que en `pyxpic build`; los C no se mezclan en este flujo.
-fn check_asm_project(project: &Project, name: &str, t: &Target, pack: &DevicePack, r: &mut TargetReport) {
-    let Some(main) = &project.main else { return };
-    let mut files = vec![main.clone()];
-    let mut c_sources = Vec::new();
-    for f in project.source_files() {
-        if is_asm_source(&f) {
-            files.push(f);
-        } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("c")) {
-            c_sources.push(f);
-        }
-    }
-    if !c_sources.is_empty() {
-        r.errors.push(format!("el proyecto ASM no puede mezclar fuentes C: {}", c_sources.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")));
-        return;
-    }
-    let mut src = String::new();
-    for f in &files {
-        match std::fs::read_to_string(f) {
-            Ok(s) => {
-                src.push_str(&format!("\n; --- {} ---\n{s}\n", f.display()));
-            }
-            Err(e) => {
-                r.errors.push(format!("no se pudo leer el programa '{}': {e}", f.display()));
-                return;
-            }
-        }
-    }
-    let declared = pyxpic_pic14::declared_processor(&src).map(|n| n.to_ascii_uppercase());
-    if let (Some(d), Some(pd)) = (&declared, &t.device) {
-        let norm = |s: &str| s.to_ascii_uppercase().trim_start_matches("PIC").to_string();
-        if norm(d) != norm(pd) {
-            r.errors.push(format!("el programa declara PROCESSOR {d} y el perfil '{name}' pide {pd}"));
-            return;
-        }
-    }
-    let mut prefix = String::new();
-    if declared.is_none() {
-        prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name));
-    }
-    if let Some(clock) = &t.clock {
-        match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
-            Ok(c) => {
-                r.clock_description = Some(c.describe_for(pack.registers.get("OSCCON").is_some()));
-                prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc));
-            }
-            Err(e) => {
-                r.errors.push(format!("[target.{name}] clock = \"{clock}\": {e}"));
-                return;
-            }
-        }
-    }
-    for (n, v) in &t.config {
-        prefix.push_str(&format!("CONFIG {n} = {v}\n"));
-    }
-    let env = pyxpic_pic14::AsmEnv::from_pack(pack);
-    if let Err(errors) = pyxpic_pic14::assemble_with(&(prefix + &src), &env) {
-        r.errors.extend(errors.into_iter().map(|e| format!("{}:{}: {} {}", main.display(), e.line, e.code, e.message)));
-    }
 }
 
 fn json_report(project: &Project, reports: &[TargetReport]) -> serde_json::Value {
@@ -839,14 +769,6 @@ pub fn devices_cmd(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `true` si `main` es C o ensamblador y PyxPic no puede compilarlo para ese pack, asi que lo compila XC8: el nucleo no tiene backend,
-/// o el programa es C y el pack no trae el encabezado de C del PIC (los packs escritos a mano sin `include/`).
-fn left_to_xc8(pack: &DevicePack, main: &std::path::Path) -> bool {
-    let is = |ext: &str| main.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    let supported = pyxpic_pic14::is_supported(&pack.device.cpu.core);
-    (is("c") && (!supported || pack.c_headers.is_empty())) || ((is("s") || is("asm")) && !supported)
-}
-
 // ---- pyxpic project retarget -------------------------------------------------------------------------------------------------------
 
 /// El programa con el dispositivo declarado cambiado a `device`; `None` si no declara ninguno. Solo toca la linea de la declaracion.
@@ -995,7 +917,7 @@ fn retarget_cmd(args: &[String]) -> ExitCode {
     let Some(new_target) = new_project.targets.get(&new_name).cloned() else {
         return fail(format!("el perfil '{new_name}' ya no existe tras el cambio, no se escribe nada"), 1);
     };
-    let by_xc8 = left_to_xc8(&pack, &main);
+    let by_xc8 = main.extension().is_some_and(|e| ["c", "s", "asm"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     let report = check_target_with(&new_project, &new_name, &new_target, Some(&new_src));
     let mut errors = report.errors;
     if errors.is_empty() && !by_xc8 {

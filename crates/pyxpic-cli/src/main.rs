@@ -18,6 +18,7 @@ mod mpasm;
 mod project;
 mod report;
 mod workflow;
+mod xc8;
 
 const USAGE: &str = "uso:
   pyxpic check [archivo.py] [opciones]
@@ -368,7 +369,7 @@ fn asm_cmd(args: &[String]) -> ExitCode {
     let mut emit_elf = false;
     let mut cpu: Option<String> = None;
     let mut devices_dir: Option<String> = None;
-    let mut link_opts: Vec<String> = Vec::new();
+    let mut extra: Vec<String> = Vec::new();
     let mut from_mpasm = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -387,9 +388,9 @@ fn asm_cmd(args: &[String]) -> ExitCode {
             "--devices-dir" => devices_dir = it.next().cloned(),
             "--device" => cpu = it.next().cloned(),
             s if s.starts_with("-mcpu=") => cpu = Some(s["-mcpu=".len()..].to_string()),
-            // -Wl,-presetVec=0h,-pintentry=4h: las opciones van separadas por comas (como en pic-as)
-            s if s.starts_with("-Wl,") => link_opts.extend(s["-Wl,".len()..].split(',').map(str::to_string)),
-            s if s.starts_with("--fixupoverflow=") => link_opts.push(s.to_string()),
+            // -Wl,-presetVec=0h,-pintentry=4h: las opciones del enlazador de pic-as, tal cual
+            s if s.starts_with("-Wl,") => extra.push(s.to_string()),
+            s if s.starts_with("--fixupoverflow=") => extra.push(format!("-Wl,{s}")),
             s if s.starts_with('-') => return usage(),
             _ if file.is_none() => file = Some(a.clone()),
             _ => return usage(),
@@ -403,70 +404,41 @@ fn asm_cmd(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // `--from-mpasm` solo reescribe el texto de MPASM a PIC-AS: no ensambla
     if from_mpasm {
         return mpasm_cmd(&src, &file, out_path.as_deref(), cpu, devices_dir.as_deref());
     }
-    // el dispositivo: -mcpu/--device, o la directiva PROCESSOR del programa
-    let name = cpu.or_else(|| pyxpic_pic14::declared_processor(&src)).map(|n| pic_name(&n));
-    let mut env = match &name {
-        Some(n) => match find_pack(n, devices_dir.as_deref()) {
-            Ok(pack) => pyxpic_pic14::AsmEnv::from_pack(&pack),
-            Err(code) => return code,
-        },
-        None => pyxpic_pic14::AsmEnv::default(),
-    };
-    // las opciones -p con lista (-pa=0h,b,c) llegan partidas por la coma: se vuelven a unir
-    let mut joined: Vec<String> = Vec::new();
-    for o in link_opts {
-        match joined.last_mut() {
-            Some(last) if !o.starts_with('-') && last.starts_with("-p") => {
-                last.push(',');
-                last.push_str(&o);
-            }
-            _ => joined.push(o),
-        }
-    }
-    if let Err(e) = env.add_link_options(&joined) {
-        eprintln!("{e}");
+    // el ensamblador es `pic-as` de XC8; `--devices-dir` solo servia a la busqueda de Device Packs de PyxPic
+    let Some(device) = cpu.as_deref().and_then(xc8::chip_name).or_else(|| xc8::declared_device(&src, true)) else {
+        eprintln!("{file}: indica el PIC con -mcpu=16F887 o con PROCESSOR 16F887");
         return ExitCode::from(2);
-    }
-    let asm = match pyxpic_pic14::assemble_with(&src, &env) {
-        Ok(a) => a,
-        Err(errors) => {
-            eprint!("{}", pyxpic_pic14::render_errors(&errors, &file));
-            return ExitCode::from(1);
-        }
     };
-    for warning in &asm.warnings {
-        // MESSG: mensaje informativo (pic-as lo llama «advisory»), no un aviso
-        let kind = if warning.code.starts_with("ASMI") { "note" } else { "warning" };
-        eprintln!("{file}:{}:{}: {kind}[{}]: {}", warning.line, warning.col, warning.code, warning.message);
+    let files = [PathBuf::from(&file)];
+    let job = xc8::Job { files: &files, device: &device, includes: &[], defines: &[], extra: &extra, object: false, preprocess: false, map: debug, listing, quiet: false };
+    let built = match xc8::compile(&job) {
+        Ok(b) => b,
+        Err(f) => return f.code,
+    };
+    let out = out_path.unwrap_or_else(|| Path::new(&file).with_extension("hex").to_string_lossy().into_owned());
+    let out = Path::new(&out);
+    let produced = |ext: &str| built.work.join(format!("{}.{ext}", built.stem));
+    let mut copies = vec![(produced("hex"), out.to_path_buf())];
+    if emit_elf {
+        copies.push((produced("elf"), out.with_extension("elf")));
     }
-    let out_path = out_path.unwrap_or_else(|| Path::new(&file).with_extension("hex").to_string_lossy().into_owned());
-    if let Err(e) = std::fs::write(&out_path, asm.image.to_intel_hex(16)) {
-        eprintln!("no se pudo escribir '{out_path}': {e}");
-        return ExitCode::from(2);
+    if debug {
+        copies.push((produced("map"), out.with_extension("map")));
     }
-    if debug || emit_elf {
-        let device = name.clone().unwrap_or_default();
-        if let Err(e) = debugfile::write_assembly(&out_path, &device, &full_path(&file), &asm) {
+    if listing {
+        copies.push((produced("lst"), out.with_extension("lst")));
+    }
+    for (from, to) in copies {
+        if let Err(e) = xc8::copy(&from, &to) {
             eprintln!("{e}");
             return ExitCode::from(2);
         }
     }
-    if emit_elf {
-        match elf::write_for(&out_path, debug) {
-            Ok(path) => println!("{path}: objeto ELF"),
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    if listing {
-        print!("{}", asm.listing);
-    }
-    println!("{out_path}: {} palabras", asm.image.len());
+    println!("{}: ensamblado con pic-as para PIC{device}", out.display());
     ExitCode::SUCCESS
 }
 
@@ -1066,16 +1038,15 @@ fn is_asm_source(path: &str) -> bool {
     Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("s") || e.eq_ignore_ascii_case("asm"))
 }
 
-/// Ensambla un proyecto ASM: `main` y sus `sources` se convierten en una unidad PIC-AS.
-/// No intenta mezclar C y ASM: el enlace de objetos C y psect de PIC-AS necesita un ABI común.
+/// Ensambla un proyecto ASM con `pic-as`: `main` y sus `sources` se pasan juntos (XC8 los enlaza).
 #[allow(clippy::too_many_arguments)]
 fn compile_asm_project(
     cmd: &str,
     file: &str,
     project: Option<&project::Project>,
     profile: Option<&(String, project::Target)>,
-    device_dir: Option<&str>,
-    devices_dir: Option<&str>,
+    _device_dir: Option<&str>,
+    _devices_dir: Option<&str>,
     cpu: Option<&str>,
     out_arg: Option<&str>,
     listing: bool,
@@ -1086,6 +1057,13 @@ fn compile_asm_project(
     if emit_elf && cmd != "build" {
         eprintln!("--emit elf solo vale con build");
         return ExitCode::from(2);
+    }
+    if !cli_settings.is_empty() {
+        eprintln!("--config no vale con ensamblador: los fusibles se ponen con CONFIG en el fuente");
+        return ExitCode::from(2);
+    }
+    if profile.is_some_and(|(_, t)| !t.config.is_empty() || t.clock.is_some()) {
+        eprintln!("{file}: aviso: `config` y `clock` del perfil no se aplican al ensamblador (pic-as): escribe CONFIG en el fuente");
     }
     let same = |a: &Path, b: &str| std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y);
     let mut files = vec![PathBuf::from(file)];
@@ -1103,7 +1081,6 @@ fn compile_asm_project(
     for f in &files {
         match std::fs::read_to_string(f) {
             Ok(s) => {
-                source.push_str(&format!("\n; --- {} ---\n", f.display()));
                 source.push_str(&s);
                 source.push('\n');
             }
@@ -1114,95 +1091,44 @@ fn compile_asm_project(
         }
     }
     let profile_device = profile.and_then(|(_, t)| t.device.as_deref());
-    let declared = cpu.map(str::to_string).or_else(|| pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n)));
-    let name = declared.or_else(|| profile_device.map(pic_name));
-    let pack = match device_dir {
-        Some(dir) => match load_pack(dir) {
-            Ok(p) => p,
-            Err(code) => return code,
-        },
-        None => match name.as_deref() {
-            Some(n) => match find_pack(n, devices_dir) {
-                Ok(p) => p,
-                Err(code) => return code,
-            },
-            None => {
-                eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
-                return ExitCode::from(2);
-            }
-        },
+    let declared = xc8::declared_device(&source, true);
+    let Some(device) = cpu.and_then(xc8::chip_name).or_else(|| declared.clone()).or_else(|| profile_device.and_then(xc8::chip_name)) else {
+        eprintln!("no se sabe el dispositivo ASM: usa -mcpu=16F887, PROCESSOR o [target] device");
+        return ExitCode::from(2);
     };
-    if let Some((_, t)) = profile {
-        if let Some(d) = &t.device {
-            let declared = pyxpic_pic14::declared_processor(&source).map(|n| pic_name(&n));
-            if declared.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case(d)) {
-                eprintln!("{file}: el PROCESSOR del programa no coincide con el dispositivo del perfil");
-                return ExitCode::from(1);
-            }
-        }
-    }
-    let mut prefix = String::new();
-    if pyxpic_pic14::declared_processor(&source).is_none() {
-        prefix.push_str(&format!("PROCESSOR {}\n", pack.device.name));
-    }
-    let mut settings = profile.map(|(_, t)| t.config.clone()).unwrap_or_default();
-    settings.extend(cli_settings);
-    if let Some((_, t)) = profile {
-        if let Some(clock) = &t.clock {
-            match pyxpic_frontend::parse_clock(clock, &pack.target_profile()) {
-                Ok(c) => prefix.push_str(&format!("CONFIG FOSC = {}\n", c.fosc)),
-                Err(e) => {
-                    eprintln!("[target] clock = \"{clock}\": {e}");
-                    return ExitCode::from(1);
-                }
-            }
-        }
-    }
-    for (n, v) in settings {
-        prefix.push_str(&format!("CONFIG {n} = {v}\n"));
-    }
-    source = prefix + &source;
-    let env = pyxpic_pic14::AsmEnv::from_pack(&pack);
-    let assembled = match pyxpic_pic14::assemble_with(&source, &env) {
-        Ok(a) => a,
-        Err(errors) => {
-            eprint!("{}", pyxpic_pic14::render_errors(&errors, file));
+    if let Some(d) = profile_device.and_then(xc8::chip_name) {
+        if declared.as_deref().is_some_and(|n| n != d) {
+            eprintln!("{file}: el PROCESSOR del programa no coincide con el dispositivo del perfil");
             return ExitCode::from(1);
         }
+    }
+    let job = xc8::Job { files: &files, device: &device, includes: &[], defines: &[], extra: &[], object: false, preprocess: false, map: debug, listing, quiet: false };
+    let built = match xc8::compile(&job) {
+        Ok(b) => b,
+        Err(f) => return f.code,
     };
     if cmd == "check" {
         println!("{file}: ok");
         return ExitCode::SUCCESS;
     }
     let out_path = out_arg.map(PathBuf::from).or_else(|| profile.and_then(|(_, t)| t.output.clone())).unwrap_or_else(|| Path::new(file).with_extension("hex"));
-    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            eprintln!("no se pudo crear la carpeta de salida '{}': {e}", parent.display());
-            return ExitCode::from(2);
-        }
-    }
-    if let Err(e) = std::fs::write(&out_path, assembled.image.to_intel_hex(16)) {
-        eprintln!("no se pudo escribir '{}': {e}", out_path.display());
-        return ExitCode::from(2);
-    }
-    if listing {
-        print!("{}", assembled.listing);
+    let produced = |ext: &str| built.work.join(format!("{}.{ext}", built.stem));
+    let mut copies = vec![(produced("hex"), out_path.clone())];
+    if emit_elf {
+        copies.push((produced("elf"), out_path.with_extension("elf")));
     }
     if debug {
-        if let Err(e) = debugfile::write_assembly(&out_path.to_string_lossy(), &pack.device.name, &full_path(file), &assembled) {
+        copies.push((produced("map"), out_path.with_extension("map")));
+    }
+    if listing {
+        copies.push((produced("lst"), out_path.with_extension("lst")));
+    }
+    for (from, to) in copies {
+        if let Err(e) = xc8::copy(&from, &to) {
             eprintln!("{e}");
             return ExitCode::from(2);
         }
     }
-    if emit_elf {
-        match elf::write_for(&out_path.to_string_lossy(), debug) {
-            Ok(path) => println!("{path}: objeto ELF"),
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    println!("{}: {} palabras", out_path.display(), assembled.image.len());
+    println!("{}: ensamblado con pic-as para PIC{device}", out_path.display());
     ExitCode::SUCCESS
 }
