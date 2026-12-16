@@ -235,6 +235,21 @@ impl Cpu {
         }
     }
 
+    /// Entrada a la interrupción: empuja el PC siguiente, salta al vector y baja GIE. Los ciclos que tarda los cuenta quien llama (`System`).
+    pub fn enter_interrupt(&mut self, bus: &mut Bus, vector: u16) {
+        self.push(self.pc);
+        self.pc = vector & self.pc_mask;
+        bus.hw_set(INTCON, 0x80, 0);
+        self.halted = false;
+    }
+
+    /// Fija el contador de ciclos y la hora (para quien reparte la latencia de una interrupción).
+    pub fn set_cycles(&mut self, cycles: u64) {
+        let delta = cycles.saturating_sub(self.cycles);
+        self.cycles = cycles;
+        self.time = self.time.plus_ps(delta * 4 * self.tosc_ps);
+    }
+
     pub fn stack_depth_pointer(&self) -> u8 {
         self.sp
     }

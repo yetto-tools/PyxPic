@@ -9,6 +9,8 @@
 //! - **Rutas**: toda lectura y escritura declara por dónde entra ([`Path`]) y a qué hora, y los periféricos lo ven. Así el acceso por INDF ya no se salta
 //!   los efectos de un registro.
 
+use std::collections::HashMap;
+
 use pyxpic_device::{DevicePack, SimReg, SimRegisters};
 
 use crate::rng::Rng;
@@ -135,6 +137,9 @@ pub struct Bus {
     /// Para cada dirección de datos: el byte físico, o `None` si no hay nada.
     slot: Vec<Option<u16>>,
     cells: Vec<Option<Cell>>,
+    /// Nombre de registro -> dirección canónica, y nombre de bit -> (dirección canónica, número de bit). Salen de `registers.json`.
+    names: HashMap<String, u16>,
+    bit_names: HashMap<String, (u16, u8)>,
     pub warnings: Vec<String>,
 }
 
@@ -143,7 +148,7 @@ impl Bus {
     pub fn build(pack: &DevicePack, sim: &SimRegisters) -> Result<Bus, String> {
         let data = &pack.memory.data;
         let size = (data.banks * data.bank_size) as usize;
-        let mut bus = Bus { ram: vec![0; size], slot: vec![None; size], cells: vec![None; size], warnings: Vec::new() };
+        let mut bus = Bus { ram: vec![0; size], slot: vec![None; size], cells: vec![None; size], names: HashMap::new(), bit_names: HashMap::new(), warnings: Vec::new() };
 
         for r in &data.gpr {
             for a in r.start.0..=r.end.0 {
@@ -177,6 +182,12 @@ impl Bus {
                     Cell::open(&reg.name)
                 }
             };
+            bus.names.entry(reg.name.clone()).or_insert(canonical as u16);
+            for (i, b) in reg.bits.iter().enumerate() {
+                if let Some(b) = b {
+                    bus.bit_names.entry(b.clone()).or_insert((canonical as u16, i as u8));
+                }
+            }
             // dos registros en una misma dirección (SSPMSK/SSPADD): manda el primero, el segundo queda para los periféricos
             if bus.cells[canonical].is_none() {
                 bus.cells[canonical] = Some(cell);
@@ -197,6 +208,16 @@ impl Bus {
         self.cells[canonical] = Some(cell);
     }
 
+    /// La dirección canónica de un registro por su nombre (`"TMR0"`).
+    pub fn addr_of(&self, name: &str) -> Option<u16> {
+        self.names.get(name).copied()
+    }
+
+    /// Dónde está un bit por su nombre (`"T0IF"` -> INTCON, bit 2).
+    pub fn bit_of(&self, name: &str) -> Option<(u16, u8)> {
+        self.bit_names.get(name).copied()
+    }
+
     pub fn size(&self) -> usize {
         self.ram.len()
     }
@@ -209,6 +230,11 @@ impl Bus {
     /// El nombre del registro que vive en esa dirección (`"GPR"` para la RAM de usuario).
     pub fn name_of(&self, addr: u16) -> Option<&str> {
         self.canonical(addr).and_then(|c| self.cells[c as usize].as_ref()).map(|c| c.name.as_str())
+    }
+
+    /// Máscara de los bits que existen en ese registro (0 si la dirección no tiene nada).
+    pub fn implemented(&self, addr: u16) -> u8 {
+        self.canonical(addr).and_then(|c| self.cells[c as usize].as_ref()).map(|c| c.imask).unwrap_or(0)
     }
 
     /// Lo que lee el programa. Una dirección sin nada lee 0.

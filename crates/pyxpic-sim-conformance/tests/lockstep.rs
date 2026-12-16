@@ -104,6 +104,33 @@ fn target(old: &Sim, op: Op) -> Option<u16> {
     Some(if f == 0 { ((st as u16 >> 7) & 1) << 8 | old.read(4) as u16 } else { ((st as u16 >> 5) & 3) << 7 | f as u16 })
 }
 
+fn op_is_indirect(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Addwf(0, _)
+            | Andwf(0, _)
+            | Comf(0, _)
+            | Decf(0, _)
+            | Decfsz(0, _)
+            | Incf(0, _)
+            | Incfsz(0, _)
+            | Iorwf(0, _)
+            | Movf(0, _)
+            | Rlf(0, _)
+            | Rrf(0, _)
+            | Subwf(0, _)
+            | Swapf(0, _)
+            | Xorwf(0, _)
+            | Clrf(0)
+            | Movwf(0)
+            | Bcf(0, _)
+            | Bsf(0, _)
+            | Btfsc(0, _)
+            | Btfss(0, _)
+    )
+}
+
 /// ¿El paso toca algo en lo que el viejo y el silicio coinciden? Solo RAM de usuario y los registros del núcleo.
 fn comparable(bus: &Bus, addr: u16) -> bool {
     if addr & 0x7F == 0 {
@@ -117,6 +144,9 @@ fn resync(r: &mut Rig) {
     r.cpu.pc = r.old.pc;
     r.cpu.cycles = r.old.cycles;
     for a in 0..r.bus.size() as u16 {
+        if a & 0x7F == 0x0A {
+            continue; // PCLATH: el `read` del viejo está atrasado (ver `mismatch`); el nuevo conserva el suyo
+        }
         r.bus.poke(a, r.old.read(a as usize));
     }
 }
@@ -133,7 +163,8 @@ fn mismatch(r: &Rig) -> Option<String> {
     }
     for a in 0..r.bus.size() as u16 {
         let name = r.bus.name_of(a);
-        if matches!(name, Some("GPR" | "PCL" | "STATUS" | "FSR" | "PCLATH" | "INTCON")) {
+        // PCLATH no se compara: el viejo lo guarda en un campo privado y su `read(0x0A)` devuelve un valor atrasado; sus efectos se ven en el PC
+        if matches!(name, Some("GPR" | "PCL" | "STATUS" | "FSR" | "INTCON")) {
             let (n, o) = (r.bus.peek(a), r.old.read(a as usize));
             // PCL se compara por el PC; STATUS: TO y PD solo difieren en los pasos sincronizados
             if name != Some("PCL") && n != o {
@@ -166,18 +197,28 @@ fn random_word(rng: &mut SplitMix) -> u16 {
     }
 }
 
-fn fuzz(chip: &str, seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64) {
+fn fuzz(chip: &str, seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64, std::collections::BTreeSet<String>) {
     let (mut compared, mut synced) = (0u64, 0u64);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stopped = 0u64;
     for seed in seeds {
         let mut rng = SplitMix(seed);
-        let words: Vec<u16> = (0..192).map(|_| random_word(&mut rng)).collect();
+        // toda la flash con instrucciones al azar: así el programa no se queda ejecutando flash borrada (ADDLW 0xFF)
+        let words: Vec<u16> = (0..8192).map(|_| random_word(&mut rng)).collect();
         let mut r = rig(chip, &words);
         for step in 0..steps {
             if r.old.halted || r.cpu.halted {
                 break;
             }
             let op = decode(r.old_word());
+            seen.insert(format!("{op:?}").split('(').next().unwrap().to_string());
             let t = target(&r.old, op);
+            // INDF apuntando a PCL o PCLATH: el silicio salta / cambia la página; el viejo escribe el byte en su RAM y no hace ni una cosa ni la otra
+            // (es el defecto de los accesos indirectos que sin querer saltaban los efectos). Su PC y PCLATH no se pueden sincronizar: se termina la semilla.
+            if op_is_indirect(op) && t.is_some_and(|a| matches!(r.bus.canonical(a), Some(0x02 | 0x0A))) {
+                stopped += 1;
+                break;
+            }
             let to_status = t.is_some_and(|a| r.bus.canonical(a) == Some(STATUS) && !matches!(op, Op::Btfsc(..) | Op::Btfss(..)));
             let odd_target = t.is_some_and(|a| !comparable(&r.bus, a) && r.bus.canonical(a) != Some(STATUS));
             r.old.step();
@@ -193,7 +234,8 @@ fn fuzz(chip: &str, seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64) {
             compared += 1;
         }
     }
-    (compared, synced)
+    println!("{stopped} semillas terminadas por INDF sobre PCL/PCLATH (diferencia deliberada)");
+    (compared, synced, seen)
 }
 
 impl Rig {
@@ -205,7 +247,9 @@ impl Rig {
 
 #[test]
 fn random_programs_run_in_lockstep_on_the_pic16f887() {
-    let (compared, synced) = fuzz("pic16f887", 0..60, 1500);
-    println!("PIC16F887: {compared} pasos comparados, {synced} sincronizados por diferencias deliberadas");
+    let (compared, synced, seen) = fuzz("pic16f887", 0..60, 1500);
+    println!("PIC16F887: {compared} pasos comparados, {synced} sincronizados por diferencias deliberadas, {} instrucciones distintas", seen.len());
     assert!(compared > 20_000, "pocos pasos comparados: {compared}");
+    // la prueba solo vale si ejecuta de todo: las 35 instrucciones salvo SLEEP/CLRWDT (que paran o limpian) deben aparecer
+    assert!(seen.len() >= 30, "poca variedad de instrucciones ejecutadas: {seen:?}");
 }

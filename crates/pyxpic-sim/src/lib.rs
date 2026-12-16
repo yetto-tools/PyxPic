@@ -4,14 +4,19 @@
 //! - [`rng`]: generador reproducible con un flujo por propósito (la misma semilla da la misma corrida).
 //! - [`bus`]: el mapa de datos de un PIC construido desde `devices/<chip>/` (`registers.json`, `memory.json` y `simregs.json`):
 //!   reset por tipo, bits implementados y acceso por bit. **Todo acceso pasa por el bus**, con la ruta (directo, indirecto...) a la vista de los periféricos.
+//! - [`periph`]: los periféricos (Timer0/1/2 por ahora), construidos desde los datos del chip y vistos por todas las rutas de acceso.
+//! - [`system`]: el chip entero (núcleo + bus + periféricos) con las interrupciones.
 //! - [`core`]: un núcleo por familia. Cada acceso a memoria lleva su marca de tiempo dentro del ciclo de instrucción (lectura en Q2, escritura en Q4).
 //!
 //! No depende de `pyxpic-pic14`: es una implementación independiente que se compara con el simulador viejo en `pyxpic-sim-conformance`.
 
 pub mod bus;
 pub mod core;
+pub mod periph;
 pub mod rng;
+pub mod system;
 pub mod time;
 
 pub use bus::{Bus, Fill, NoPeripherals, Path, Peripherals, ResetKind};
+pub use system::System;
 pub use time::SimTime;
