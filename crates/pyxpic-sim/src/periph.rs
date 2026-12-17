@@ -54,6 +54,8 @@ pub trait Peripheral {
     fn tick(&mut self, _cx: &mut TickCx) {}
     /// Un ciclo con el núcleo dormido (SLEEP): solo cuentan los periféricos con reloj propio (el perro guardián).
     fn tick_asleep(&mut self, _cx: &mut TickCx) {}
+    /// Antes de ejecutar una instrucción: el periférico refresca su copia de las señales externas si cambiaron (lo que lee el programa debe ser lo que hay en ese instante).
+    fn sync(&mut self, _bus: &Bus, _lines: &crate::lines::Lines) {}
     fn on_clrwdt(&mut self, _t: SimTime) {}
     /// El núcleo acaba de entrar a una interrupción (rompe secuencias que exigen instrucciones seguidas).
     fn on_interrupt(&mut self) {}

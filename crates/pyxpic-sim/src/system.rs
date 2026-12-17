@@ -26,6 +26,7 @@ use crate::eusart::Eusart;
 use crate::lines::Lines;
 use crate::mssp::Mssp;
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
+use crate::ports::Ports;
 use crate::time::SimTime;
 
 /// Una fuente de interrupción: (dirección y bit de la bandera, dirección y bit de la habilitación, ¿necesita PEIE?).
@@ -183,6 +184,9 @@ impl System {
             if let Some(u) = Eusart::new(&bus) {
                 periph.push(Box::new(u));
             }
+        }
+        if let Some(p) = Ports::new(&bus, pack) {
+            periph.push(Box::new(p));
         }
         if bus.bit_of("SSPEN").is_some() {
             if let Some(m) = Mssp::new(&bus) {
@@ -452,6 +456,9 @@ impl System {
 
     /// Ejecuta una instrucción (y la entrada a la interrupción si corresponde) o, con el núcleo dormido, un ciclo de sueño. Devuelve los ciclos que pasaron.
     pub fn step(&mut self) -> u32 {
+        for p in &mut self.periph {
+            p.sync(&self.bus, &self.lines);
+        }
         if self.cpu.halted {
             return self.sleep_cycle();
         }

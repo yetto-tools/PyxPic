@@ -184,10 +184,23 @@ pub struct Lines {
     /// SDO flotante (esclavo con SS en alto): (hora, `true` = flotante).
     pub spi_sdo_z: Vec<(SimTime, bool)>,
     spi_in: [Vec<(SimTime, bool)>; 3],
+    /// Lo que el exterior pone en cada pin de puerto (índice `puerto · 8 + bit`): (hora, `Some(nivel)` lo impulsa, `None` lo suelta).
+    pin_in: Vec<Vec<(SimTime, Option<bool>)>>,
+    /// Sube cada vez que cambian los guiones de `pin_in` (los periféricos lo comparan para refrescar su copia).
+    pub pin_ver: u64,
+    /// Lo que el chip impulsa en cada pin de puerto (`Some` = lo saca, `None` = alta impedancia), con su historial.
+    pub pin_out: Vec<Vec<(SimTime, Option<bool>)>>,
+    /// El nivel resuelto de cada pin al terminar el último ciclo (lo que lee el programa, sin contar ANSEL): el chip, el exterior o el pull-up.
+    pub pin_now: [[bool; 8]; 5],
     /// El bus I2C (RC3/SCL y RC4/SDA con el MSSP en modo I2C).
     pub i2c: I2cBus,
     ccp_in: [Vec<(SimTime, bool)>; 2],
     rx_edges: Vec<(SimTime, bool)>,
+}
+
+/// Índice de un pin de puerto: `puerto · 8 + bit`.
+pub fn pin_index(port: char, bit: u8) -> usize {
+    usize::from((port.to_ascii_uppercase() as u8 - b'A').min(4)) * 8 + usize::from(bit & 7)
 }
 
 fn level_at(edges: &[(SimTime, bool)], t: SimTime) -> bool {
@@ -233,6 +246,45 @@ impl Lines {
             0 => false,
             n => self.ccp_out[k][n - 1].1,
         }
+    }
+
+    /// El exterior pone `level` en el pin `port`/`bit` a partir de `at` (`None` lo suelta). Los cambios van en orden de hora; uno a la misma hora sustituye al anterior.
+    pub fn drive_pin(&mut self, port: char, bit: u8, at: SimTime, level: Option<bool>) {
+        let i = pin_index(port, bit);
+        if self.pin_in.len() <= i {
+            self.pin_in.resize(i + 1, Vec::new());
+        }
+        let v = &mut self.pin_in[i];
+        let pos = v.partition_point(|e| e.0 < at);
+        if v.get(pos).is_some_and(|e| e.0 == at) {
+            v[pos].1 = level;
+        } else {
+            v.insert(pos, (at, level));
+        }
+        self.pin_ver += 1;
+    }
+
+    /// Lo que el exterior impulsa en el pin a la hora `t` (`None` = suelto).
+    pub fn pin_ext_at(&self, port: char, bit: u8, t: SimTime) -> Option<bool> {
+        Self::ext_at(&self.pin_in, pin_index(port, bit), t)
+    }
+
+    pub(crate) fn ext_at(pin_in: &[Vec<(SimTime, Option<bool>)>], i: usize, t: SimTime) -> Option<bool> {
+        let v = pin_in.get(i)?;
+        match v.partition_point(|e| e.0 <= t) {
+            0 => None,
+            n => v[n - 1].1,
+        }
+    }
+
+    /// Una copia de los guiones de entrada de los pines (para los periféricos).
+    pub(crate) fn pin_inputs(&self) -> &[Vec<(SimTime, Option<bool>)>] {
+        &self.pin_in
+    }
+
+    /// El nivel real del pin al terminar el último ciclo.
+    pub fn pin_level(&self, port: char, bit: u8) -> bool {
+        self.pin_now[(port.to_ascii_uppercase() as u8 - b'A').min(4) as usize][usize::from(bit & 7)]
     }
 
     /// Lo que un dispositivo externo manda a SDI, SCK (esclavo) o SS (flancos en orden de hora). En reposo: SDI y SS en 1, SCK en 0.

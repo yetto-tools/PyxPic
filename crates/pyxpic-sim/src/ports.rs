@@ -1,0 +1,304 @@
+//! La capa digital de los puertos: qué lee el programa en `PORTx`, los pull-ups débiles, `ANSEL`, la interrupción externa `INT` y la de cambio en `PORTB` (DS40001291H capítulo 3 y 15).
+//!
+//! - **Lectura** (3.1, 3.3): `PORTx` devuelve el nivel de los **pines**, no el latch; escribirlo escribe el latch. Como las instrucciones de lectura-modificación-escritura leen el puerto,
+//!   `BSF PORTB,n` con un pin de salida cargado por fuera copia en el latch lo que el pin vale de verdad (el problema clásico). Un pin con `ANSx` = 1 **lee siempre 0**, también si es salida.
+//! - **Nivel del pin**: salida (`TRIS` = 0) → el latch; entrada → lo que impulsa el exterior ([`crate::lines::Lines::drive_pin`]), o el **pull-up débil** (PORTB con `RBPU` = 0 y `WPUBx` = 1,
+//!   apagado solo si el pin es salida) o, sin nada, flotante: se lee 0 y se avisa una vez, porque el valor real es indeterminado.
+//! - **INT** (RB0): `INTF` sube con el flanco que elige `INTEDG`; se vigilan los flancos de la señal externa dentro de cada ciclo, no solo el nivel al final.
+//! - **Cambio en PORTB**: con `IOCBx` = 1 y el pin como entrada, se compara el valor presente con el que quedó en la última lectura (o escritura) de `PORTB`; mientras haya diferencia
+//!   `RBIF` se vuelve a levantar (borrarla antes de leer o escribir `PORTB` no sirve, 3.4.3). Despierta del sueño.
+//!
+//! No modelado (se avisa en `docs/simulador-lagunas.md`, L29): los pines que un periférico toma (TX, CCP, SDO...) siguen leyendo el latch aquí; contención entre el chip y el exterior;
+//! nivel eléctrico (VIH/VIL) — es digital puro hasta el modelo analógico de pines (M3); T0CKI y T1CKI.
+
+use pyxpic_device::DevicePack;
+
+use crate::bus::{Bus, Path, ResetKind};
+use crate::lines::{pin_index, Lines};
+use crate::periph::{raise, Peripheral, TickCx};
+use crate::time::SimTime;
+
+type BitRef = (u16, u8);
+type Wave = Vec<Vec<(SimTime, Option<bool>)>>;
+
+struct PinDef {
+    name: String,
+    port: usize,
+    bit: u8,
+    an: Option<BitRef>,
+    wpu: Option<BitRef>,
+    input_only: bool,
+}
+
+pub struct Ports {
+    port_addr: [Option<u16>; 5],
+    tris_addr: [Option<u16>; 5],
+    pins: Vec<PinDef>,
+    rbpu: Option<BitRef>,
+    intedg: Option<BitRef>,
+    /// Hay registro `WPUB` (si no, el pull-up de PORTB lo decide solo `RBPU`, como en el PIC16F628A).
+    has_wpub: bool,
+    /// Máscara de los pines de PORTB con cambio de nivel (`IOCB`), o `None` si es fija en RB<7:4>.
+    iocb_addr: Option<u16>,
+    snap: Vec<u8>,
+    /// Las direcciones que la capa lee de verdad (puertos, TRIS, ANSEL, WPUB, OPTION_REG, IOCB): solo esas se copian en cada ciclo.
+    watch: Vec<u16>,
+    prev_snap: Vec<u8>,
+    /// La hora del último flanco de cualquier guion externo.
+    ext_last: SimTime,
+    /// Ya se calcularon los niveles de salida y de pin al menos una vez.
+    primed: bool,
+    ext: Wave,
+    ver: u64,
+    last_b: Option<u8>,
+    last_t: SimTime,
+    out_last: Vec<Option<bool>>,
+    float_reads: Vec<usize>,
+    said: Vec<usize>,
+    notes: Vec<String>,
+}
+
+impl Ports {
+    pub fn new(bus: &Bus, pack: &DevicePack) -> Option<Ports> {
+        let letters = ['A', 'B', 'C', 'D', 'E'];
+        let port_addr = letters.map(|l| bus.addr_of(&format!("PORT{l}")));
+        let tris_addr = letters.map(|l| bus.addr_of(&format!("TRIS{l}")));
+        port_addr[0]?;
+        let package = pack.pins.packages.first()?;
+        let mut pins = Vec::new();
+        for p in &package.pins {
+            let (Some(port), Some(bit)) = (p.port.as_deref(), p.bit) else { continue };
+            let idx = (port.chars().next()? as u8).checked_sub(b'A')? as usize;
+            if idx > 4 || port_addr[idx].is_none() {
+                continue;
+            }
+            let an = p.functions.iter().find_map(|f| f.strip_prefix("AN")?.parse::<u32>().ok()).and_then(|n| bus.bit_of(&format!("ANS{n}")));
+            pins.push(PinDef { name: p.name.clone(), port: idx, bit: bit as u8, an, wpu: p.weak_pullup.as_deref().and_then(|n| bus.bit_of(n)), input_only: p.input_only });
+        }
+        let mut watch: Vec<u16> = port_addr.iter().chain(tris_addr.iter()).flatten().copied().collect();
+        watch.extend(bus.addr_of("IOCB"));
+        watch.extend(bus.bit_of("RBPU").map(|b| b.0));
+        watch.extend(bus.bit_of("INTEDG").map(|b| b.0));
+        for p in &pins {
+            watch.extend(p.an.map(|b| b.0));
+            watch.extend(p.wpu.map(|b| b.0));
+        }
+        watch.sort_unstable();
+        watch.dedup();
+        Some(Ports {
+            watch,
+            prev_snap: vec![0; bus.size()],
+            ext_last: SimTime::ZERO,
+            primed: false,
+            port_addr,
+            tris_addr,
+            pins,
+            rbpu: bus.bit_of("RBPU"),
+            intedg: bus.bit_of("INTEDG"),
+            has_wpub: bus.addr_of("WPUB").is_some(),
+            iocb_addr: bus.addr_of("IOCB"),
+            snap: vec![0; bus.size()],
+            ext: Vec::new(),
+            ver: u64::MAX,
+            last_b: None,
+            last_t: SimTime::ZERO,
+            out_last: vec![None; 40],
+            float_reads: Vec::new(),
+            said: Vec::new(),
+            notes: Vec::new(),
+        })
+    }
+
+    fn refresh(&mut self, bus: &Bus) {
+        for &a in &self.watch {
+            self.snap[usize::from(a)] = bus.peek(a);
+        }
+    }
+
+    fn sync_wave(&mut self, lines: &Lines) {
+        if lines.pin_ver != self.ver {
+            self.ver = lines.pin_ver;
+            self.ext = lines.pin_inputs().to_vec();
+            self.ext_last = self.ext.iter().filter_map(|w| w.last().map(|e| e.0)).max().unwrap_or(SimTime::ZERO);
+            self.primed = false;
+        }
+    }
+
+    fn bitv(&self, (a, b): BitRef) -> bool {
+        self.snap.get(usize::from(a)).is_some_and(|v| v >> b & 1 != 0)
+    }
+
+    fn tris(&self, p: &PinDef) -> bool {
+        p.input_only || self.tris_addr[p.port].is_none_or(|a| self.snap[usize::from(a)] >> p.bit & 1 != 0)
+    }
+
+    fn latch(&self, p: &PinDef) -> bool {
+        self.port_addr[p.port].is_some_and(|a| self.snap[usize::from(a)] >> p.bit & 1 != 0)
+    }
+
+    fn pullup(&self, p: &PinDef) -> bool {
+        if p.port != 1 || self.rbpu.is_none_or(|r| self.bitv(r)) {
+            return false;
+        }
+        match p.wpu {
+            Some(w) => self.bitv(w),
+            None => !self.has_wpub, // PIC16F628A: todo PORTB por RBPU
+        }
+    }
+
+    /// El nivel del pin a la hora `t` (`None` = flotante).
+    fn resolve(&self, p: &PinDef, t: SimTime) -> Option<bool> {
+        if !self.tris(p) {
+            return Some(self.latch(p));
+        }
+        match Lines::ext_at(&self.ext, p.port * 8 + usize::from(p.bit), t) {
+            Some(l) => Some(l),
+            None if self.pullup(p) => Some(true),
+            None => None,
+        }
+    }
+
+    /// Lo que lee el programa en ese pin: 0 si es analógico, si no el nivel (flotante lee 0).
+    fn read_bit(&self, p: &PinDef, t: SimTime) -> (bool, bool) {
+        if p.an.is_some_and(|a| self.bitv(a)) {
+            return (false, false);
+        }
+        match self.resolve(p, t) {
+            Some(l) => (l, false),
+            None => (false, true),
+        }
+    }
+
+    fn compose(&self, port: usize, t: SimTime, floating: &mut Vec<usize>) -> (u8, u8) {
+        let (mut v, mut mask) = (0u8, 0u8);
+        for (i, p) in self.pins.iter().enumerate().filter(|(_, p)| p.port == port) {
+            let (l, fl) = self.read_bit(p, t);
+            if fl {
+                floating.push(i);
+            }
+            v |= (l as u8) << p.bit;
+            mask |= 1 << p.bit;
+        }
+        (v, mask)
+    }
+
+    /// Los pines de PORTB que vigila el cambio de nivel: `IOCBx` = 1 y entrada (en el 16F628A, RB<7:4> siempre).
+    fn ioc_mask(&self) -> u8 {
+        let base = match self.iocb_addr {
+            Some(a) => self.snap[usize::from(a)],
+            None => 0xF0,
+        };
+        let mut inputs = 0u8;
+        for p in self.pins.iter().filter(|p| p.port == 1) {
+            if self.tris(p) {
+                inputs |= 1 << p.bit;
+            }
+        }
+        base & inputs
+    }
+
+    fn run(&mut self, cx: &mut TickCx) {
+        self.refresh(cx.bus);
+        self.sync_wave(cx.lines);
+        let t = cx.t_end;
+        for n in std::mem::take(&mut self.notes) {
+            cx.warn.push(n);
+        }
+        for i in std::mem::take(&mut self.float_reads) {
+            if !self.said.contains(&i) && cx.warn.len() < 200 {
+                self.said.push(i);
+                cx.warn.push(format!("{} leído como entrada flotante (sin señal ni pull-up): el valor real es indeterminado, se lee 0", self.pins[i].name));
+            }
+        }
+        // sin cambios en los registros ni señales externas en este ciclo, los niveles de pin y las salidas siguen igual: solo se vigila INT y el cambio de nivel
+        let regs_changed = self.watch.iter().any(|&a| self.snap[usize::from(a)] != self.prev_snap[usize::from(a)]);
+        let quiet = self.primed && !regs_changed && self.ext_last <= self.last_t;
+        if regs_changed {
+            self.prev_snap.copy_from_slice(&self.snap);
+        }
+        if quiet {
+            self.last_t = t;
+            return;
+        }
+        self.primed = true;
+        // niveles y salidas
+        if cx.lines.pin_out.len() < 40 {
+            cx.lines.pin_out.resize(40, Vec::new());
+        }
+        for i in 0..self.pins.len() {
+            let p = &self.pins[i];
+            let driven = (!self.tris(p)).then(|| self.latch(p));
+            let idx = pin_index((b'A' + p.port as u8) as char, p.bit);
+            if self.out_last[idx] != driven {
+                self.out_last[idx] = driven;
+                cx.lines.pin_out[idx].push((t, driven));
+            }
+            cx.lines.pin_now[p.port][usize::from(p.bit)] = self.resolve(p, t).unwrap_or(false);
+        }
+        // INT: flancos de RB0 dentro del ciclo
+        if let Some(rb0) = self.pins.iter().position(|p| p.port == 1 && p.bit == 0) {
+            let rising = self.intedg.is_some_and(|b| self.bitv(b));
+            let p = &self.pins[rb0];
+            let from = self.last_t;
+            let mut times: Vec<SimTime> = self.ext.get(1 * 8).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= t).map(|e| e.0).collect()).unwrap_or_default();
+            times.push(t);
+            let mut prev = self.read_bit(p, from).0;
+            for at in times {
+                let now = self.read_bit(p, at).0;
+                if now != prev && now == rising {
+                    raise(cx, "INTF");
+                }
+                prev = now;
+            }
+        }
+        // cambio de nivel de PORTB
+        let mut fl = Vec::new();
+        let (now_b, _) = self.compose(1, t, &mut fl);
+        let last = *self.last_b.get_or_insert(now_b);
+        if (now_b ^ last) & self.ioc_mask() != 0 {
+            raise(cx, "RBIF");
+        }
+        self.last_t = t;
+    }
+}
+
+impl Peripheral for Ports {
+    fn sync(&mut self, bus: &Bus, lines: &Lines) {
+        self.refresh(bus);
+        self.sync_wave(lines);
+    }
+
+    fn on_read(&mut self, addr: u16, path: Path, t: SimTime, value: u8) -> u8 {
+        let Some(port) = self.port_addr.iter().position(|a| *a == Some(addr)) else { return value };
+        let mut floating = Vec::new();
+        let (v, mask) = self.compose(port, t, &mut floating);
+        if path != Path::Debugger {
+            self.float_reads.extend(floating);
+            if port == 1 {
+                self.last_b = Some(v);
+            }
+        }
+        value & !mask | v
+    }
+
+    fn on_write(&mut self, addr: u16, _old: u8, _new: u8, _path: Path, t: SimTime) {
+        // escribir PORTB lee los pines (lectura-modificación-escritura) y termina la diferencia pendiente
+        if self.port_addr[1] == Some(addr) {
+            let mut fl = Vec::new();
+            self.last_b = Some(self.compose(1, t, &mut fl).0);
+        }
+    }
+
+    fn tick(&mut self, cx: &mut TickCx) {
+        self.run(cx);
+    }
+
+    fn tick_asleep(&mut self, cx: &mut TickCx) {
+        self.run(cx);
+    }
+
+    fn reset(&mut self, _kind: ResetKind) {
+        self.last_b = None;
+        self.out_last.iter_mut().for_each(|o| *o = None);
+    }
+}
