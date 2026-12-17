@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -48,6 +50,7 @@ fn an_interrupt_with_bank_1_selected_restores_the_context() {
     for point in 20..clean.cycles {
         let mut s = sim(&c);
         s.run_until(point, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
         if s.halted {
             break;
         }
@@ -60,6 +63,7 @@ fn an_interrupt_with_bank_1_selected_restores_the_context() {
         assert!(s.run_until(200_000, |s| s.pc == before.0), "interrupcion en el ciclo {point}: no vuelve");
         assert_eq!((s.w, s.read(STATUS)), (before.1, before.2), "interrupcion en el ciclo {point}: W y STATUS");
         s.run_until(200_000, |s| s.halted);
+        common::same_forced_interrupts(&c, &s, &[]);
         assert!(s.halted, "interrupcion en el ciclo {point}: el programa no termino");
         assert_eq!((read16(&s, "r"), read16(&s, "n")), (want, 257), "interrupcion en el ciclo {point} (STATUS = {status:02X}h)");
     }

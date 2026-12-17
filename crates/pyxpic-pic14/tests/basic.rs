@@ -330,10 +330,12 @@ fn on_interrupt_makes_the_label_the_interrupt_routine() {
     assert!(m.functions.iter().any(|f| f.name == "tick" && f.is_interrupt), "tick es la funcion de interrupcion");
     let mut s = Sim::new(&c.image);
     s.run_until(300, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     assert_eq!(s.read(0x0B) & 0x80, 0x80, "ENABLE INTERRUPTS sube GIE");
     for _ in 0..5 {
         s.interrupt();
         s.run_until(150, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
     }
     assert_eq!(global(&c, &s, "b0"), 5, "la rutina de interrupcion corrio cinco veces");
     assert!(global(&c, &s, "b1") > 0, "y main siguio contando");
@@ -341,6 +343,7 @@ fn on_interrupt_makes_the_label_the_interrupt_routine() {
     let (_, c) = build(&format!("{HEAD}ENABLE INTERRUPTS\nDISABLE INTERRUPTS\nEND\n"));
     let mut s = Sim::new(&c.image);
     s.run_until(300, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     assert_eq!(s.read(0x0B) & 0x80, 0);
 }
 
@@ -398,16 +401,19 @@ fn the_interrupt_and_asm_examples_work() {
     let (_, c) = build(&example("temporizadores/timer_interrupcion.bas"));
     let mut s = Sim::new(&c.image);
     s.run_until(3_000, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     assert_eq!(s.pin('D', 0), Some(false));
     for _ in 0..25 {
         s.interrupt();
         s.run_until(100, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
     }
     assert_eq!(s.pin('D', 0), Some(true), "25 avisos de Timer2 = un cambio de RD0");
     assert_eq!(global(&c, &s, "b0"), 0);
     let (_, c) = build(&example("asm-en-linea/intercambiar.bas"));
     let mut s = Sim::new(&c.image);
     s.run_until(30_000, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     let sent: Vec<u8> = s.uart_tx.iter().map(|(b, _)| *b).collect();
     assert_eq!(sent, vec![0x5A], "SWAPF 0xA5 = 0x5A");
 }

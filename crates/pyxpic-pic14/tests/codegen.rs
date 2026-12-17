@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, lower_unoptimized, verify, Machine, Module};
 use pyxpic_pic14::codegen::{CodegenError, Compiled, GlobalSym, Options};
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Inst};
 
@@ -305,6 +307,7 @@ fn an_interrupt_at_any_instruction_leaves_main_untouched() {
         }
         s.interrupt(); // entre dos instrucciones cualesquiera de main
         s.run_until(1_000_000, |s| s.halted);
+        common::same_forced_interrupts(&c, &s, &[]);
         let got = pic_globals(&c, &s);
         assert_eq!((got["acc"], got["total"]), (reference["acc"], reference["total"]), "interrupcion tras {n} pasos");
         assert_eq!(got["counter"], 1, "interrupcion tras {n} pasos");

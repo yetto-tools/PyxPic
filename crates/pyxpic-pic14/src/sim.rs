@@ -108,6 +108,8 @@ pub struct Sim {
     uart_rx_pending: std::collections::VecDeque<(u64, u8, bool, bool)>,
     /// Cada caracter que se dio a `uart_feed`/`uart_feed9`: (byte, trama correcta, ciclo en que termina su parada, noveno bit). Solo registro, para repetir la entrada en otro motor.
     pub uart_feeds: Vec<(u8, bool, u64, bool)>,
+    /// El ciclo en que se llamó a `interrupt()` cada vez (solo registro, para repetir la inyección en otro motor).
+    pub interrupt_log: Vec<u64>,
     uart_fifo: std::collections::VecDeque<(u8, bool, bool)>,
     uart_txreg: Option<(u8, u64)>,
     uart_txreg9: bool,
@@ -186,6 +188,7 @@ impl Sim {
             uart_violations: Vec::new(),
             uart_rx_pending: Default::default(),
             uart_feeds: Vec::new(),
+            interrupt_log: Vec::new(),
             uart_fifo: Default::default(),
             uart_txreg: None,
             uart_tsr_left: 0,
@@ -383,6 +386,7 @@ impl Sim {
     /// Fuerza una interrupcion entre dos instrucciones (los perifericos no se modelan): empuja el PC,
     /// salta a 0004h y desactiva GIE hasta el RETFIE. Despierta al nucleo si dormia.
     pub fn interrupt(&mut self) {
+        self.interrupt_log.push(self.cycles);
         if self.ee_stage > 0 {
             self.eeprom_violations.push("interrupcion a mitad de la secuencia de escritura de la EEPROM (55h/AAh/WR): GIE debia estar en 0 (10.1.3)".into());
             self.ee_stage = 0;

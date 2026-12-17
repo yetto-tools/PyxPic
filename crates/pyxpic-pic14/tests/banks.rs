@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, CodegenError, Options};
 
@@ -153,9 +155,11 @@ fn an_interrupt_at_any_instant_does_not_disturb_banked_data() {
         for point in (start..clean.cycles).step_by(37) {
             let mut s = Sim::new(&c.image);
             s.run_until(point, |_| false);
+            common::same_forced_interrupts(&c, &s, &[]);
             s.write(0x0B, 0x80);
             s.interrupt();
             s.run_until(50_000_000, |s| s.halted);
+            common::same_forced_interrupts(&c, &s, &[]);
             assert!(s.halted);
             for g in m.globals.iter().filter(|g| !g.is_const && !g.name.starts_with("isr_")) {
                 assert_eq!(global(&c, &s, &g.name), mach.global(&g.name).unwrap(), "relleno {n}, ciclo {point}: {}", g.name);

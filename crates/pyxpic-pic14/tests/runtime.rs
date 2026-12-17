@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -204,10 +206,12 @@ fn main_and_the_interrupt_get_their_own_copy_and_do_not_disturb_each_other() {
         let mut s = Sim::new(&c.image);
         // el simulador no genera interrupciones: se inyecta una en un ciclo concreto de la multiplicacion de main
         s.run_until(point, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
         // GIE puesto, como lo dejaria el programa; la ISR hace su multiplicacion y vuelve con RETFIE
         s.write(0x0B, 0x80);
         s.interrupt();
         s.run_until(5_000_000, |s| s.halted);
+        common::same_forced_interrupts(&c, &s, &[]);
         let g = |name: &str| {
             let g = c.globals.iter().find(|g| g.name == name).unwrap();
             (s.read(g.addr as usize) as i128) | (s.read(g.addr as usize + 1) as i128) << 8

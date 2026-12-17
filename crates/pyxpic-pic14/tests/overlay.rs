@@ -8,6 +8,8 @@ use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
 use pyxpic_pic14::overlay;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -131,9 +133,11 @@ def isr() -> None:
     for point in (start..clean.cycles).step_by(3) {
         let mut s = Sim::new(&c.image);
         s.run_until(point, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
         s.write(0x0B, 0x80);
         s.interrupt();
         s.run_until(20_000_000, |s| s.halted);
+        common::same_forced_interrupts(&c, &s, &[]);
         for name in ["r1", "r2", "r3"] {
             assert_eq!(global(&c, &s, name), mach.global(name).unwrap(), "ciclo {point}: {name}");
         }

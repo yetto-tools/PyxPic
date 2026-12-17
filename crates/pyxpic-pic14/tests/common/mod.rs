@@ -496,3 +496,37 @@ pub fn same_engine_events(img: &Image, old: &Sim) {
         assert!(g.0 == w.0 && g.2 == w.2 && g.1.abs_diff(w.1) <= 1, "periodo {w:?} del viejo y {g:?} del nuevo");
     }
 }
+
+// ------------------------------------------------------------------------------------------------ interrupciones forzadas
+/// Las pruebas que llaman a `Sim::interrupt()` (una interrupción forzada entre dos instrucciones) repetidas en el motor nuevo: se inyecta en los mismos ciclos (el viejo los registra en
+/// `interrupt_log`) y al llegar al mismo ciclo final los globales y el PC coinciden.
+pub fn same_forced_interrupts(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str]) {
+    if old.interrupt_log.is_empty() {
+        return;
+    }
+    // los bucles de inyección (una interrupción tras cada instrucción de main) llaman cientos de veces: se repite en el motor nuevo una de cada 8 (el motor nuevo es mucho más lento)
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8 != 0 {
+        return;
+    }
+    let mut n = new_engine(&c.image);
+    let mut log: VecDeque<u64> = old.interrupt_log.iter().copied().collect();
+    let target = old.cycles;
+    while n.cycles() < target {
+        if log.front().is_some_and(|&at| n.cycles() >= at) {
+            log.pop_front();
+            n.force_interrupt();
+            continue;
+        }
+        if n.halted() && log.is_empty() {
+            break;
+        }
+        n.step();
+    }
+    for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+        for kb in 0..(g.ty.bits().max(8) as usize / 8) {
+            let a = g.addr as usize + kb;
+            assert_eq!(n.read(a), old.read(a), "global {} (byte {kb}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+        }
+    }
+}

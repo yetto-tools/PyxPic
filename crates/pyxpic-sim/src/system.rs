@@ -454,6 +454,25 @@ impl System {
         self.note_interrupt(now);
     }
 
+    /// Fuerza una interrupción entre dos instrucciones, como lo hacía el simulador viejo (`Sim::interrupt`): empuja el PC, salta al vector, baja GIE, despierta al núcleo y
+    /// gasta los tres ciclos de la entrada. Es una herramienta de prueba: las interrupciones reales salen de las banderas.
+    pub fn force_interrupt(&mut self) {
+        let end = self.cpu.cycles;
+        self.interrupts += 1;
+        self.cpu.enter_interrupt(&mut self.bus, self.interrupt_vector);
+        for p in &mut self.periph {
+            p.on_interrupt();
+        }
+        let arrive = end + 3;
+        self.cpu.set_cycles(arrive);
+        let tcy = self.tcy_ps();
+        let mut t_end = SimTime(self.cpu.time.0.saturating_sub(3 * tcy));
+        for now in end + 1..=arrive {
+            t_end = t_end.plus_ps(tcy);
+            self.tick(now, t_end, &mut Requests::default());
+        }
+    }
+
     /// Un reinicio por el perro guardián: como MCLR, con TO = 0 y PD = 1. La RAM de usuario se conserva.
     fn watchdog_reset(&mut self) {
         self.wdt_resets += 1;

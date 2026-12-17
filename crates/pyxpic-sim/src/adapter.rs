@@ -14,6 +14,11 @@ pub struct Pic14Adapter {
 }
 
 impl Pic14Adapter {
+    /// Fuerza una interrupción entre dos instrucciones (como `Sim::interrupt` del simulador viejo).
+    pub fn force_interrupt(&mut self) {
+        self.sys.force_interrupt();
+    }
+
     pub fn new(mut sys: System) -> Pic14Adapter {
         sys.realistic_startup = false;
         Pic14Adapter { sys }
