@@ -192,6 +192,10 @@ pub struct Lines {
     pub pin_out: Vec<Vec<(SimTime, Option<bool>)>>,
     /// El nivel resuelto de cada pin al terminar el último ciclo (lo que lee el programa, sin contar ANSEL): el chip, el exterior o el pull-up.
     pub pin_now: [[bool; 8]; 5],
+    /// Los pines que un periférico maneja ahora (TX, CCP, SCK, SDO, CxOUT...): `Some(nivel)` manda sobre el latch y el TRIS; `None` = lo maneja el puerto.
+    pub owner: [[Option<bool>; 8]; 5],
+    /// Función → pin del chip (`"TX"` → RC6), de `pins.json`: así cada periférico encuentra su pin sin saber de qué chip es.
+    fn_pin: Vec<(String, (char, u8))>,
     /// El bus I2C (RC3/SCL y RC4/SDA con el MSSP en modo I2C).
     pub i2c: I2cBus,
     ccp_in: [Vec<(SimTime, bool)>; 2],
@@ -201,6 +205,14 @@ pub struct Lines {
 /// Índice de un pin de puerto: `puerto · 8 + bit`.
 pub fn pin_index(port: char, bit: u8) -> usize {
     usize::from((port.to_ascii_uppercase() as u8 - b'A').min(4)) * 8 + usize::from(bit & 7)
+}
+
+/// El nivel de un guion de pin a la hora `t`; suelto o antes del primer flanco vale `idle`.
+fn wave_level(w: &[(SimTime, Option<bool>)], t: SimTime, idle: bool) -> bool {
+    match w.partition_point(|e| e.0 <= t) {
+        0 => idle,
+        n => w[n - 1].1.unwrap_or(idle),
+    }
 }
 
 fn level_at(edges: &[(SimTime, bool)], t: SimTime) -> bool {
@@ -225,6 +237,9 @@ impl Lines {
     }
 
     pub fn rx_level(&self, t: SimTime) -> bool {
+        if let Some(w) = self.wave_of("RX") {
+            return wave_level(w, t, true);
+        }
         level_at(&self.rx_edges, t)
     }
 
@@ -234,6 +249,9 @@ impl Lines {
     }
 
     pub fn ccp_in_level(&self, k: usize, t: SimTime) -> bool {
+        if let Some(w) = self.wave_of(if k == 0 { "CCP1" } else { "CCP2" }) {
+            return wave_level(w, t, false);
+        }
         match self.ccp_in[k].partition_point(|e| e.0 <= t) {
             0 => false,
             n => self.ccp_in[k][n - 1].1,
@@ -246,6 +264,48 @@ impl Lines {
             0 => false,
             n => self.ccp_out[k][n - 1].1,
         }
+    }
+
+    /// Aprende de `pins.json` qué función cae en qué pin de puerto.
+    pub fn set_pin_map(&mut self, pins: &[pyxpic_device::Pin]) {
+        self.fn_pin.clear();
+        for p in pins {
+            let (Some(port), Some(bit)) = (p.port.as_deref().and_then(|s| s.chars().next()), p.bit) else { continue };
+            for f in &p.functions {
+                if !self.fn_pin.iter().any(|(n, _)| n == f) {
+                    self.fn_pin.push((f.clone(), (port, bit as u8)));
+                }
+            }
+        }
+    }
+
+    pub fn pin_of(&self, function: &str) -> Option<(char, u8)> {
+        self.fn_pin.iter().find(|(n, _)| n == function).map(|(_, p)| *p)
+    }
+
+    /// Un periférico toma (`Some(nivel)`) o suelta (`None`) el pin de su función.
+    pub fn own(&mut self, function: &str, level: Option<bool>) {
+        if let Some((port, bit)) = self.pin_of(function) {
+            self.owner[usize::from(port.to_ascii_uppercase() as u8 - b'A').min(4)][usize::from(bit & 7)] = level;
+        }
+    }
+
+    /// Un periférico publica un flanco de su pin con la hora exacta (si el nivel cambia respecto al último publicado).
+    pub fn emit(&mut self, function: &str, at: SimTime, level: Option<bool>) {
+        let Some((port, bit)) = self.pin_of(function) else { return };
+        let i = pin_index(port, bit);
+        if self.pin_out.len() <= i {
+            self.pin_out.resize(i + 1, Vec::new());
+        }
+        if self.pin_out[i].last().map(|e| e.1) != Some(level) {
+            self.pin_out[i].push((at, level));
+        }
+    }
+
+    /// El guion externo del pin de una función, si alguien lo impulsó con `drive_pin`.
+    fn wave_of(&self, function: &str) -> Option<&Vec<(SimTime, Option<bool>)>> {
+        let (port, bit) = self.pin_of(function)?;
+        self.pin_in.get(pin_index(port, bit)).filter(|w| !w.is_empty())
     }
 
     /// El exterior pone `level` en el pin `port`/`bit` a partir de `at` (`None` lo suelta). Los cambios van en orden de hora; uno a la misma hora sustituye al anterior.
@@ -298,6 +358,9 @@ impl Lines {
     }
 
     pub fn spi_in_level(&self, pin: SpiPin, t: SimTime) -> bool {
+        if let Some(w) = self.wave_of(Self::spi_fn(pin)) {
+            return wave_level(w, t, pin != SpiPin::Sck);
+        }
         let e = &self.spi_in[pin as usize];
         match e.partition_point(|x| x.0 <= t) {
             0 => pin != SpiPin::Sck,
@@ -307,10 +370,22 @@ impl Lines {
 
     /// Los flancos de un pin de entrada del SPI con hora en `(from, to]`.
     pub fn spi_in_edges(&self, pin: SpiPin, from: SimTime, to: SimTime) -> Vec<(SimTime, bool)> {
+        if let Some(w) = self.wave_of(Self::spi_fn(pin)) {
+            let idle = pin != SpiPin::Sck;
+            return w.iter().filter(|e| e.0 > from && e.0 <= to).map(|e| (e.0, e.1.unwrap_or(idle))).collect();
+        }
         let e = &self.spi_in[pin as usize];
         let a = e.partition_point(|x| x.0 <= from);
         let b = e.partition_point(|x| x.0 <= to);
         e[a..b].to_vec()
+    }
+
+    fn spi_fn(pin: SpiPin) -> &'static str {
+        match pin {
+            SpiPin::Sdi => "SDI",
+            SpiPin::Sck => "SCK",
+            SpiPin::Ss => "SS",
+        }
     }
 
     pub fn tx_level(&self, t: SimTime) -> bool {
@@ -319,6 +394,9 @@ impl Lines {
 
     /// El primer flanco de bajada de RX con hora estrictamente mayor que `after`.
     pub fn rx_next_falling(&self, after: SimTime) -> Option<SimTime> {
+        if let Some(w) = self.wave_of("RX") {
+            return w.iter().find(|e| e.0 > after && e.1 == Some(false)).map(|e| e.0);
+        }
         let start = self.rx_edges.partition_point(|e| e.0 <= after);
         self.rx_edges[start..].iter().find(|e| !e.1).map(|e| e.0)
     }

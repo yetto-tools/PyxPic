@@ -51,6 +51,9 @@ pub struct Ports {
     /// Hay diferencia entre PORTB y su última lectura en los pines vigilados: `RBIF` se vuelve a levantar cada ciclo.
     mismatch: bool,
     ext: Wave,
+    owner: [[Option<bool>; 8]; 5],
+    /// Los dueños que se vieron en el último cálculo completo (para saber si alguno cambió).
+    owner_seen: [[Option<bool>; 8]; 5],
     ver: u64,
     last_b: Option<u8>,
     last_t: SimTime,
@@ -102,6 +105,8 @@ impl Ports {
             iocb_addr: bus.addr_of("IOCB"),
             snap: vec![0; bus.size()],
             ext: Vec::new(),
+            owner: [[None; 8]; 5],
+            owner_seen: [[None; 8]; 5],
             ver: u64::MAX,
             last_b: None,
             last_t: SimTime::ZERO,
@@ -119,6 +124,7 @@ impl Ports {
     }
 
     fn sync_wave(&mut self, lines: &Lines) {
+        self.owner = lines.owner;
         if lines.pin_ver != self.ver {
             self.ver = lines.pin_ver;
             self.ext = lines.pin_inputs().to_vec();
@@ -151,6 +157,9 @@ impl Ports {
 
     /// El nivel del pin a la hora `t` (`None` = flotante).
     fn resolve(&self, p: &PinDef, t: SimTime) -> Option<bool> {
+        if let Some(l) = self.owner[p.port][usize::from(p.bit)] {
+            return Some(l); // un periférico maneja el pin
+        }
         if !self.tris(p) {
             return Some(self.latch(p));
         }
@@ -202,6 +211,8 @@ impl Ports {
 
     fn run(&mut self, cx: &mut TickCx) {
         self.refresh(cx.bus);
+        let owner_changed = self.owner_seen != cx.lines.owner;
+        self.owner_seen = cx.lines.owner;
         self.sync_wave(cx.lines);
         let t = cx.t_end;
         for n in std::mem::take(&mut self.notes) {
@@ -215,7 +226,7 @@ impl Ports {
         }
         // sin cambios en los registros ni señales externas en este ciclo, los niveles de pin y las salidas siguen igual: solo se vigila INT y el cambio de nivel
         let regs_changed = self.watch.iter().any(|&a| self.snap[usize::from(a)] != self.prev_snap[usize::from(a)]);
-        let quiet = self.primed && !regs_changed && self.ext_last <= self.last_t;
+        let quiet = self.primed && !regs_changed && !owner_changed && self.ext_last <= self.last_t;
         if regs_changed {
             self.prev_snap.copy_from_slice(&self.snap);
         }
@@ -233,12 +244,15 @@ impl Ports {
         }
         for i in 0..self.pins.len() {
             let p = &self.pins[i];
-            let driven = (!self.tris(p)).then(|| self.latch(p));
+            let driven = self.owner[p.port][usize::from(p.bit)].or_else(|| (!self.tris(p)).then(|| self.latch(p)));
             let idx = pin_index((b'A' + p.port as u8) as char, p.bit);
-            if self.out_last[idx] != driven {
-                self.out_last[idx] = driven;
+            // un pin de periférico publica sus flancos con su hora exacta (Lines::emit); aquí solo se anotan los del puerto
+            let owned = self.owner[p.port][usize::from(p.bit)].is_some();
+            let last = cx.lines.pin_out[idx].last().map(|e| e.1).unwrap_or(None);
+            if !owned && last != driven {
                 cx.lines.pin_out[idx].push((t, driven));
             }
+            self.out_last[idx] = driven;
             cx.lines.pin_now[p.port][usize::from(p.bit)] = self.resolve(p, t).unwrap_or(false);
         }
         // INT: flancos de RB0 dentro del ciclo

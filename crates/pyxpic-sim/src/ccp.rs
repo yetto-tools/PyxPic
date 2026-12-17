@@ -105,6 +105,7 @@ impl Ccp {
             self.out = level;
             if self.is_output(cx.bus) {
                 cx.lines.ccp_out[self.k].push((at, level));
+                cx.lines.emit(if self.k == 0 { "CCP1" } else { "CCP2" }, at, Some(level));
             }
         }
     }
@@ -223,6 +224,10 @@ impl Peripheral for Ccp {
             _ => {}
         }
         let _ = cx.bus.peek(self.con);
+        // PWM o comparación con salida: el pin es del módulo mientras su TRIS lo deja salir
+        let drives = (mode >> 2 == 3 || mode >> 2 == 2 || (mode == 0x02 && self.k == 0)) && self.is_output(cx.bus);
+        let level = cx.lines.ccp_out_level(self.k, cx.t_end);
+        cx.lines.own(if self.k == 0 { "CCP1" } else { "CCP2" }, drives.then_some(level));
     }
 
     fn reset(&mut self, _kind: ResetKind) {

@@ -169,6 +169,7 @@ impl Mssp {
         let list = if pin == Pin::Sck { &mut cx.lines.spi_sck_out } else { &mut cx.lines.spi_sdo_out };
         if list.last().is_none_or(|e| e.1 != level) {
             list.push((at, level));
+            cx.lines.emit(if pin == Pin::Sck { "SCK" } else { "SDO" }, at, Some(level));
         }
     }
 
@@ -386,6 +387,11 @@ impl Mssp {
                 }
             }
         }
+        // SCK y SDO son del módulo mientras es maestro (o esclavo para SDO) y su TRIS los deja salir
+        let sck_on = mode == Mode::Master && self.is_output(cx.bus, self.tris_sck);
+        let sdo_on = matches!(mode, Mode::Master | Mode::Slave { .. }) && self.is_output(cx.bus, self.tris_sdo) && self.sdo_z != Some(true);
+        cx.lines.own("SCK", if sck_on { self.sck } else { None });
+        cx.lines.own("SDO", if sdo_on { self.sdo } else { None });
         // el registro lee siempre lo recibido
         cx.bus.poke(self.sspbuf, self.rx_buf);
     }

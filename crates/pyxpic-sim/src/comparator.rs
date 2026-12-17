@@ -392,10 +392,12 @@ impl Comparators {
             let enabled = Self::bit(cx.bus, c.oe) && Self::bit(cx.bus, c.on) && c.out_tris.is_none_or(|t| !Self::bit(cx.bus, t));
             if enabled && out_pins[i] != c.out_level {
                 cx.lines.cmp_out[i].push((cx.t_end, out_pins[i]));
+                cx.lines.emit(if i == 0 { "C1OUT" } else { "C2OUT" }, cx.t_end, Some(out_pins[i]));
             }
             if enabled {
                 c.out_level = out_pins[i];
             }
+            cx.lines.own(if i == 0 { "C1OUT" } else { "C2OUT" }, enabled.then_some(out_pins[i]));
         }
     }
 

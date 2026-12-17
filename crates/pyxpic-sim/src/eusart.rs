@@ -175,6 +175,9 @@ impl Eusart {
     fn schedule_tx(&mut self, cx: &mut TickCx, start: SimTime, p: Pending) {
         let bit_ps = self.bit_ps(cx);
         let edges = crate::lines::Lines::frame(start, bit_ps, p.byte, p.nine.then_some(p.bit9), true);
+        for &(t, l) in &edges {
+            cx.lines.emit("TX", t, Some(l));
+        }
         cx.lines.tx_edges.extend(edges);
         cx.lines.tx_log.push((p.byte, p.nine && p.bit9, start));
         let bits = if p.nine { 11.0 } else { 10.0 };
@@ -357,6 +360,10 @@ impl Peripheral for Eusart {
 
     fn tick(&mut self, cx: &mut TickCx) {
         self.run(cx);
+        // con la UART y el transmisor encendidos, TX es del EUSART
+        let on = ["SPEN", "TXEN"].iter().all(|n| cx.bus.bit_of(n).is_some_and(|(a, b)| cx.bus.peek(a) >> b & 1 != 0));
+        let level = on.then(|| cx.lines.tx_level(cx.t_end));
+        cx.lines.own("TX", level);
     }
 
     fn tick_asleep(&mut self, cx: &mut TickCx) {

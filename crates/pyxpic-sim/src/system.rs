@@ -254,7 +254,13 @@ impl System {
             cpu,
             bus,
             analog: AnalogEnv::new(),
-            lines: Lines::new(),
+            lines: {
+                let mut l = Lines::new();
+                if let Some(pk) = pack.pins.packages.first() {
+                    l.set_pin_map(&pk.pins);
+                }
+                l
+            },
             periph,
             sources,
             gie,
