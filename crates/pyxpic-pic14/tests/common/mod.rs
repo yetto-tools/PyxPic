@@ -447,6 +447,10 @@ pub fn same_spi(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, miso: &[u8], loo
     assert!(sent.len().abs_diff(old.spi.mosi.len()) <= 1, "bytes enviados: nuevo {sent:?} / viejo {:?}", old.spi.mosi);
     assert_eq!(sent[..k], old.spi.mosi[..k], "bytes enviados (nuevo / viejo)");
     if old.halted || sent.len() == old.spi.mosi.len() {
+        // los latches de los puertos (un LED que el programa enciende según lo recibido)
+        for a in 0x05..=0x09usize {
+            assert_eq!(n.read(a), old.read(a), "latch del puerto {a:#04x}: nuevo {:#04x}, viejo {:#04x}", n.read(a), old.read(a));
+        }
         for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
             for kb in 0..(g.ty.bits().max(8) as usize / 8) {
                 let a = g.addr as usize + kb;
