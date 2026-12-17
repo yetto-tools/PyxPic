@@ -48,6 +48,8 @@ pub struct Ports {
     ext_last: SimTime,
     /// Ya se calcularon los niveles de salida y de pin al menos una vez.
     primed: bool,
+    /// Hay diferencia entre PORTB y su última lectura en los pines vigilados: `RBIF` se vuelve a levantar cada ciclo.
+    mismatch: bool,
     ext: Wave,
     ver: u64,
     last_b: Option<u8>,
@@ -90,6 +92,7 @@ impl Ports {
             prev_snap: vec![0; bus.size()],
             ext_last: SimTime::ZERO,
             primed: false,
+            mismatch: false,
             port_addr,
             tris_addr,
             pins,
@@ -217,6 +220,9 @@ impl Ports {
             self.prev_snap.copy_from_slice(&self.snap);
         }
         if quiet {
+            if self.mismatch {
+                raise(cx, "RBIF");
+            }
             self.last_t = t;
             return;
         }
@@ -255,7 +261,8 @@ impl Ports {
         let mut fl = Vec::new();
         let (now_b, _) = self.compose(1, t, &mut fl);
         let last = *self.last_b.get_or_insert(now_b);
-        if (now_b ^ last) & self.ioc_mask() != 0 {
+        self.mismatch = (now_b ^ last) & self.ioc_mask() != 0;
+        if self.mismatch {
             raise(cx, "RBIF");
         }
         self.last_t = t;
@@ -276,6 +283,7 @@ impl Peripheral for Ports {
             self.float_reads.extend(floating);
             if port == 1 {
                 self.last_b = Some(v);
+                self.primed = false;
             }
         }
         value & !mask | v
@@ -286,6 +294,7 @@ impl Peripheral for Ports {
         if self.port_addr[1] == Some(addr) {
             let mut fl = Vec::new();
             self.last_b = Some(self.compose(1, t, &mut fl).0);
+            self.primed = false;
         }
     }
 
