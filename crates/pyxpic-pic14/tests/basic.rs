@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::{analyze, analyze_in, Language};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -118,6 +120,7 @@ fn readadc_uses_the_adc_without_start() {
     s.adc_inputs[0] = 1000;
     s.adc_inputs[1] = 513;
     s.run_until(8_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     let b0 = m.globals.iter().position(|g| g.name == "b0").unwrap();
     let w1 = m.globals.iter().position(|g| g.name == "w1").unwrap();
     assert_eq!((mach.globals[b0], global(&c, &s, "b0")), (250, 250), "READADC da los ocho bits de arriba: 1000 >> 2");

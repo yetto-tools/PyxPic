@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -305,6 +307,7 @@ fn the_moving_average_example_converges_to_the_input_and_drives_rd0() {
         let mut s = Sim::new(&c.image);
         s.adc_inputs[0] = input;
         s.run_until(60_000, |_| false);
+        common::same_adc(&c, &s, &[]);
         assert_eq!(pic_global(&c, &s, "media"), avg as i128, "con {input} en AN0");
         assert_eq!(s.pin('D', 0), Some(rd0), "RD0 con {input}");
         assert!(s.adc_violations.is_empty(), "{:?}", s.adc_violations);

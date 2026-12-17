@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -349,6 +351,7 @@ fn the_potentiometer_example_maps_one_adc_reading_to_one_duty() {
         let mut s = Sim::new(&c.image);
         s.adc_inputs[0] = reading;
         s.run_until(30_000, |_| false);
+        common::same_adc(&c, &s, &[]);
         assert_eq!((s.read(PR2), s.read(T2CON) & 3), (255, 0), "prescaler 1 y PR2 = 255");
         assert_eq!(duty10(&s, CCP1CON, CCPR1L), reading, "una lectura del ADC es un ciclo de trabajo");
         assert!(periods(&s, 1).iter().all(|&p| p == 256), "{:?}", periods(&s, 1));

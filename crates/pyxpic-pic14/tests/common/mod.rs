@@ -151,3 +151,26 @@ pub fn same_uart(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str]
         }
     }
 }
+
+/// El programa del simulador viejo (`old`, ya terminado) con las mismas entradas analógicas en el motor nuevo: lo que el viejo tenía en `adc_inputs` (cuentas de 10 bits, 0 a 1023 = VSS a VDD)
+/// pasa a ser la **tensión** de cada pin (el centro de la cuenta, para que un convertidor ideal dé exactamente esa cuenta). El motor nuevo convierte con cargas y tiempos del datasheet
+/// (perfil de error ideal) y debe dejar los mismos globales (salvo los que cuentan vueltas de espera, que dependen del tiempo).
+pub fn same_adc(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str]) {
+    if !old.halted {
+        return; // la prueba cortó el programa a mitad (no termina): no hay resultado que comparar
+    }
+    let mut n = new_engine(&c.image);
+    n.sys.set_clock_hz(u64::from(old.fosc_hz));
+    n.sys.analog.adc_errors = pyxpic_sim::analog::ErrorProfile::Ideal;
+    for (ch, &counts) in old.adc_inputs.iter().enumerate() {
+        n.sys.analog.set_input(ch, (f64::from(counts) + 0.5) * n.sys.analog.vdd / 1024.0, 0.0);
+    }
+    let budget = old.cycles * 2 + 50_000;
+    assert!(n.run_until(budget, |s| s.halted()), "el motor nuevo no terminó (ADC) en {budget} ciclos (el viejo en {})", old.cycles);
+    for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+        for k in 0..(g.ty.bits().max(8) as usize / 8) {
+            let a = g.addr as usize + k;
+            assert_eq!(n.read(a), old.read(a), "global {} (byte {k}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+        }
+    }
+}

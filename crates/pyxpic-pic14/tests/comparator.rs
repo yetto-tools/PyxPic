@@ -8,6 +8,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -63,6 +65,7 @@ fn both(src: &str, inputs: &[(usize, u16)], o: &str) -> (u8, u8) {
         s.adc_inputs[ch] = v;
     }
     s.run_until(2_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     let g = m.globals.iter().position(|g| g.name == o).unwrap();
     (mach.globals[g] as u8, global(&c, &s, o))
 }
@@ -130,6 +133,7 @@ fn cvref_set_changes_the_step_and_keeps_the_range() {
     let mut s = Sim::new(&c.image);
     s.adc_inputs[0] = 400;
     s.run_until(3_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     assert_eq!((global(&c, &s, "a"), global(&c, &s, "b")), (0, 1));
     for (n, want) in [("a", 0), ("b", 1)] {
         let g = m.globals.iter().position(|g| g.name == n).unwrap();
@@ -199,6 +203,7 @@ fn start_enables_the_analog_inputs_and_clears_the_flag() {
     s.adc_inputs[3] = 900;
     s.adc_inputs[9] = 100;
     s.run_until(2_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     assert_eq!(s.read(0x188) & 0x08, 0x08, "ANS3 (RA3 = C1IN+) analogico");
     assert_eq!(s.read(0x189) & 0x02, 0x02, "ANS9 (RB3 = C12IN2-) analogico");
     assert_eq!(s.read(0x85) & 0x08, 0x08, "RA3 como entrada");
@@ -216,9 +221,11 @@ fn a_later_change_of_the_output_raises_the_interrupt_flag() {
     s.adc_inputs[3] = 100;
     s.adc_inputs[0] = 500;
     s.run_until(2_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     assert_eq!((s.read(CM1CON0) & 0x40, s.read(PIR2) & 0x20), (0, 0));
     s.adc_inputs[3] = 900; // + sube por encima de -
     s.run_until(s.cycles + 10, |_| false);
+    common::same_adc(&c, &s, &[]);
     assert_eq!((s.read(CM1CON0) & 0x40, s.read(PIR2) & 0x20), (0x40, 0x20), "cambio de nivel: C1IF = 1");
 }
 

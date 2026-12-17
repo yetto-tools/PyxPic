@@ -6,6 +6,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::{builtin_analog_pins, Compiled};
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -45,6 +47,7 @@ fn differential(src: &str, inputs: &[(usize, u16)], fosc_hz: u32) -> (Compiled, 
     }
     mach.run_main().unwrap();
     s.run_until(5_000_000, |s| s.halted);
+    common::same_adc(&c, &s, &[]);
     assert!(s.halted, "el programa no termino\n{src}");
     for g in c.globals.iter().filter(|g| !g.is_const) {
         assert_eq!(global(&c, &s, &g.name), mach.global(&g.name).unwrap(), "global {}\n{src}", g.name);
@@ -78,6 +81,7 @@ fn simulate(src: &str, inputs: &[(usize, u16)], fosc_hz: u32) -> (Compiled, Sim)
         s.adc_inputs[ch] = v;
     }
     s.run_until(5_000_000, |s| s.halted);
+    common::same_adc(&c, &s, &[]);
     assert!(s.halted, "el programa no termino\n{src}");
     (c, s)
 }
@@ -320,6 +324,7 @@ fn the_acquisition_can_be_set_for_a_high_impedance_source() {
     s.adc_tacq_ns = 40_000.0;
     s.adc_inputs[0] = 5;
     s.run_until(100_000, |s| s.halted);
+    common::same_adc(&c, &s, &[]);
     assert!(s.adc_violations.is_empty(), "{:?}", s.adc_violations);
 }
 
@@ -376,6 +381,7 @@ fn low_voltage_moves_the_tad_window_to_3_9_us() {
         s.adc_low_voltage = lv;
         s.adc_inputs[0] = 7;
         s.run_until(1_000_000, |s| s.halted);
+        common::same_adc(&c, &s, &[]);
         (s.read(0x1F) >> 6, s.adc_violations.clone())
     };
     // 4 MHz: con VDD > 3 V es FOSC/8 (2 us); con VDD < 3 V el minimo es 3 us: FOSC/32 (8 us)
@@ -425,6 +431,7 @@ fn the_limit_of_the_start_check_is_stated_and_the_simulator_catches_the_order() 
     let mut s = Sim::new(&c.image);
     s.adc_inputs[0] = 5;
     s.run_until(200_000, |_| false);
+    common::same_adc(&c, &s, &[]);
     assert!(!s.halted, "debe quedarse esperando una conversion que no ocurre");
     assert!(s.adc_violations.iter().any(|v| v.contains("ADON")), "el simulador debe verlo: {:?}", s.adc_violations);
     let (_, t) = diagnostics(&format!("{}def main() -> None:\n    x: u16 = ADC.read(AN0)\n", head(4_000_000)));
