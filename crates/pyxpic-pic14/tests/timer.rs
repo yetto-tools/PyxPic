@@ -8,6 +8,8 @@ use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify};
 use pyxpic_pic14::codegen::Options;
 use pyxpic_pic14::compile;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 
 fn pack_target() -> TargetProfile {
@@ -22,6 +24,7 @@ fn run_c(src: &str, max_cycles: u64) -> (Sim, pyxpic_pic14::codegen::Compiled) {
     let c = compile(&m, &Options::default()).unwrap_or_else(|e| panic!("codegen: {e}\n{src}"));
     let mut s = Sim::new(&c.image);
     s.run_until(max_cycles, |_| false);
+    common::same_engine_events(&c.image, &s);
     (s, c)
 }
 

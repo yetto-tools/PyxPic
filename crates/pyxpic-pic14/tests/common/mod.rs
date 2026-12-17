@@ -459,3 +459,40 @@ pub fn same_spi(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, miso: &[u8], loo
         }
     }
 }
+
+// ------------------------------------------------------------------------------------------------ eventos de temporizadores y PWM
+/// El programa del simulador viejo (`old`, ya corrido) en el motor nuevo: cada bandera de temporizador (`T0IF`, `TMR1IF`, `TMR2IF`) sube en el mismo ciclo y cada inicio de periodo de PWM
+/// engancha el mismo ciclo de trabajo, en el mismo ciclo. Dos diferencias medidas y deliberadas: el `Sim::new` viejo empieza Timer2 un ciclo antes que el motor nuevo y que `Sim::device`
+/// (la corrección medida en MPLAB), así que `TMR2IF` y los periodos de PWM pueden ir un ciclo por delante en el viejo. Se compara el prefijo de los primeros 300 mil ciclos.
+pub fn same_engine_events(img: &Image, old: &Sim) {
+    let limit = old.cycles.min(300_000);
+    let mut n = new_engine(img);
+    // la hora en que termina cada ciclo (el reloj puede cambiar durante el arranque, así que la hora no se convierte en ciclo con un TCY fijo)
+    let mut ends: Vec<u64> = vec![0];
+    while n.cycles() < limit && !n.halted() {
+        let (c0, t0) = (n.cycles(), n.sys.cpu.time.0);
+        n.step();
+        let (c1, t1) = (n.cycles(), n.sys.cpu.time.0);
+        for k in c0 + 1..=c1 {
+            ends.push(t0 + (t1 - t0) * (k - c0) / (c1 - c0));
+        }
+    }
+    // el ciclo que contiene una hora: el primero cuyo final no es anterior
+    let cycle_of = |t: u64| ends.partition_point(|&e| e < t) as u64;
+    // banderas de temporizador
+    // (se compara por debajo de `limit - 1`: un evento a un ciclo del corte puede caer a un lado u otro)
+    let got: Vec<(&str, u64)> = n.sys.events.iter().filter(|e| matches!(e.0, "T0IF" | "TMR1IF" | "TMR2IF") && e.1 < limit).map(|e| (e.0, e.1)).collect();
+    let want: Vec<(&str, u64)> = old.timer_events.iter().filter(|e| e.1 < limit).map(|e| (e.0, e.1)).collect();
+    assert!(got.len().abs_diff(want.len()) <= 1, "banderas de temporizador: nuevo {got:?} / viejo {want:?}");
+    for (g, w) in got.iter().zip(&want) {
+        // el `Sim::new` viejo corre los temporizadores un ciclo antes que `Sim::device` y el motor nuevo (la corrección medida en MPLAB solo está en el modo dispositivo)
+        assert!(g.0 == w.0 && g.1.abs_diff(w.1) <= 1, "bandera {w:?} del viejo y {g:?} del nuevo");
+    }
+    // inicios de periodo de PWM
+    let got: Vec<(u8, u64, u16)> = n.sys.lines.pwm_log.iter().map(|e| (e.0 + 1, cycle_of(e.1 .0), e.2)).filter(|e| e.1 < limit).collect();
+    let want: Vec<(u8, u64, u16)> = old.pwm_events.iter().map(|e| (e.ccp, e.cycle, e.duty)).filter(|e| e.1 < limit).collect();
+    assert!(got.len().abs_diff(want.len()) <= 1, "periodos de PWM: nuevo {got:?} / viejo {want:?}");
+    for (g, w) in got.iter().zip(&want) {
+        assert!(g.0 == w.0 && g.2 == w.2 && g.1.abs_diff(w.1) <= 1, "periodo {w:?} del viejo y {g:?} del nuevo");
+    }
+}

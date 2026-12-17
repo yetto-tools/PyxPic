@@ -38,6 +38,7 @@ fn run(src: &str, cycles: u64) -> Sim {
     let (_, c) = build(src);
     let mut s = Sim::new(&c.image);
     s.run_until(cycles, |_| false);
+    common::same_engine_events(&c.image, &s);
     s
 }
 
