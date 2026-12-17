@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -60,6 +62,7 @@ fn run(src: &str, input: &[u8]) -> (Machine<'static>, Compiled, Sim) {
         s.uart_feed(*b, 3_000 + i as u64 * (FRAME + 400), true);
     }
     s.run_until(80_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     for g in m.globals.iter().filter(|g| !g.is_const) {
         assert_eq!(pic_global(&c, &s, &g.name), mach.global(&g.name).unwrap(), "global {}", g.name);
@@ -175,6 +178,7 @@ fn an_overrun_while_waiting_is_cleared_and_the_line_in_progress_restarts_instead
         s.uart_feed(*b, 40_000 + i as u64 * 2_000, true); // despues de terminar de transmitir
     }
     s.run_until(500_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted, "read_line no se queda colgada tras un desbordamiento");
     assert_eq!(pic_global(&c, &s, "n"), 2);
     assert_eq!(pic_array(&c, &s, "buf")[..2], *b"cd");

@@ -103,3 +103,51 @@ pub fn same_pin_trace(img: &Image, pins: &[(char, u8)], cap: u64, main_pc: Optio
         assert_eq!(n, o, "pin {:?}: eventos (ciclo, nivel) del motor nuevo y del viejo", pins[i]);
     }
 }
+
+/// El programa del simulador viejo (`old`, ya terminado) con la misma entrada de UART en el motor nuevo: los caracteres que se dieron a `uart_feed` llegan como **formas de onda
+/// por el pin RX** (RC7). Los dos transmiten los mismos bytes (el nuevo por el pin TX, con el inicio de cada trama a ±2 ciclos del viejo) y dejan la misma RAM de propósito general.
+pub fn same_uart(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str]) {
+    let img = &c.image;
+    use pyxpic_sim::lines::Lines;
+    use pyxpic_sim::SimTime;
+    let mut n = new_engine(img);
+    n.sys.set_clock_hz(u64::from(old.fosc_hz));
+    let tcy = n.sys.tcy_ps();
+    let brgh = old.read(0x98) >> 2 & 1;
+    let brg16 = old.read(0x187) >> 3 & 1;
+    let rx9 = old.read(0x18) >> 6 & 1 != 0;
+    let spbrg = if brg16 == 1 { u64::from(old.read(0x9A)) << 8 | u64::from(old.read(0x99)) } else { u64::from(old.read(0x99)) };
+    let div = match (brg16, brgh) {
+        (0, 0) => 64,
+        (1, 1) => 4,
+        _ => 16,
+    };
+    let bit_ps = div * (spbrg + 1) * (tcy / 4);
+    let nbits = if rx9 { 11 } else { 10 };
+    let mut free_at = 1u64; // los caracteres no se pueden solapar en un cable: si el viejo los daba más juntos que una trama, se retrasan
+    for &(byte, ok, at, bit9) in &old.uart_feeds {
+        let start = (at * tcy).saturating_sub(nbits * bit_ps).max(free_at);
+        free_at = start + (nbits + 1) * bit_ps;
+        for (t, l) in Lines::frame(SimTime(start), bit_ps as f64, byte, rx9.then_some(bit9), ok) {
+            n.sys.lines.drive_pin('C', 7, t, Some(l));
+        }
+    }
+    let budget = old.cycles * 2 + 20_000;
+    assert!(n.run_until(budget, |s| s.halted()), "el motor nuevo no terminó (UART) en {budget} ciclos (el viejo en {})", old.cycles);
+    let sent: Vec<u8> = n.sys.lines.tx_log.iter().map(|e| e.0).collect();
+    let want: Vec<u8> = old.uart_tx.iter().map(|t| t.0).collect();
+    assert_eq!(sent, want, "bytes transmitidos: nuevo / viejo");
+    for (i, (&(_, _, start), &(_, cyc))) in n.sys.lines.tx_log.iter().zip(&old.uart_tx).enumerate() {
+        let new_cycle = start.0 / tcy;
+        // el transmisor real empieza la trama en el siguiente pulso del generador de baudios (hasta un bit después de cargar TSR); el viejo cuenta desde la carga
+        let tol = bit_ps / tcy + 2;
+        assert!(new_cycle.abs_diff(cyc) <= tol, "byte {i}: la trama empieza en el ciclo {new_cycle} (nuevo) y {cyc} (viejo), más de {tol} de diferencia");
+    }
+    // los globales del programa (menos los que cuentan vueltas de espera, que dependen del tiempo)
+    for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+        for k in 0..(g.ty.bits().max(8) as usize / 8) {
+            let a = g.addr as usize + k;
+            assert_eq!(n.read(a), old.read(a), "global {} (byte {k}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+        }
+    }
+}

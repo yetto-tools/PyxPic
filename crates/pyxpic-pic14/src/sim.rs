@@ -106,6 +106,8 @@ pub struct Sim {
     pub uart_tx9: Vec<bool>,
     pub uart_violations: Vec<String>,
     uart_rx_pending: std::collections::VecDeque<(u64, u8, bool, bool)>,
+    /// Cada caracter que se dio a `uart_feed`/`uart_feed9`: (byte, trama correcta, ciclo en que termina su parada, noveno bit). Solo registro, para repetir la entrada en otro motor.
+    pub uart_feeds: Vec<(u8, bool, u64, bool)>,
     uart_fifo: std::collections::VecDeque<(u8, bool, bool)>,
     uart_txreg: Option<(u8, u64)>,
     uart_txreg9: bool,
@@ -183,6 +185,7 @@ impl Sim {
             uart_txreg9: false,
             uart_violations: Vec::new(),
             uart_rx_pending: Default::default(),
+            uart_feeds: Vec::new(),
             uart_fifo: Default::default(),
             uart_txreg: None,
             uart_tsr_left: 0,
@@ -920,11 +923,13 @@ impl Sim {
     /// Da un caracter al receptor: `complete_at` es el ciclo en que termina su bit de parada; `framing_ok = false` simula una
     /// trama sin bit de parada.
     pub fn uart_feed(&mut self, byte: u8, complete_at: u64, framing_ok: bool) {
+        self.uart_feeds.push((byte, framing_ok, complete_at, false));
         self.uart_rx_pending.push_back((complete_at, byte, framing_ok, false));
     }
 
     /// Como `uart_feed` con el noveno bit del caracter (solo se ve con RX9 = 1).
     pub fn uart_feed9(&mut self, byte: u8, bit9: bool, complete_at: u64) {
+        self.uart_feeds.push((byte, true, complete_at, bit9));
         self.uart_rx_pending.push_back((complete_at, byte, true, bit9));
     }
 

@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -52,6 +54,7 @@ fn start_sets_tx9_and_rx9_and_the_frame_has_eleven_bits() {
     let (_, c) = build(&format!("{}def main() -> None:\n    UART.start(baud=9600, bits=9)\n    UART.write9(0x1A5)\n    UART.write9(0x0FF)\n    while UART.sending():\n        pass\n", head()));
     let mut s = sim_for(&c);
     s.run_until(200_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert_eq!(s.read(0x98) & 0x64, 0x64); // TXSTA: TX9, TXEN, BRGH
     assert_eq!(s.read(0x18) & 0xD0, 0xD0); // RCSTA: SPEN, RX9, CREN
     assert_eq!(sent9(&s), vec![0x1A5, 0x0FF]);
@@ -82,6 +85,7 @@ fn write9_matches_the_reference_interpreter_for_every_edge_value() {
     mach.run_main().unwrap();
     let mut s = sim_for(&c);
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     assert_eq!(sent9(&s), vec![0, 1, 255, 256, 257, 511, 0x1AB]);
     assert_eq!(sent9(&s), mach.uart_tx9);
@@ -99,6 +103,7 @@ fn only_bit_8_of_the_value_is_the_ninth_bit_and_higher_bits_are_ignored() {
     mach.run_main().unwrap();
     let mut s = sim_for(&c);
     s.run_until(500_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert_eq!(sent9(&s), vec![0x1FF, 0x000]);
     assert_eq!(sent9(&s), mach.uart_tx9);
 }
@@ -113,6 +118,7 @@ fn read9_pairs_each_character_with_its_own_ninth_bit() {
     s.uart_feed9(0x11, false, 1_500);
     s.uart_feed9(0x22, true, 3_000);
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     // el tercero no llega: recv9 con el FIFO vacio es un uso incorrecto que el simulador registra
     let g = |n: &str| c.globals.iter().find(|g| g.name == n).map(|g| s.read(g.addr as usize) as u16 | (s.read(g.addr as usize + 1) as u16) << 8).unwrap();
     assert_eq!((g("a"), g("b")), (0x011, 0x122));
@@ -138,6 +144,7 @@ fn an_echo_of_nine_bit_characters_matches_the_interpreter() {
         s.uart_feed9(*v as u8, v & 0x100 != 0, 3_000 + i as u64 * 4_000);
     }
     s.run_until(5_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     assert_eq!(sent9(&s), vec![0x100, 0x0FF, 0x155, 0x0AA]);
     assert_eq!(sent9(&s), mach.uart_tx9);
@@ -152,6 +159,7 @@ fn rx_ready_sees_nine_bit_characters_and_overrun_works_the_same() {
         s.uart_feed9(*v as u8, v & 0x100 != 0, 1_500 + i as u64 * 1_000);
     }
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     let at = |n: &str| c.globals.iter().find(|g| g.name == n).unwrap().addr as usize;
     assert_eq!(s.read(at("over")), 1);
     assert_eq!(s.read(at("got")) as u16 | (s.read(at("got") + 1) as u16) << 8, 0x101);

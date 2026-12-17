@@ -8,6 +8,8 @@ use pyxpic_frontend::ast::{FKind, FSpec};
 use pyxpic_frontend::{analyze, format_uint};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -48,6 +50,7 @@ fn sent(ty: &str, values: &[u16], template: &str) -> Vec<u8> {
     let mut s = Sim::new(&c.image);
     s.fosc_hz = FOSC;
     s.run_until(80_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     let got: Vec<u8> = s.uart_tx.iter().map(|t| t.0).collect();
     assert_eq!(got, mach.uart_tx, "simulador e interprete deben coincidir");
@@ -142,6 +145,7 @@ fn constant_fields_are_resolved_at_compile_time() {
     let mut s = Sim::new(&c.image);
     s.fosc_hz = FOSC;
     s.run_until(8_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert_eq!(s.uart_tx.iter().map(|t| t.0).collect::<Vec<_>>(), b"X=1234 04D2");
 }
 

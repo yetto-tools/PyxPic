@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -43,6 +45,7 @@ fn sent(body: &str, extra: &str) -> Vec<u8> {
     let mut s = Sim::new(&c.image);
     s.fosc_hz = FOSC;
     s.run_until(8_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     let got: Vec<u8> = s.uart_tx.iter().map(|t| t.0).collect();
     assert_eq!(got, mach.uart_tx, "simulador e interprete deben coincidir");

@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -68,6 +70,7 @@ fn the_measured_baud_rate_is_the_requested_one_within_the_reported_error() {
         assert!(rep.error_pct.abs() <= 2.0, "{fosc} Hz, {baud}: error {:+.2} %", rep.error_pct);
         let mut s = sim_for(&c, fosc);
         s.run_until(5_000_000, |s| s.halted);
+        common::same_uart(&c, &s, &[]);
         assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
         assert_eq!(s.uart_tx.iter().map(|t| t.0).collect::<Vec<_>>(), vec![65, 66, 67]);
         // entre dos bytes seguidos pasa una trama: los baudios medidos salen de los ciclos, no de la configuracion
@@ -131,6 +134,7 @@ fn write_waits_for_the_transmitter_and_every_byte_goes_out_in_order() {
     mach.run_main().unwrap();
     let mut s = sim_for(&c, 4_000_000);
     s.run_until(5_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     let got: Vec<u8> = s.uart_tx.iter().map(|t| t.0).collect();
     assert_eq!(got, (48..56).collect::<Vec<u8>>());
     assert_eq!(got, mach.uart_tx);
@@ -147,6 +151,7 @@ fn send_without_waiting_loses_a_byte_and_the_simulator_says_so() {
     let (_, c) = build(&src);
     let mut s = sim_for(&c, 4_000_000);
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.uart_violations.iter().any(|v| v.contains("TXREG escrito antes")), "{:?}", s.uart_violations);
     assert_eq!(s.uart_tx.iter().map(|t| t.0).collect::<Vec<_>>(), vec![1, 3]);
 }
@@ -202,6 +207,7 @@ fn an_echo_matches_the_reference_interpreter() {
         s.uart_feed(*b, 3_000 + i as u64 * 4_000, true);
     }
     s.run_until(5_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert!(s.halted && s.uart_violations.is_empty(), "{:?}", s.uart_violations);
     let got: Vec<u8> = s.uart_tx.iter().map(|t| t.0).collect();
     assert_eq!(got, vec![11, 21, 31, 41, 251]);
@@ -218,6 +224,7 @@ fn rx_ready_and_recv_read_without_blocking() {
     let mut s = sim_for(&c, 4_000_000);
     s.uart_feed(77, 2_000, true);
     s.run_until(100_000, |s| s.halted);
+    common::same_uart(&c, &s, &["idle"]);
     assert_eq!(global(&c, &s, "got"), 77);
     assert!(global(&c, &s, "idle") > 0, "esperaba sondeando hasta que llego el byte");
     assert!(s.uart_violations.is_empty(), "{:?}", s.uart_violations);
@@ -233,6 +240,7 @@ fn the_receive_fifo_holds_two_characters_and_a_third_is_an_overrun() {
         s.uart_feed(*b, 1_500 + i as u64 * 1_000, true);
     }
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert_eq!((global(&c, &s, "a"), global(&c, &s, "b")), (1, 2)); // el tercero se perdio
     assert_eq!((global(&c, &s, "over"), global(&c, &s, "after")), (1, 0));
     assert!(s.uart_violations.is_empty(), "{:?}", s.uart_violations);
@@ -246,6 +254,7 @@ fn a_framing_error_belongs_to_the_character_it_arrived_with() {
     s.uart_feed(0x55, 1_500, false); // sin bit de parada
     s.uart_feed(0x66, 2_500, true);
     s.run_until(2_000_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     // FERR se lee antes que RCREG y vale para el primer caracter sin leer
     assert_eq!((global(&c, &s, "f1"), global(&c, &s, "x"), global(&c, &s, "f2"), global(&c, &s, "y")), (1, 0x55, 0, 0x66));
 }
@@ -268,6 +277,7 @@ fn a_discarded_read_still_pops_the_fifo() {
     s.uart_feed(1, 2_000, true);
     s.uart_feed(2, 9_000, true);
     s.run_until(200_000, |s| s.halted);
+    common::same_uart(&c, &s, &[]);
     assert_eq!(global(&c, &s, "last"), 2);
 }
 
