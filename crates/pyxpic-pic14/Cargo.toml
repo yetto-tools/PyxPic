@@ -9,5 +9,6 @@ description = "PyxPic PIC14 (PIC16 classic) backend: instruction set model, enco
 pyxpic-ir = { path = "../pyxpic-ir" }
 pyxpic-device = { path = "../pyxpic-device" }
 pyxpic-frontend = { path = "../pyxpic-frontend" }
+pyxpic-simapi = { path = "../pyxpic-simapi" }
 
 [dev-dependencies]

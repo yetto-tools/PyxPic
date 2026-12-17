@@ -15,6 +15,7 @@
 //!
 //! No depende de `pyxpic-pic14`: es una implementación independiente que se compara con el simulador viejo en `pyxpic-sim-conformance`.
 
+pub mod adapter;
 pub mod adc;
 pub mod analog;
 pub mod bus;

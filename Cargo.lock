@@ -280,6 +280,7 @@ dependencies = [
  "pyxpic-device",
  "pyxpic-frontend",
  "pyxpic-ir",
+ "pyxpic-simapi",
 ]
 
 [[package]]
@@ -287,6 +288,7 @@ name = "pyxpic-sim"
 version = "0.1.0"
 dependencies = [
  "pyxpic-device",
+ "pyxpic-simapi",
 ]
 
 [[package]]
@@ -294,10 +296,17 @@ name = "pyxpic-sim-conformance"
 version = "0.1.0"
 dependencies = [
  "pyxpic-device",
+ "pyxpic-frontend",
+ "pyxpic-ir",
  "pyxpic-pic14",
  "pyxpic-sim",
+ "pyxpic-simapi",
  "serde_json",
 ]
+
+[[package]]
+name = "pyxpic-simapi"
+version = "0.1.0"
 
 [[package]]
 name = "quote"

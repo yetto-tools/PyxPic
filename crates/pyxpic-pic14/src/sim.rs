@@ -1055,3 +1055,39 @@ impl Sim {
         stop(self)
     }
 }
+
+impl pyxpic_simapi::SimApi for Sim {
+    fn read(&self, addr: usize) -> u8 {
+        Sim::read(self, addr)
+    }
+    fn write(&mut self, addr: usize, v: u8) {
+        Sim::write(self, addr, v)
+    }
+    fn step(&mut self) -> bool {
+        Sim::step(self)
+    }
+    fn halted(&self) -> bool {
+        self.halted
+    }
+    fn cycles(&self) -> u64 {
+        self.cycles
+    }
+    fn pc(&self) -> u16 {
+        self.pc
+    }
+    fn w(&self) -> u8 {
+        self.w
+    }
+}
+
+impl pyxpic_simapi::PinApi for Sim {
+    fn set_input(&mut self, port: char, bit: u8, level: Option<bool>) {
+        Sim::set_input(self, port, bit, level)
+    }
+    fn schedule_input(&mut self, cycle: u64, port: char, bit: u8, level: Option<bool>) {
+        Sim::schedule_input(self, cycle, port, bit, level)
+    }
+    fn pin_level(&self, port: char, bit: u8) -> bool {
+        Sim::pin_level(self, port, bit)
+    }
+}

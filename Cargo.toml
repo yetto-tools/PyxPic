@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pyxpic-frontend", "crates/pyxpic-ir", "crates/pyxpic-device", "crates/pyxpic-dfp", "crates/pyxpic-pic14", "crates/pyxpic-sim", "crates/pyxpic-sim-conformance", "crates/pyxpic-c", "crates/pyxpic-cli"]
+members = ["crates/pyxpic-frontend", "crates/pyxpic-ir", "crates/pyxpic-device", "crates/pyxpic-dfp", "crates/pyxpic-pic14", "crates/pyxpic-simapi", "crates/pyxpic-sim", "crates/pyxpic-sim-conformance", "crates/pyxpic-c", "crates/pyxpic-cli"]
 
 [workspace.package]
 version = "0.1.0"

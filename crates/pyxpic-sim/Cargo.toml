@@ -7,3 +7,4 @@ description = "PyxPic simulator engine: bus driven by device data, per-family co
 
 [dependencies]
 pyxpic-device = { path = "../pyxpic-device" }
+pyxpic-simapi = { path = "../pyxpic-simapi" }

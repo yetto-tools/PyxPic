@@ -8,6 +8,9 @@ publish = false
 
 [dev-dependencies]
 pyxpic-sim = { path = "../pyxpic-sim" }
+pyxpic-simapi = { path = "../pyxpic-simapi" }
 pyxpic-pic14 = { path = "../pyxpic-pic14" }
 pyxpic-device = { path = "../pyxpic-device" }
 serde_json = "1"
+pyxpic-frontend = { path = "../pyxpic-frontend" }
+pyxpic-ir = { path = "../pyxpic-ir" }

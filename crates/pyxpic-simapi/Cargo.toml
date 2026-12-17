@@ -1,0 +1,8 @@
+[package]
+name = "pyxpic-simapi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The common interface of the PyxPic simulators (the frozen pyxpic-pic14 reference and the pyxpic-sim engine), so one test can run on either"
+
+[dependencies]
