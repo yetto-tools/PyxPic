@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -35,6 +37,7 @@ fn run(src: &str, miso: &[u8]) -> (Compiled, Sim) {
     let mut s = Sim::new(&c.image);
     s.spi.miso.extend(miso);
     s.run_until(100_000, |_| false);
+    common::same_spi(&c, &s, miso, false, &[]);
     (c, s)
 }
 
@@ -140,6 +143,7 @@ fn the_loopback_example_lights_the_led_only_with_the_wire() {
         let mut s = Sim::new(&c.image);
         s.spi.loopback = wire;
         s.run_until(20_000, |_| false);
+        common::same_spi(&c, &s, &[], wire, &[]);
         assert!(s.spi.violations.is_empty(), "{:?}", s.spi.violations);
         assert_eq!(s.spi.mosi.first(), Some(&0));
         // sin cable SDI se lee 0xFF, distinto del 0 enviado

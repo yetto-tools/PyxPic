@@ -388,3 +388,70 @@ pub fn same_i2c(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str])
         }
     }
 }
+
+// ------------------------------------------------------------------------------------------------ SPI
+/// El programa del simulador viejo (`old`, con `miso` o `loopback` ya consumidos) en el motor nuevo con un **esclavo SPI simulado paso a paso**: tras cada instrucción mira los flancos nuevos de
+/// SCK y SDO; al empezar un intercambio pone en SDI, bit a bit, el siguiente byte de `miso` (0xFF si se acaba), o copia SDO en SDI con `loopback`. Los bytes que el maestro envió (decodificados
+/// de las formas de onda de SCK y SDO según CKP y CKE) son los `old.spi.mosi`, y los globales coinciden. Corre los mismos ciclos que el viejo.
+pub fn same_spi(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, miso: &[u8], loopback: bool, ignore: &[&str]) {
+    let mut n = new_engine(&c.image);
+    n.sys.set_clock_hz(u64::from(old.fosc_hz));
+    let tcy = n.sys.tcy_ps();
+    let mut queue: VecDeque<u8> = miso.iter().copied().collect();
+    let (mut seen_sck, mut seen_sdo, mut in_exchange_edges) = (0usize, 0usize, 0usize);
+    while n.cycles() < old.cycles && !n.halted() {
+        n.step();
+        if loopback {
+            let new: Vec<_> = n.sys.lines.spi_sdo_out[seen_sdo..].to_vec();
+            for (t, l) in new {
+                n.sys.lines.drive_pin('C', 4, t, Some(l));
+            }
+        }
+        seen_sdo = n.sys.lines.spi_sdo_out.len();
+        while seen_sck < n.sys.lines.spi_sck_out.len() {
+            let (t, _) = n.sys.lines.spi_sck_out[seen_sck];
+            seen_sck += 1;
+            if in_exchange_edges == 0 && !loopback {
+                let rate = n.sys.bus.peek(0x14) & 3;
+                let tb = tcy * [1, 4, 16, 16][usize::from(rate)];
+                let cke = n.sys.bus.peek(0x94) >> 6 & 1 != 0;
+                let t0 = if cke { t.0.saturating_sub(tb / 2) } else { t.0 };
+                let byte = queue.pop_front().unwrap_or(0xFF);
+                for i in 0..8u64 {
+                    n.sys.lines.drive_pin('C', 4, SimTime(t0 + i * tb), Some(byte >> (7 - i) & 1 != 0));
+                }
+            }
+            in_exchange_edges = (in_exchange_edges + 1) % 16;
+        }
+    }
+    // decodificar lo que el maestro sacó
+    let ckp = n.sys.bus.peek(0x14) >> 4 & 1 != 0;
+    let cke = n.sys.bus.peek(0x94) >> 6 & 1 != 0;
+    let sample_level = if cke { !ckp } else { ckp };
+    let (sck, sdo) = (&n.sys.lines.spi_sck_out, &n.sys.lines.spi_sdo_out);
+    let lvl = |t: SimTime| match sdo.partition_point(|e| e.0 <= t) {
+        0 => false,
+        k => sdo[k - 1].1,
+    };
+    let (mut sent, mut byte, mut bits) = (Vec::new(), 0u8, 0);
+    for e in sck.iter().filter(|e| e.1 == sample_level) {
+        byte = byte << 1 | lvl(e.0) as u8;
+        bits += 1;
+        if bits == 8 {
+            sent.push(byte);
+            byte = 0;
+            bits = 0;
+        }
+    }
+    let k = sent.len().min(old.spi.mosi.len());
+    assert!(sent.len().abs_diff(old.spi.mosi.len()) <= 1, "bytes enviados: nuevo {sent:?} / viejo {:?}", old.spi.mosi);
+    assert_eq!(sent[..k], old.spi.mosi[..k], "bytes enviados (nuevo / viejo)");
+    if old.halted || sent.len() == old.spi.mosi.len() {
+        for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+            for kb in 0..(g.ty.bits().max(8) as usize / 8) {
+                let a = g.addr as usize + kb;
+                assert_eq!(n.read(a), old.read(a), "global {} (byte {kb}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+            }
+        }
+    }
+}
