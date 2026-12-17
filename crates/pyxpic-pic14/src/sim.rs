@@ -1090,4 +1090,7 @@ impl pyxpic_simapi::PinApi for Sim {
     fn pin_level(&self, port: char, bit: u8) -> bool {
         Sim::pin_level(self, port, bit)
     }
+    fn pin(&self, port: char, bit: u8) -> Option<bool> {
+        Sim::pin(self, port, bit)
+    }
 }

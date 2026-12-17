@@ -8,6 +8,8 @@ use pyxpic_frontend::analyze;
 use pyxpic_frontend::text::{parse, TextOp};
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -198,6 +200,7 @@ fn cycles(func: &str, text: &[u8]) -> u64 {
     let sets: String = text.iter().enumerate().map(|(i, b)| format!("    buf[{i}] = {b}\n")).collect();
     let src = format!("{HEAD}from pyxpic.periph.gpio import RD0\nbuf: uint8[16]\nerr: bool = False\nv: uint16 = 0\n\n\ndef main() -> None:\n    global err, v\n    RD0.output()\n{sets}    RD0.on()\n    v = {func}(buf, {}, err)\n    RD0.off()\n", text.len());
     let (_, c) = build(&src);
+    common::same_pin_trace(&c.image, &[('D', 0)], 1_000_000, None, &[]);
     let mut s = Sim::new(&c.image);
     let (mut up, mut down, mut last) = (None, None, None);
     while !s.halted && s.cycles < 1_000_000 {

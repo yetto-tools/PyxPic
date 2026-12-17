@@ -6,6 +6,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -119,6 +121,7 @@ fn the_lookup_costs_the_same_with_every_index() {
     let measure = |idx: u8| -> u64 {
         let src = format!("{HEAD}from pyxpic.periph.gpio import RD0\nT: Rom[u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9]\nv: u8 = 0\nk: u8 = {idx}\ndef main() -> None:\n    global v\n    RD0.output()\n    RD0.on()\n    v = T[k]\n    RD0.off()\n");
         let (_, c) = build(&src);
+        common::same_pin_trace(&c.image, &[('D', 0)], 100_000, None, &[]);
         let mut s = Sim::new(&c.image);
         let (mut up, mut down, mut last) = (None, None, None);
         while !s.halted && s.cycles < 100_000 {

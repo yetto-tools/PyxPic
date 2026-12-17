@@ -47,4 +47,6 @@ pub trait PinApi: SimApi {
     fn schedule_input(&mut self, cycle: u64, port: char, bit: u8, level: Option<bool>);
     /// El nivel real del pin.
     fn pin_level(&self, port: char, bit: u8) -> bool;
+    /// Lo que el chip impulsa en el pin: `Some(nivel)` si es salida, `None` si está en alta impedancia.
+    fn pin(&self, port: char, bit: u8) -> Option<bool>;
 }

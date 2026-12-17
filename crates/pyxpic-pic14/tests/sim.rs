@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use pyxpic_device::DevicePack;
 use pyxpic_pic14::samples::{self, BLINK_CONFIG1, BLINK_CONFIG2, CONFIG1, CONFIG2};
+mod common;
+
 use pyxpic_pic14::sim::{Sim, STATUS};
 use pyxpic_pic14::{
     Dest::{F, W},
@@ -194,6 +196,7 @@ fn sleep_halts_and_erased_flash_is_addlw_ff() {
 
 /// Eventos del pin RD0: (ciclo, nivel) cada vez que cambia su estado excitado.
 fn rd0_events(img: &Image, want: usize) -> Vec<(u64, bool)> {
+    common::same_pin_trace(img, &[('D', 0)], 700_000, None, &[]);
     let mut s = Sim::new(img);
     let mut events: Vec<(u64, bool)> = Vec::new();
     let mut last = s.pin('D', 0);

@@ -69,4 +69,9 @@ impl PinApi for Pic14Adapter {
     fn pin_level(&self, port: char, bit: u8) -> bool {
         self.sys.lines.pin_level(port, bit)
     }
+
+    fn pin(&self, port: char, bit: u8) -> Option<bool> {
+        let i = crate::lines::pin_index(port, bit);
+        self.sys.lines.pin_out.get(i).and_then(|h| h.last()).and_then(|e| e.1)
+    }
 }

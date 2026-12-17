@@ -8,7 +8,7 @@ use pyxpic_pic14::hex::Image;
 use pyxpic_pic14::sim::Sim;
 use pyxpic_sim::adapter::Pic14Adapter;
 use pyxpic_sim::{Fill, System};
-use pyxpic_simapi::SimApi;
+use pyxpic_simapi::{PinApi, SimApi};
 
 /// Rangos de RAM de propósito general del PIC16F887 (sin la zona común, que se refleja).
 const GPR: [(usize, usize); 4] = [(0x20, 0x6F), (0xA0, 0xEF), (0x120, 0x16F), (0x1A0, 0x1EF)];
@@ -58,5 +58,48 @@ pub fn same_on_new_engine_with(img: &Image, old: &Sim, main_pc: Option<u32>, inp
         for i in a..=b {
             assert_eq!(n.read(i), old.read(i), "RAM {i:#05x}: nuevo {:#04x}, viejo {:#04x}", n.read(i), old.read(i));
         }
+    }
+}
+
+/// Los cambios de lo que el chip impulsa en cada pin de `pins`, sondeados tras cada instrucción: por pin, (ciclo, nivel) con `None` = alta impedancia. Al llegar a `main_pc` aplica `inject`
+/// (escrituras de `PORTx` = niveles de pin; otras direcciones se escriben tal cual). Sirve a los dos motores.
+fn pin_trace<S: SimApi + PinApi>(mut s: S, pins: &[(char, u8)], cap: u64, main_pc: Option<u32>, inject: &[(u16, u8)], drive: impl Fn(&mut S, u16, u8)) -> Vec<Vec<(u64, Option<bool>)>> {
+    let mut last: Vec<Option<bool>> = vec![None; pins.len()];
+    let mut out = vec![Vec::new(); pins.len()];
+    let mut injected = main_pc.is_none();
+    while !s.halted() && s.cycles() < cap {
+        if !injected && Some(u32::from(s.pc())) == main_pc {
+            for &(a, v) in inject {
+                drive(&mut s, a, v);
+            }
+            injected = true;
+        }
+        s.step();
+        for (i, &(p, b)) in pins.iter().enumerate() {
+            let now = PinApi::pin(&s, p, b);
+            if now != last[i] {
+                out[i].push((s.cycles(), now));
+                last[i] = now;
+            }
+        }
+    }
+    out
+}
+
+/// Los dos motores, con el mismo programa, mueven los pines en los mismos ciclos y a los mismos niveles.
+pub fn same_pin_trace(img: &Image, pins: &[(char, u8)], cap: u64, main_pc: Option<u32>, inject: &[(u16, u8)]) {
+    let old = pin_trace(Sim::new(img), pins, cap, main_pc, inject, |s, a, v| s.write(a as usize, v));
+    let new = pin_trace(new_engine(img), pins, cap, main_pc, inject, |s, a, v| {
+        if (0x05..=0x09).contains(&a) {
+            let now = s.sys.cpu.time;
+            for bit in 0..8u8 {
+                s.sys.lines.drive_pin((b'A' + (a - 5) as u8) as char, bit, now, Some(v >> bit & 1 != 0));
+            }
+        } else {
+            s.write(a as usize, v);
+        }
+    });
+    for (i, (o, n)) in old.iter().zip(&new).enumerate() {
+        assert_eq!(n, o, "pin {:?}: eventos (ciclo, nivel) del motor nuevo y del viejo", pins[i]);
     }
 }

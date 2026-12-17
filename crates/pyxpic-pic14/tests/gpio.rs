@@ -8,6 +8,8 @@ use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::{CodegenError, Compiled, Options};
 use pyxpic_pic14::compile;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 
 fn pack_target() -> TargetProfile {
@@ -37,7 +39,17 @@ fn ir_trace<'m>(m: &'m Module, inputs: &[(&str, bool)]) -> (Vec<(String, bool)>,
 /// Eventos del simulador PIC14: se sondean los pines tras cada instruccion con la misma regla.
 /// `inject` = (pc de main, valor de PORT a escribir al entrar a main) para emular entradas externas.
 fn pic_trace(m: &Module, c: &Compiled, inject: Option<&[(u8, u8)]>) -> (Vec<(String, bool)>, Sim) {
+    pic_trace_opts(m, c, inject, true)
+}
+
+/// `dual` = comprobar además que el motor nuevo mueve los pines igual.
+fn pic_trace_opts(m: &Module, c: &Compiled, inject: Option<&[(u8, u8)]>, dual: bool) -> (Vec<(String, bool)>, Sim) {
     let main_addr = c.functions.iter().find(|(n, _)| n == "main").unwrap().1;
+    let pins: Vec<(char, u8)> = m.pins.iter().map(|p| (p.port, p.bit)).collect();
+    let inj: Vec<(u16, u8)> = inject.unwrap_or(&[]).iter().map(|&(a, v)| (u16::from(a), v)).collect();
+    if dual {
+        common::same_pin_trace(&c.image, &pins, 50_000_000, inject.map(|_| u32::from(main_addr)), &inj);
+    }
     let mut s = Sim::new(&c.image);
     let mut last: Vec<Option<bool>> = vec![None; m.pins.len()];
     let mut events = Vec::new();
@@ -67,9 +79,13 @@ fn pic_trace(m: &Module, c: &Compiled, inject: Option<&[(u8, u8)]>) -> (Vec<(Str
 }
 
 fn same_trace(src: &str) -> Vec<(String, bool)> {
+    same_trace_opts(src, true)
+}
+
+fn same_trace_opts(src: &str, dual: bool) -> Vec<(String, bool)> {
     let (m, c) = build(src);
     let (want, _) = ir_trace(&m, &[]);
-    let (got, _) = pic_trace(&m, &c, None);
+    let (got, _) = pic_trace_opts(&m, &c, None, dual);
     assert_eq!(got, want, "trazas distintas en:\n{src}\n{}", c.listing);
     got
 }
@@ -89,9 +105,12 @@ fn toggling_and_writing_pins_matches_the_oracle() {
 #[test]
 fn direction_changes_are_traced_too() {
     // salida -> entrada -> salida: al volver a ser salida reaparece el nivel del latch
-    same_trace(
+    // Solo con el motor viejo (laguna L31): `toggle` sobre un pin que es entrada hace lectura-modificación-escritura sobre el nivel del PIN, que flotante lee 0
+    // (indeterminado en el silicio); el viejo leía el latch. El motor nuevo da el resultado del silicio para un pin sin señal ni pull-up.
+    same_trace_opts(
         "from pyxpic.periph.gpio import RC3\n\
          def main() -> None:\n    RC3.output()\n    RC3.on()\n    RC3.input()\n    RC3.toggle()\n    RC3.output()\n    RC3.toggle()\n",
+        false,
     );
 }
 
