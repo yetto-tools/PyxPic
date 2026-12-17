@@ -8,6 +8,8 @@ use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::{Compiled, Options};
 use pyxpic_pic14::compile;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 
 fn pack_target(pack: &str) -> TargetProfile {
@@ -62,6 +64,7 @@ fn differential(src: &str, inputs: &[(u16, u8)]) -> (Machine<'static>, Sim, Comp
     mach.run_main().unwrap();
     s.run_until(2_000_000, |s| s.halted);
     assert!(s.halted, "el programa no termino");
+    common::same_on_new_engine_with(&c.image, &s, Some(main), inputs);
     for g in c.globals.iter().filter(|g| !g.is_const) {
         let n = g.ty.bits() as usize / 8;
         let v: i128 = (0..n).map(|i| (s.read(g.addr as usize + i) as i128) << (8 * i)).sum();
@@ -98,6 +101,7 @@ fn port_input_and_output_make_every_analog_pin_of_the_port_digital() {
     s.write(0x189, 0x3F);
     s.run_until(100_000, |s| s.halted);
     assert!(s.halted);
+    common::same_on_new_engine(&c.image, &s);
     assert_eq!(s.read(0x189), 0x00, "ANSELH");
     assert_eq!(s.read(0x86), 0xFF, "TRISB");
     // y el codigo del programa vuelve al banco 0
@@ -112,6 +116,7 @@ fn a_full_mask_is_a_plain_write_and_a_port_can_share_pins_with_single_pin_calls(
     let mut s = Sim::new(&c.image);
     s.run_until(100_000, |s| s.halted);
     assert!(s.halted);
+    common::same_on_new_engine(&c.image, &s);
     assert_eq!(s.read(0x08), 0xF1, "PORTD: 0xF0 del puerto y RD0 encendido");
     // 0xFF de mascara no lee el puerto: una sola escritura (MOVWF PORTD)
     let (_, c) = build("from pyxpic.device import PIC16F887\nfrom pyxpic.periph.gpio import PORTD\n\ndef main() -> None:\n    PORTD.output()\n    PORTD.write(0xF0, 0xFF)\n", "pic16f887");
@@ -134,6 +139,7 @@ fn the_port_works_on_the_pic16f876a_which_has_no_ansel() {
     let mut s = Sim::new(&c.image);
     s.run_until(100_000, |s| s.halted);
     assert!(s.halted);
+    common::same_on_new_engine(&c.image, &s);
     assert_eq!(s.read(0x05), 0x0A, "PORTA");
     // PORTA del 876A solo tiene RA0-RA5: output() configura esos seis pines y no toca los bits 6 y 7, que no existen
     assert_eq!(s.read(0x85) & 0x3F, 0x00, "TRISA de RA0-RA5");

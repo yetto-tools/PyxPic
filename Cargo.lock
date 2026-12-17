@@ -280,6 +280,7 @@ dependencies = [
  "pyxpic-device",
  "pyxpic-frontend",
  "pyxpic-ir",
+ "pyxpic-sim",
  "pyxpic-simapi",
 ]
 

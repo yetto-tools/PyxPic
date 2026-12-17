@@ -8,6 +8,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -46,6 +48,7 @@ fn same(src: &str) -> (Compiled, Sim) {
     let mut s = Sim::new(&c.image);
     s.run_until(80_000_000, |s| s.halted);
     assert!(s.halted, "el programa no termino");
+    common::same_on_new_engine(&c.image, &s);
     for g in m.globals.iter().filter(|g| !g.is_const) {
         assert_eq!(pic_global(&c, &s, &g.name), mach.global(&g.name).unwrap(), "global {}", g.name);
     }

@@ -3,6 +3,8 @@
 use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -26,6 +28,7 @@ fn differential(body: &str) -> (std::collections::BTreeMap<String, i128>, Compil
     let mut s = Sim::new(&c.image);
     s.run_until(5_000_000, |s| s.halted);
     assert!(s.halted, "el programa no termino\n{src}");
+    common::same_on_new_engine(&c.image, &s);
     let mut out = std::collections::BTreeMap::new();
     for g in c.globals.iter().filter(|g| !g.is_const) {
         let n = g.ty.bits().max(8) as usize / 8;

@@ -4,6 +4,8 @@ use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine, Trap};
 use pyxpic_pic14::codegen::{CodegenError, Compiled, Options};
 use pyxpic_pic14::compile;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 
 fn try_build(src: &str) -> Result<Compiled, CodegenError> {
@@ -19,6 +21,7 @@ fn run(src: &str) -> (Compiled, Sim) {
     let mut s = Sim::new(&c.image);
     s.run_until(10_000_000, |s| s.halted);
     assert!(s.halted, "el programa no termino");
+    common::same_on_new_engine(&c.image, &s);
     (c, s)
 }
 

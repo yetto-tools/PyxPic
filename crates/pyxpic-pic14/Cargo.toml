@@ -12,3 +12,4 @@ pyxpic-frontend = { path = "../pyxpic-frontend" }
 pyxpic-simapi = { path = "../pyxpic-simapi" }
 
 [dev-dependencies]
+pyxpic-sim = { path = "../pyxpic-sim" }

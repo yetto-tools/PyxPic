@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify};
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -30,6 +32,7 @@ fn run(expr: &str) -> u8 {
     let mut s = Sim::new(&c.image);
     s.run_until(100_000, |s| s.halted);
     assert!(s.halted);
+    common::same_on_new_engine(&c.image, &s);
     let g = c.globals.iter().find(|g| g.name == "v").unwrap();
     s.read(g.addr as usize)
 }

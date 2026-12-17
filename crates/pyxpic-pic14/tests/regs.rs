@@ -8,6 +8,8 @@ use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine, Module};
 use pyxpic_pic14::codegen::{Compiled, Options};
 use pyxpic_pic14::compile;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 
 fn pack_target() -> TargetProfile {
@@ -38,6 +40,7 @@ fn differential(src: &str) -> (Machine<'static>, Sim) {
     let mut s = Sim::new(&c.image);
     s.run_until(1_000_000, |s| s.halted);
     assert!(s.halted, "el programa no termino");
+    common::same_on_new_engine(&c.image, &s);
     for g in c.globals.iter().filter(|g| !g.is_const) {
         let n = g.ty.bits() as usize / 8;
         let v: i128 = (0..n).map(|i| (s.read(g.addr as usize + i) as i128) << (8 * i)).sum();
