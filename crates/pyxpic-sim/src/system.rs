@@ -24,6 +24,7 @@ use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::eeprom::Eeprom;
 use crate::eusart::Eusart;
 use crate::lines::Lines;
+use crate::mssp::Mssp;
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::time::SimTime;
 
@@ -181,6 +182,11 @@ impl System {
         if bus.bit_of("SPEN").is_some() {
             if let Some(u) = Eusart::new(&bus) {
                 periph.push(Box::new(u));
+            }
+        }
+        if bus.bit_of("SSPEN").is_some() {
+            if let Some(m) = Mssp::new(&bus) {
+                periph.push(Box::new(m));
             }
         }
         if bus.bit_of("WREN").is_some() {
@@ -419,7 +425,8 @@ impl System {
         self.irq_since = if pending { self.irq_since.or(Some(now)) } else { None };
     }
 
-    fn tcy_ps(&self) -> u64 {
+    /// Duración de un ciclo de instrucción (4 · Tosc) en picosegundos.
+    pub fn tcy_ps(&self) -> u64 {
         4 * self.cpu.tosc_ps
     }
 

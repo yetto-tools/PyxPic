@@ -5,6 +5,14 @@
 
 use crate::time::SimTime;
 
+/// Un pin de entrada del SPI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpiPin {
+    Sdi = 0,
+    Sck = 1,
+    Ss = 2,
+}
+
 #[derive(Default, Debug, Clone)]
 pub struct Lines {
     /// Flancos de la línea TX del EUSART: (hora, nivel nuevo). Antes del primer flanco la línea está en reposo (1).
@@ -20,6 +28,12 @@ pub struct Lines {
     /// Tensión de las referencias internas que ve el ADC (canales 14 y 15): CVREF y la referencia fija.
     pub cvref_v: f64,
     pub fvr_v: f64,
+    /// Lo que el MSSP en modo SPI saca por SCK y SDO (cuando sus TRIS lo permiten): (hora, nivel nuevo).
+    pub spi_sck_out: Vec<(SimTime, bool)>,
+    pub spi_sdo_out: Vec<(SimTime, bool)>,
+    /// SDO flotante (esclavo con SS en alto): (hora, `true` = flotante).
+    pub spi_sdo_z: Vec<(SimTime, bool)>,
+    spi_in: [Vec<(SimTime, bool)>; 3],
     ccp_in: [Vec<(SimTime, bool)>; 2],
     rx_edges: Vec<(SimTime, bool)>,
 }
@@ -67,6 +81,27 @@ impl Lines {
             0 => false,
             n => self.ccp_out[k][n - 1].1,
         }
+    }
+
+    /// Lo que un dispositivo externo manda a SDI, SCK (esclavo) o SS (flancos en orden de hora). En reposo: SDI y SS en 1, SCK en 0.
+    pub fn drive_spi(&mut self, pin: SpiPin, edges: impl IntoIterator<Item = (SimTime, bool)>) {
+        self.spi_in[pin as usize].extend(edges);
+    }
+
+    pub fn spi_in_level(&self, pin: SpiPin, t: SimTime) -> bool {
+        let e = &self.spi_in[pin as usize];
+        match e.partition_point(|x| x.0 <= t) {
+            0 => pin != SpiPin::Sck,
+            n => e[n - 1].1,
+        }
+    }
+
+    /// Los flancos de un pin de entrada del SPI con hora en `(from, to]`.
+    pub fn spi_in_edges(&self, pin: SpiPin, from: SimTime, to: SimTime) -> Vec<(SimTime, bool)> {
+        let e = &self.spi_in[pin as usize];
+        let a = e.partition_point(|x| x.0 <= from);
+        let b = e.partition_point(|x| x.0 <= to);
+        e[a..b].to_vec()
     }
 
     pub fn tx_level(&self, t: SimTime) -> bool {

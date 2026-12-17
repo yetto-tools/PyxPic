@@ -46,3 +46,6 @@ hay que restarlos (C20 lo hace con la corrida B, que mide el periodo real de CLK
 
 | L22 | Comparadores: tiempo de respuesta (CM04) y offset (CM01) dentro de su rango; asentamiento de la polarización al encender (~1 µs, nota de la fig. 8-5); qué ve CxIF exactamente si se lee CMxCON0 justo en el ciclo del cambio | silicio | Abierta: el datasheet da solo típico/máximo; falta medir con generador y DSO | por escribir |
 | L23 | Comparadores: salida de CVREF al pin RA2 (VROE), C2SYNC y T1GSS (C2OUT como compuerta de Timer1) | datasheet | Abierta: se avisa y no se modela | — |
+| L24 | SPI maestro: retardo de la escritura de `SSPBUF` al primer flanco de SCK/SDO (el modelo lo toma como 0); fase de TMR2/2 respecto a la escritura (el modelo usa 2 periodos de Timer2 por bit desde la escritura) | silicio | Abierta: medir con DSO la escritura (pin de marca) contra el primer flanco, en los tres FOSC/n y TMR2/2 | por escribir |
+| L25 | MSSP: qué hace un maestro SPI si `BF = 1` al terminar un byte (el modelo sobrescribe `SSPBUF`); si el esclavo levanta `SSPIF` con `SSPOV` (el modelo sí); tiempo de retención de SDI al muestrear con `SMP = 1` (1 ps antes del flanco) | silicio | Abierta: el datasheet no lo dice | por escribir |
+| L26 | MSSP en modo I2C (maestro y esclavo), SS como control del maestro | datasheet | Abierta: el modo I2C avisa y no se modela | — |

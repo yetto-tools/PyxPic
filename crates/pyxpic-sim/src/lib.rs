@@ -24,6 +24,7 @@ pub mod core;
 pub mod eeprom;
 pub mod eusart;
 pub mod lines;
+pub mod mssp;
 pub mod periph;
 pub mod rng;
 pub mod system;
