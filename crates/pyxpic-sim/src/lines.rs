@@ -3,6 +3,8 @@
 //! Es provisional, como [`crate::analog`]: cuando llegue la red de pines (M3) esto pasa a ser el nivel de cada nodo. Mientras tanto el EUSART escribe aquí lo que saca por TX y lee
 //! de aquí lo que llega por RX, y un decodificador puede mirar la señal exactamente como la vería un osciloscopio.
 
+use std::sync::{Arc, Mutex};
+
 use crate::time::SimTime;
 
 /// Un pin de entrada del SPI.
@@ -11,6 +13,154 @@ pub enum SpiPin {
     Sdi = 0,
     Sck = 1,
     Ss = 2,
+}
+
+/// Qué tira a masa cada participante del bus I2C (colector abierto: nadie lo sube, la resistencia de pull-up lo hace).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drive {
+    pub sda_low: bool,
+    pub scl_low: bool,
+}
+
+/// Un dispositivo I2C externo que reacciona al bus (una EEPROM 24LCxx, un expansor...). Se le avisa de cada cambio de nivel y devuelve lo que tira a masa a partir de ese instante.
+pub trait I2cDevice {
+    fn on_bus(&mut self, t: SimTime, sda: bool, scl: bool) -> Drive;
+}
+
+/// Un pin del bus I2C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum I2cPin {
+    Sda = 0,
+    Scl = 1,
+}
+
+type Device = Arc<Mutex<dyn I2cDevice + Send>>;
+
+/// El bus I2C como cableado-AND: SDA y SCL valen 1 solo si nadie los tira a masa (el chip, un guion externo o un dispositivo reactivo).
+#[derive(Clone)]
+pub struct I2cBus {
+    mcu: Drive,
+    ext_now: Drive,
+    ext: [Vec<(SimTime, bool)>; 2],
+    devs: Vec<(Device, Drive)>,
+    /// Historial de niveles de cada línea tras cada cambio: (hora, nivel). Antes del primero valen 1.
+    pub sda_hist: Vec<(SimTime, bool)>,
+    pub scl_hist: Vec<(SimTime, bool)>,
+}
+
+impl Default for I2cBus {
+    fn default() -> Self {
+        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new() }
+    }
+}
+
+impl std::fmt::Debug for I2cBus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("I2cBus").field("sda", &self.sda()).field("scl", &self.scl()).field("devices", &self.devs.len()).finish()
+    }
+}
+
+impl I2cBus {
+    pub fn sda(&self) -> bool {
+        self.sda_hist.last().is_none_or(|e| e.1)
+    }
+
+    pub fn scl(&self) -> bool {
+        self.scl_hist.last().is_none_or(|e| e.1)
+    }
+
+    /// El nivel de SDA a la hora `t`.
+    pub fn sda_at(&self, t: SimTime) -> bool {
+        level_at(&self.sda_hist, t)
+    }
+
+    pub fn scl_at(&self, t: SimTime) -> bool {
+        level_at(&self.scl_hist, t)
+    }
+
+    /// Lo que un dispositivo de prueba o un maestro externo manda: `(hora, true = tira de la línea a masa)`, en orden de hora.
+    pub fn drive_ext(&mut self, pin: I2cPin, edges: impl IntoIterator<Item = (SimTime, bool)>) {
+        self.ext[pin as usize].extend(edges);
+    }
+
+    pub fn add_device(&mut self, d: impl I2cDevice + Send + 'static) {
+        self.devs.push((Arc::new(Mutex::new(d)), Drive::default()));
+    }
+
+    /// La hora del primer flanco de un guion externo en `(after, upto]`.
+    pub fn next_ext_edge(&self, after: SimTime, upto: SimTime) -> Option<SimTime> {
+        self.ext
+            .iter()
+            .filter_map(|e| {
+                let i = e.partition_point(|x| x.0 <= after);
+                e.get(i).map(|x| x.0).filter(|&t| t <= upto)
+            })
+            .min()
+    }
+
+    fn script_low(&self, pin: usize, t: SimTime) -> bool {
+        match self.ext[pin].partition_point(|x| x.0 <= t) {
+            0 => false,
+            n => self.ext[pin][n - 1].1,
+        }
+    }
+
+    /// Los guiones externos valen lo que toca a la hora `t`.
+    pub fn apply_ext(&mut self, t: SimTime) -> Option<(bool, bool)> {
+        self.ext_now = Drive { sda_low: self.script_low(0, t), scl_low: self.script_low(1, t) };
+        self.recompute(t)
+    }
+
+    /// El chip pasa a tirar de SDA/SCL (o a soltarlas) a la hora `t`. Devuelve los niveles nuevos si algo cambió.
+    pub fn set_mcu(&mut self, t: SimTime, sda_low: bool, scl_low: bool) -> Option<(bool, bool)> {
+        self.mcu = Drive { sda_low, scl_low };
+        self.recompute(t)
+    }
+
+    fn level_now(&self) -> (bool, bool) {
+        let sda_low = self.mcu.sda_low || self.ext_now.sda_low || self.devs.iter().any(|d| d.1.sda_low);
+        let scl_low = self.mcu.scl_low || self.ext_now.scl_low || self.devs.iter().any(|d| d.1.scl_low);
+        (!sda_low, !scl_low)
+    }
+
+    fn recompute(&mut self, t: SimTime) -> Option<(bool, bool)> {
+        let before = (self.sda(), self.scl());
+        let mut cur = self.level_now();
+        // si el nivel cambió, los dispositivos reaccionan (y su reacción puede volver a cambiarlo)
+        for _ in 0..4 {
+            if cur == (self.sda(), self.scl()) {
+                break;
+            }
+            let mut changed = false;
+            for (d, last) in self.devs.iter_mut() {
+                let drive = d.lock().expect("dispositivo I2C").on_bus(t, cur.0, cur.1);
+                if drive != *last {
+                    *last = drive;
+                    changed = true;
+                }
+            }
+            let next = self.level_now();
+            // se anota el nivel con que los dispositivos fueron avisados para no avisarles dos veces del mismo
+            if cur.0 != self.sda() {
+                self.sda_hist.push((t, cur.0));
+            }
+            if cur.1 != self.scl() {
+                self.scl_hist.push((t, cur.1));
+            }
+            if !changed {
+                break;
+            }
+            cur = next;
+        }
+        if cur.0 != self.sda() {
+            self.sda_hist.push((t, cur.0));
+        }
+        if cur.1 != self.scl() {
+            self.scl_hist.push((t, cur.1));
+        }
+        let now = (self.sda(), self.scl());
+        (now != before).then_some(now)
+    }
 }
 
 #[derive(Default, Debug, Clone)]
@@ -34,6 +184,8 @@ pub struct Lines {
     /// SDO flotante (esclavo con SS en alto): (hora, `true` = flotante).
     pub spi_sdo_z: Vec<(SimTime, bool)>,
     spi_in: [Vec<(SimTime, bool)>; 3],
+    /// El bus I2C (RC3/SCL y RC4/SDA con el MSSP en modo I2C).
+    pub i2c: I2cBus,
     ccp_in: [Vec<(SimTime, bool)>; 2],
     rx_edges: Vec<(SimTime, bool)>,
 }

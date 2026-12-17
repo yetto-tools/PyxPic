@@ -1,4 +1,4 @@
-//! El MSSP (DS40001291H capítulo 13), de momento en **modo SPI**; el modo I2C avisa que no se modela.
+//! El MSSP (DS40001291H capítulo 13): **modo SPI** aquí y **modo I2C** en [`crate::i2c`].
 //!
 //! - **Maestro** (`SSPM = 0000..0011`): escribir `SSPBUF` empieza el intercambio. Un bit dura 1, 4 o 16 TCY (FOSC/4, /16, /64) o dos periodos de Timer2 (`TMR2/2`). La forma de
 //!   onda sigue la figura 13-2: con `CKE = 0` SCK pasa a activo al empezar el bit y `SDO` cambia con ese flanco; con `CKE = 1` el dato ya está antes y SCK se activa a mitad del bit.
@@ -9,10 +9,11 @@
 //!   y el byte nuevo se pierde. Funciona durmiendo y despierta con `SSPIF`.
 //! - `SSPBUF` leído devuelve siempre el último byte recibido (el que se escribe va a otro registro); leerlo baja `BF`.
 //!
-//! No modelado (se avisa): I2C (maestro y esclavo), SS como control del maestro, y el latch de la escritura a `SSPBUF` en el primer flanco (lo que cuesta de la escritura al primer flanco se
+//! No modelado (se avisa): SS como control del maestro SPI, y el latch de la escritura a `SSPBUF` en el primer flanco (lo que cuesta de la escritura al primer flanco se
 //! toma como 0; laguna L24). Qué hace un maestro con `BF = 1` al terminar y si el esclavo levanta `SSPIF` con `SSPOV` son lagunas del datasheet (L25).
 
 use crate::bus::{Bus, Path, ResetKind};
+use crate::i2c::{I2c, Kind, Wr};
 use crate::lines::SpiPin;
 use crate::periph::{raise, Peripheral, TickCx};
 use crate::time::SimTime;
@@ -24,7 +25,7 @@ enum Mode {
     Off,
     Master,
     Slave { ss_control: bool },
-    I2c,
+    I2c(Kind),
 }
 
 /// Un intercambio de maestro en curso, con las horas relativas a `t0`.
@@ -49,7 +50,7 @@ enum Pin {
 pub struct Mssp {
     sspbuf: u16,
     sspcon: u16,
-    sspstat: u16,
+    sspcon2: Option<u16>,
     pr2: u16,
     t2con: u16,
     en: BitRef,
@@ -62,6 +63,7 @@ pub struct Mssp {
     sspov: BitRef,
     tris_sck: Option<BitRef>,
     tris_sdo: Option<BitRef>,
+    i2c: Option<I2c>,
     mode: Mode,
     xfer: Option<Xfer>,
     /// Último byte recibido (lo que lee el programa).
@@ -86,7 +88,7 @@ impl Mssp {
         Some(Mssp {
             sspbuf: bus.addr_of("SSPBUF")?,
             sspcon: bus.addr_of("SSPCON")?,
-            sspstat: bus.addr_of("SSPSTAT")?,
+            sspcon2: bus.addr_of("SSPCON2"),
             pr2: bus.addr_of("PR2")?,
             t2con: bus.addr_of("T2CON")?,
             en: b("SSPEN")?,
@@ -99,6 +101,7 @@ impl Mssp {
             sspov: b("SSPOV")?,
             tris_sck: b("TRISC3"),
             tris_sdo: b("TRISC5"),
+            i2c: I2c::new(bus),
             mode: Mode::Off,
             xfer: None,
             rx_buf: 0,
@@ -140,7 +143,11 @@ impl Mssp {
             0..=3 => Mode::Master,
             4 => Mode::Slave { ss_control: true },
             5 => Mode::Slave { ss_control: false },
-            _ => Mode::I2c,
+            6 => Mode::I2c(Kind::Slave { start_stop_ints: false }),
+            14 => Mode::I2c(Kind::Slave { start_stop_ints: true }),
+            8 => Mode::I2c(Kind::Master),
+            7 | 15 | 11 | 9 => Mode::I2c(Kind::Detect { start_stop_ints: m == 15 || m == 11 }),
+            _ => Mode::Off,
         }
     }
 
@@ -348,8 +355,14 @@ impl Mssp {
             self.sck = None;
             self.sdo_z = None;
             self.scanned = cx.t_end;
-            if mode == Mode::I2c {
-                self.warn_once(cx, "MSSP en modo I2C: todavía no se modela (solo SPI)".into());
+            if let Some(i) = self.i2c.as_mut() {
+                // al entrar o salir del modo I2C el bus se suelta y se empieza de cero
+                if matches!(mode, Mode::I2c(_)) || matches!(self.mode, Mode::I2c(_)) {
+                    i.restart(cx);
+                }
+            }
+            if let Mode::I2c(Kind::Detect { .. }) = mode {
+                self.warn_once(cx, "MSSP en modo I2C de 10 bits, de maestro por firmware o con máscara: no se modela; solo se detectan Start y Stop".into());
             }
             self.mode = mode;
         }
@@ -359,7 +372,19 @@ impl Mssp {
         match mode {
             Mode::Master => self.run_master(cx, asleep),
             Mode::Slave { ss_control } => self.run_slave(cx, ss_control),
-            _ => self.writes.clear(),
+            Mode::I2c(kind) => {
+                self.writes.clear();
+                if let Some(i) = self.i2c.as_mut() {
+                    i.run(cx, kind, asleep);
+                    self.rx_buf = i.rx_buf;
+                }
+            }
+            Mode::Off => {
+                self.writes.clear();
+                if let Some(i) = self.i2c.as_mut() {
+                    i.events.clear();
+                }
+            }
         }
         // el registro lee siempre lo recibido
         cx.bus.poke(self.sspbuf, self.rx_buf);
@@ -378,7 +403,15 @@ impl Peripheral for Mssp {
         if addr == self.sspbuf {
             self.writes.push((t, new, old));
         }
-        let _ = (self.sspcon, self.sspstat);
+        if let Some(i) = self.i2c.as_mut() {
+            if addr == self.sspbuf {
+                i.events.push((t, Wr::Buf(new)));
+            } else if addr == self.sspcon {
+                i.events.push((t, Wr::Con(old, new)));
+            } else if Some(addr) == self.sspcon2 {
+                i.events.push((t, Wr::Con2(old, new)));
+            }
+        }
     }
 
     fn tick(&mut self, cx: &mut TickCx) {
@@ -400,5 +433,8 @@ impl Peripheral for Mssp {
         self.writes.clear();
         self.reads = 0;
         self.rx_buf = 0;
+        if let Some(i) = self.i2c.as_mut() {
+            i.reset();
+        }
     }
 }

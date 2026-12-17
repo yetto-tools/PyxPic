@@ -23,6 +23,7 @@ pub mod comparator;
 pub mod core;
 pub mod eeprom;
 pub mod eusart;
+pub mod i2c;
 pub mod lines;
 pub mod mssp;
 pub mod periph;
