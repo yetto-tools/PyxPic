@@ -801,6 +801,142 @@
         "page": 108,
         "table": "Figure 9-4"
       }
+    },
+    "cmp.vos_mv": {
+      "unit": "mV",
+      "typ": 5.0,
+      "max": 10.0,
+      "conditions": "Offset de entrada (±), a (VDD − 1,5 V)/2",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM01"
+      }
+    },
+    "cmp.vcm_v": {
+      "unit": "V",
+      "min": 0.0,
+      "conditions": "Modo común: de 0 a VDD − 1,5 V (el máximo es VDD − 1,5 V)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM02"
+      }
+    },
+    "cmp.vcm_max_below_vdd_v": {
+      "unit": "V",
+      "max": 1.5,
+      "conditions": "VDD − 1,5 V: el máximo del modo común queda 1,5 V por debajo de VDD",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM02"
+      }
+    },
+    "cmp.trt_fall_ns": {
+      "unit": "ns",
+      "typ": 150.0,
+      "max": 600.0,
+      "conditions": "Tiempo de respuesta con la salida bajando, medido de (VDD − 1,5)/2 − 100 mV a (VDD − 1,5)/2 + 20 mV",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM04"
+      }
+    },
+    "cmp.trt_rise_ns": {
+      "unit": "ns",
+      "typ": 200.0,
+      "max": 1000.0,
+      "conditions": "Tiempo de respuesta con la salida subiendo, mismas condiciones",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM04"
+      }
+    },
+    "cmp.mode_change_us": {
+      "unit": "µs",
+      "max": 10.0,
+      "conditions": "Del cambio de modo del comparador a la salida válida",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-7 CM05"
+      }
+    },
+    "cvref.step_low_vdd_div": {
+      "unit": "VDD/n",
+      "typ": 24.0,
+      "conditions": "Paso del rango bajo (VRR = 1): VDD/24",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-8 CV01"
+      }
+    },
+    "cvref.step_high_vdd_div": {
+      "unit": "VDD/n",
+      "typ": 32.0,
+      "conditions": "Paso del rango alto (VRR = 0): VDD/32",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-8 CV01"
+      }
+    },
+    "cvref.accuracy_lsb": {
+      "unit": "LSb",
+      "max": 0.5,
+      "conditions": "Exactitud absoluta (±) en los dos rangos",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-8 CV02"
+      }
+    },
+    "cvref.settling_us": {
+      "unit": "µs",
+      "max": 10.0,
+      "conditions": "Estabilización con VRR = 1 y VR<3:0> pasando de 0000 a 1111",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-8 CV04"
+      }
+    },
+    "fvr.vout_v": {
+      "unit": "V",
+      "min": 0.5,
+      "typ": 0.6,
+      "max": 0.7,
+      "conditions": "Referencia de tensión fija (VR)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-9 VR01"
+      }
+    },
+    "fvr.settling_us": {
+      "unit": "µs",
+      "typ": 10.0,
+      "max": 100.0,
+      "conditions": "Estabilización de la referencia fija (caracterizado, no probado)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 256,
+        "table": "Table 17-9 VR02"
+      }
+    },
+    "cmp.bias_settling_us": {
+      "unit": "µs",
+      "typ": 1.0,
+      "conditions": "Al encender un comparador, el circuito de polarización puede dar una salida inválida durante aprox. 1 µs: hay que esperar y borrar el desajuste y las banderas antes de habilitar interrupciones",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 88,
+        "table": "Figure 8-5 Note 2"
+      }
     }
   }
 }

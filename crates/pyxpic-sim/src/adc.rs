@@ -205,8 +205,16 @@ impl Adc {
     /// La fuente del canal: (tensión, resistencia serie). Un canal sin nada conectado o interno se lee como 0 V y se avisa.
     fn source(&mut self, cx: &mut TickCx, channel: u8) -> (f64, f64) {
         if usize::from(channel) >= self.ans.len() {
-            self.warn_once(cx, format!("canal interno {channel} del ADC (CVREF o referencia fija): todavía no se modela, se lee 0 V"));
-            return (0.0, 0.0);
+            // los canales internos: 14 = CVREF y 15 = la referencia fija de 0,6 V (los pone el módulo de comparadores); salen de una fuente interna, sin resistencia serie
+            let (v, name) = match channel {
+                14 => (cx.lines.cvref_v, "CVREF"),
+                15 => (cx.lines.fvr_v, "referencia fija de 0,6 V"),
+                _ => (0.0, "canal interno desconocido"),
+            };
+            if v == 0.0 {
+                self.warn_once(cx, format!("canal {channel} del ADC ({name}): vale 0 V porque la referencia no está habilitada (VREN/C1RSEL/C2RSEL para CVREF; FVREN o HFINTOSC para la fija)"));
+            }
+            return (v, 0.0);
         }
         if let Some(bit) = self.ans[usize::from(channel)] {
             if !Self::bit(cx.bus, bit) {

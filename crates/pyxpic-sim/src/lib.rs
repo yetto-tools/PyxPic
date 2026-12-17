@@ -7,6 +7,7 @@
 //! - [`analog`] y [`adc`]: el entorno analógico (alimentación, temperatura, fuentes) y el ADC con su modelo de muestreo y errores.
 //! - [`lines`] y [`eusart`]: las señales de los pines como formas de onda y el EUSART asíncrono que las usa.
 //! - [`ccp`]: captura, comparación y PWM con los flancos de la salida como forma de onda.
+//! - [`comparator`]: los comparadores, CVREF, la referencia fija y el latch SR.
 //! - [`eeprom`]: la EEPROM de datos (secuencia 55h/AAh, escritura temporizada, WRERR, desgaste).
 //! - [`periph`]: los periféricos (Timer0/1/2 y el perro guardián por ahora), construidos desde los datos del chip y vistos por todas las rutas de acceso.
 //! - [`system`]: el chip entero (núcleo + bus + periféricos) con las interrupciones, SLEEP y el perro guardián.
@@ -18,6 +19,7 @@ pub mod adc;
 pub mod analog;
 pub mod bus;
 pub mod ccp;
+pub mod comparator;
 pub mod core;
 pub mod eeprom;
 pub mod eusart;

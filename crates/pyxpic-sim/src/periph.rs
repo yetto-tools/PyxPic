@@ -479,8 +479,10 @@ impl Oscillator {
 
     fn update_status(&self, bus: &mut Bus, warn: &mut Vec<String>) {
         let _ = warn;
-        let lf = self.active_ircf == 0 || self.lf_stays_on(bus);
-        let hf = self.active_ircf != 0;
+        // el HFINTOSC solo funciona si manda el reloj del sistema (con un cristal o un RC externo está apagado y HTS = 0)
+        let drives = self.drives_the_system(bus);
+        let lf = (drives && self.active_ircf == 0) || self.lf_stays_on(bus);
+        let hf = drives && self.active_ircf != 0;
         bus.hw_set(self.hts.0, 1 << self.hts.1, if hf { 1 << self.hts.1 } else { 0 });
         bus.hw_set(self.lts.0, 1 << self.lts.1, if lf { 1 << self.lts.1 } else { 0 });
         if let Some((a, b)) = self.osts {

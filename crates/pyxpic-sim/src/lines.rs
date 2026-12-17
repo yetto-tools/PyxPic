@@ -15,6 +15,11 @@ pub struct Lines {
     pub ccp_out: [Vec<(SimTime, bool)>; 2],
     /// Cada inicio de periodo de PWM: (módulo, hora, ciclo de trabajo de 10 bits que quedó enganchado).
     pub pwm_log: Vec<(u8, SimTime, u16)>,
+    /// Salidas de los comparadores en sus pines (C1OUT, C2OUT) cuando `CxOE` y TRIS lo permiten: (hora, nivel nuevo).
+    pub cmp_out: [Vec<(SimTime, bool)>; 2],
+    /// Tensión de las referencias internas que ve el ADC (canales 14 y 15): CVREF y la referencia fija.
+    pub cvref_v: f64,
+    pub fvr_v: f64,
     ccp_in: [Vec<(SimTime, bool)>; 2],
     rx_edges: Vec<(SimTime, bool)>,
 }

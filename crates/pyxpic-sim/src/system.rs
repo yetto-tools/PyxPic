@@ -19,6 +19,7 @@ use crate::adc::Adc;
 use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::ccp::Ccp;
+use crate::comparator::Comparators;
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::eeprom::Eeprom;
 use crate::eusart::Eusart;
@@ -151,6 +152,17 @@ impl System {
             let tris = pin.and_then(|p| Some(bus.bit_of(&format!("TRIS{}{}", p.port.as_deref()?, p.bit?))?));
             if let Some(c) = Ccp::new(&bus, k, tris) {
                 periph.push(Box::new(c));
+            }
+        }
+        if bus.bit_of("C1ON").is_some() {
+            match Comparators::new(&bus, pack, electrical) {
+                Some(c) => periph.push(Box::new(c)),
+                None => {
+                    warnings.push("sin los datos eléctricos de los comparadores en electrical.json (tablas 17-7 a 17-9): no se modelan".into());
+                    if let Some(u) = Unmodeled::new(&bus, "CM1CON0", "sin datos eléctricos de los comparadores no se modelan") {
+                        periph.push(Box::new(u));
+                    }
+                }
             }
         }
         let internal_table: Vec<(u8, f64)> = pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).map(|i| i.frequencies.iter().map(|f| (f.ircf, f64::from(f.hz))).collect()).unwrap_or_default();
