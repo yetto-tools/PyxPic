@@ -7,6 +7,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::Compiled;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -41,6 +43,7 @@ fn run(src: &str, cycles: u64) -> Sim {
     let (_, c) = build(src);
     let mut s = Sim::new(&c.image);
     s.run_until(cycles, |_| false);
+    common::same_eeprom(&c, &s, &[], &[]);
     s
 }
 
@@ -68,6 +71,7 @@ fn write_then_read_matches_the_reference_interpreter() {
     let _ = mach.run_main();
     let mut s = Sim::new(&c.image);
     s.run_until(3 * T_WRITE + 2_000, |_| false);
+    common::same_eeprom(&c, &s, &[], &[]);
     for (name, want) in [("a", 0xA5u8), ("b", 0x3C), ("c", 0x42), ("d", 0xFF)] {
         assert_eq!(global(&c, &s, name), want, "simulador: {name}");
         let g = m.globals.iter().position(|g| g.name == name).unwrap();
@@ -88,6 +92,7 @@ fn every_address_and_every_value_round_trips() {
     let (_, c) = build(&src);
     let mut s = Sim::new(&c.image);
     s.run_until(256 * (T_WRITE + 120) + 60_000, |_| false);
+    common::same_eeprom(&c, &s, &[], &[]);
     assert_eq!(global(&c, &s, "ok"), 1);
     assert!((0..256usize).all(|a| s.eeprom[a] == (a as u8) ^ 0x5A));
     assert!(s.eeprom_violations.is_empty(), "{:?}", s.eeprom_violations);
@@ -146,10 +151,12 @@ fn start_write_leaves_busy_until_the_cycle_ends_and_then_sets_eeif() {
     let (_, c) = build(&prog("b0: uint8 = 9\nb1: uint8 = 9\n", "    global b0, b1\n    EEPROM.start_write(9, 0x11)\n    if EEPROM.busy():\n        b0 = 1\n    else:\n        b0 = 0\n    while EEPROM.busy():\n        pass\n    if EEPROM.busy():\n        b1 = 1\n    else:\n        b1 = 0\n"));
     let mut s = Sim::new(&c.image);
     s.run_until(200, |_| false);
+    common::same_eeprom(&c, &s, &[], &[]);
     assert_eq!(global(&c, &s, "b0"), 1, "busy() es verdadero justo despues de start_write");
     assert_eq!(s.eeprom[9], 0xFF, "el byte aun no cambio durante la escritura");
     assert_eq!(s.read(PIR2) & 0x10, 0, "EEIF aun en 0");
     s.run_until(T_WRITE + 400, |_| false);
+    common::same_eeprom(&c, &s, &[], &[]);
     assert_eq!(global(&c, &s, "b1"), 0, "busy() baja al terminar");
     assert_eq!(s.eeprom[9], 0x11);
     assert_ne!(s.read(PIR2) & 0x10, 0, "EEIF sube al terminar la escritura");

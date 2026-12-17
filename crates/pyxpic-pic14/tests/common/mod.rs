@@ -174,3 +174,32 @@ pub fn same_adc(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str])
         }
     }
 }
+
+/// El programa del simulador viejo (`old`, ya terminado) en el motor nuevo con la EEPROM de datos precargada con `preload` (lo que la prueba escribió en `s.eeprom[..]` antes de correr):
+/// dejan la misma EEPROM (los 256 bytes) y los mismos globales. El tiempo de escritura es el máximo del datasheet (D122, 6 ms), que es el que usa el viejo.
+pub fn same_eeprom(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, preload: &[(usize, u8)], ignore: &[&str]) {
+    if !old.halted {
+        return;
+    }
+    let mut n = new_engine(&c.image);
+    n.sys.set_clock_hz(u64::from(old.fosc_hz));
+    n.sys.analog.timing = pyxpic_sim::analog::TimingProfile::WorstCase;
+    {
+        let e = n.sys.eeprom().expect("el chip tiene EEPROM");
+        for &(a, v) in preload {
+            e[a] = v;
+        }
+    }
+    let budget = old.cycles * 2 + 50_000;
+    assert!(n.run_until(budget, |s| s.halted()), "el motor nuevo no terminó (EEPROM) en {budget} ciclos (el viejo en {})", old.cycles);
+    let new_ee: Vec<u8> = n.sys.eeprom().unwrap().clone();
+    for a in 0..256 {
+        assert_eq!(new_ee[a], old.eeprom[a], "EEPROM[{a}]: nuevo {:#04x}, viejo {:#04x}", new_ee[a], old.eeprom[a]);
+    }
+    for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+        for k in 0..(g.ty.bits().max(8) as usize / 8) {
+            let a = g.addr as usize + k;
+            assert_eq!(n.read(a), old.read(a), "global {} (byte {k}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+        }
+    }
+}
