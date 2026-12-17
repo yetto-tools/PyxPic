@@ -202,3 +202,189 @@ pub fn same_eeprom(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, preload: &[(u
         }
     }
 }
+
+// ------------------------------------------------------------------------------------------------ I2C
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use pyxpic_pic14::i2c_sim::I2cEvent;
+use pyxpic_sim::lines::{Drive, I2cDevice};
+use pyxpic_sim::SimTime;
+
+/// Un esclavo I2C de 7 bits que reacciona al bus: da ACK a su dirección y a los datos de escritura, y en las lecturas entrega los bytes de `tx` (0xFF si se acaban).
+struct VirtualSlave {
+    addr: u8,
+    tx: Arc<Mutex<VecDeque<u8>>>,
+    prev: (bool, bool),
+    phase: SlavePhase,
+    low: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SlavePhase {
+    Idle,
+    Addr(u8, u8),
+    AckAddr(bool),
+    Rx(u8, u8),
+    AckRx,
+    Tx(u8, u8),
+    TxAck(bool),
+}
+
+impl VirtualSlave {
+    fn next_byte(&mut self) -> u8 {
+        self.tx.lock().unwrap().pop_front().unwrap_or(0xFF)
+    }
+}
+
+impl I2cDevice for VirtualSlave {
+    fn on_bus(&mut self, _t: SimTime, sda: bool, scl: bool) -> Drive {
+        let (ps, pc) = self.prev;
+        self.prev = (sda, scl);
+        let (start, stop, rising, falling) = (pc && scl && ps && !sda, pc && scl && !ps && sda, !pc && scl, pc && !scl);
+        if start {
+            self.phase = SlavePhase::Addr(0, 0);
+            self.low = false;
+        } else if stop {
+            self.phase = SlavePhase::Idle;
+            self.low = false;
+        } else {
+            self.phase = match self.phase {
+                SlavePhase::Addr(c, sr) if rising && c < 8 => SlavePhase::Addr(c + 1, sr << 1 | sda as u8),
+                SlavePhase::Addr(8, sr) if falling => {
+                    if sr >> 1 == self.addr {
+                        self.low = true;
+                        SlavePhase::AckAddr(sr & 1 != 0)
+                    } else {
+                        SlavePhase::Idle
+                    }
+                }
+                SlavePhase::AckAddr(read) if falling => {
+                    if read {
+                        let b = self.next_byte();
+                        self.low = b >> 7 & 1 == 0;
+                        SlavePhase::Tx(b, 0)
+                    } else {
+                        self.low = false;
+                        SlavePhase::Rx(0, 0)
+                    }
+                }
+                SlavePhase::Rx(c, sr) if rising && c < 8 => SlavePhase::Rx(c + 1, sr << 1 | sda as u8),
+                SlavePhase::Rx(8, _) if falling => {
+                    self.low = true;
+                    SlavePhase::AckRx
+                }
+                SlavePhase::AckRx if falling => {
+                    self.low = false;
+                    SlavePhase::Rx(0, 0)
+                }
+                SlavePhase::Tx(b, i) if falling => {
+                    let i = i + 1;
+                    if i < 8 {
+                        self.low = b >> (7 - i) & 1 == 0;
+                        SlavePhase::Tx(b, i)
+                    } else {
+                        self.low = false;
+                        SlavePhase::TxAck(false)
+                    }
+                }
+                SlavePhase::TxAck(_) if rising => SlavePhase::TxAck(!sda),
+                SlavePhase::TxAck(acked) if falling => {
+                    if acked {
+                        let b = self.next_byte();
+                        self.low = b >> 7 & 1 == 0;
+                        SlavePhase::Tx(b, 0)
+                    } else {
+                        SlavePhase::Idle
+                    }
+                }
+                other => other,
+            };
+        }
+        Drive { sda_low: self.low, scl_low: false }
+    }
+}
+
+/// Un observador del bus (no tira de nada) que lo decodifica a los mismos eventos que registra el simulador viejo.
+struct Monitor {
+    events: Arc<Mutex<Vec<I2cEvent>>>,
+    prev: (bool, bool),
+    in_txn: bool,
+    count: u8,
+    sr: u8,
+    first: bool,
+    read: bool,
+}
+
+impl I2cDevice for Monitor {
+    fn on_bus(&mut self, _t: SimTime, sda: bool, scl: bool) -> Drive {
+        let (ps, pc) = self.prev;
+        self.prev = (sda, scl);
+        let mut ev = self.events.lock().unwrap();
+        if pc && scl && ps && !sda {
+            ev.push(if self.in_txn { I2cEvent::RepeatedStart } else { I2cEvent::Start });
+            self.in_txn = true;
+            self.count = 0;
+            self.first = true;
+        } else if pc && scl && !ps && sda {
+            if self.in_txn {
+                ev.push(I2cEvent::Stop);
+            }
+            self.in_txn = false;
+        } else if !pc && scl && self.in_txn {
+            if self.count < 8 {
+                self.sr = self.sr << 1 | sda as u8;
+                self.count += 1;
+            } else {
+                let ack = !sda;
+                if self.first {
+                    self.read = self.sr & 1 != 0;
+                    ev.push(I2cEvent::Address { addr: self.sr >> 1, read: self.read, ack });
+                    self.first = false;
+                } else if self.read {
+                    ev.push(I2cEvent::Received { byte: self.sr, ack });
+                } else {
+                    ev.push(I2cEvent::Data { byte: self.sr, ack });
+                }
+                self.count = 0;
+            }
+        }
+        Drive::default()
+    }
+}
+
+/// El programa del simulador viejo (`old`, con sus esclavos virtuales) en el motor nuevo con **esclavos reactivos sobre el bus de colector abierto**: los eventos que se ven en el bus
+/// (Start, Start repetido, dirección con su ACK, datos enviados y recibidos, Stop) son los mismos que registró el viejo, y los globales también. Corre los mismos ciclos que el viejo; si el
+/// viejo cortó a mitad de una transacción, el nuevo puede ir un evento por delante o por detrás.
+pub fn same_i2c(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ignore: &[&str]) {
+    let mut n = new_engine(&c.image);
+    n.sys.set_clock_hz(u64::from(old.fosc_hz));
+    // los bytes que el viejo entregó en las lecturas, en orden, son los que sirven los esclavos nuevos (comparten la cola, como en el viejo)
+    let reads: VecDeque<u8> = old.i2c.events.iter().filter_map(|e| if let I2cEvent::Received { byte, .. } = e { Some(*byte) } else { None }).collect();
+    let tx = Arc::new(Mutex::new(reads));
+    for &a in &old.i2c.slaves {
+        n.sys.lines.i2c.add_device(VirtualSlave { addr: a, tx: tx.clone(), prev: (true, true), phase: SlavePhase::Idle, low: false });
+    }
+    let events = Arc::new(Mutex::new(Vec::new()));
+    n.sys.lines.i2c.add_device(Monitor { events: events.clone(), prev: (true, true), in_txn: false, count: 0, sr: 0, first: false, read: false });
+    // las pantallas LCD corren millones de ciclos: se compara el prefijo de los primeros 150 mil (el motor nuevo es mucho más lento)
+    let limit = old.cycles.min(150_000);
+    let capped = limit < old.cycles;
+    while n.cycles() < limit && !n.halted() {
+        n.step();
+    }
+    let got = events.lock().unwrap().clone();
+    let want = &old.i2c.events;
+    let k = got.len().min(want.len());
+    assert!(capped || got.len().abs_diff(want.len()) <= 1, "eventos del bus: nuevo {} / viejo {}\nnuevo: {got:?}\nviejo: {want:?}", got.len(), want.len());
+    assert_eq!(&got[..k], &want[..k], "eventos del bus (nuevo / viejo)");
+    for g in c.globals.iter().filter(|g| !g.is_const && !ignore.contains(&g.name.as_str())) {
+        for kb in 0..(g.ty.bits().max(8) as usize / 8) {
+            let a = g.addr as usize + kb;
+            // a mitad de una transacción un global puede ir un paso por delante: solo se exige igualdad cuando el viejo terminó
+            if old.halted && !capped {
+                assert_eq!(n.read(a), old.read(a), "global {} (byte {kb}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
+            }
+        }
+    }
+}

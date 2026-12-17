@@ -8,6 +8,8 @@ use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify};
 use pyxpic_pic14::codegen::Compiled;
 use pyxpic_pic14::i2c_sim::I2cEvent;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -56,6 +58,7 @@ fn the_lcd_example_writes_both_lines_through_the_i2c_bus() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(lcd_addr());
     s.run_until(2_000_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
 
     // cada transaccion es START, la direccion del ejemplo + escritura con ACK, un dato con ACK y STOP (4 eventos)
@@ -75,6 +78,7 @@ fn the_lcd_example_sends_the_hd44780_init_and_the_text() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(lcd_addr());
     s.run_until(2_000_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let bytes = s.i2c.received_by(lcd_addr());
     assert!(bytes.iter().all(|b| b & 0x08 != 0), "la luz de fondo (P3) va encendida en todos los bytes");
     let n = nibbles(&bytes);
@@ -98,6 +102,7 @@ fn an_absent_address_gets_no_ack_and_acknowledges_nothing() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(lcd_addr() + 1); // la mochila esta en otra direccion
     s.run_until(300_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.events.iter().any(|e| matches!(e, I2cEvent::Address { addr, ack: false, .. } if *addr == lcd_addr())));
     assert!(s.i2c.received_by(lcd_addr()).is_empty());
     assert!(s.i2c.events.iter().all(|e| !matches!(e, I2cEvent::Data { ack: true, .. })));
@@ -145,6 +150,7 @@ def main() -> None:
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(0x20);
     s.run_until(20_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let g = |n: &str| s.read(c.globals.iter().find(|g| g.name == n).unwrap().addr as usize);
     assert_eq!((g("visto"), g("ausente")), (0, 1), "ACKSTAT: 0 si el esclavo respondio, 1 si no");
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
@@ -171,6 +177,7 @@ def main() -> None:
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(0x20);
     s.run_until(2_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.read(0x14) & 0x80 != 0, "WCOL");
     assert!(s.i2c.violations.iter().any(|v| v.contains("WCOL")), "{:?}", s.i2c.violations);
     assert!(s.i2c.events.iter().all(|e| !matches!(e, I2cEvent::Address { .. })), "la escritura no se hizo");
@@ -209,6 +216,7 @@ FREQUENCY: 4MHz\n\n\ndef main() -> None:\n    SSPADD.write({add})\n    SSPCON.wr
         let mut s = Sim::new(&c.image);
         s.i2c.slaves.push(0x20);
         s.run_until(100_000, |sim| sim.i2c.events.len() == 3);
+        common::same_i2c(&c, &s, &[]);
         s.cycles
     };
     let (slow, fast) = (cycles(39), cycles(9)); // 25 kHz y 100 kHz a 4 MHz
@@ -226,9 +234,11 @@ fn the_ack_led_diagnostic_shows_the_bus_answer_on_rd0() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(0x27);
     s.run_until(400_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let levels: Vec<Option<bool>> = (0..5)
         .map(|_| {
             s.run_until(30_000, |_| false);
+            common::same_i2c(&c, &s, &[]);
             s.pin('D', 0)
         })
         .collect();
@@ -236,9 +246,11 @@ fn the_ack_led_diagnostic_shows_the_bus_answer_on_rd0() {
     // sin la mochila: parpadea
     let mut s = Sim::new(&c.image);
     s.run_until(400_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let levels: Vec<Option<bool>> = (0..8)
         .map(|_| {
             s.run_until(100_000, |_| false);
+            common::same_i2c(&c, &s, &[]);
             s.pin('D', 0)
         })
         .collect();
@@ -253,8 +265,10 @@ fn the_mapping_diagnostic_writes_its_text_under_both_pcf8574_layouts() {
     s.i2c.slaves.push(0x27);
     // la primera disposicion termina antes de 0,5 s; la segunda empieza tras los 3 s de pausa
     s.run_until(1_500_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let first = s.i2c.received_by(0x27);
     s.run_until(2_500_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     let all = s.i2c.received_by(0x27);
     let second = all[first.len()..].to_vec();
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
@@ -284,6 +298,7 @@ fn the_address_search_shows_each_responding_address_on_its_own_screen_and_on_the
     s.fosc_hz = 4_000_000;
     s.i2c.slaves.extend([0x26, 0x27, 0x3F]);
     s.run_until(2_000_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     let uart: String = s.uart_tx.iter().map(|(b, _)| *b as char).collect();
     // recorre de menor a mayor y avisa de cada direccion que responde
@@ -313,6 +328,7 @@ fn the_controller_example_sends_control_and_data_bytes_to_address_0x3e() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.push(0x3E);
     s.run_until(2_000_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     // cada transaccion: START, direccion 0x3E con ACK, control, dato, STOP
     for t in s.i2c.events.chunks(5) {

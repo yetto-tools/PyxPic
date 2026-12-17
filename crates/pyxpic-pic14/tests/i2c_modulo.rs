@@ -8,6 +8,8 @@ use pyxpic_frontend::analyze;
 use pyxpic_ir::{lower, verify};
 use pyxpic_pic14::codegen::Compiled;
 use pyxpic_pic14::i2c_sim::I2cEvent;
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -38,6 +40,7 @@ fn run(src: &str, slaves: &[u8]) -> (Compiled, Sim) {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.extend_from_slice(slaves);
     s.run_until(200_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     (c, s)
 }
 
@@ -171,6 +174,7 @@ fn the_scanner_example_reports_the_addresses_that_answer() {
     let mut s = Sim::new(&c.image);
     s.i2c.slaves.extend([0x27, 0x50]);
     s.run_until(300_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     let text: String = s.uart_tx.iter().map(|(b, _)| *b as char).collect();
     assert!(text.starts_with("0x27\r\n0x50\r\n2 dispositivo(s)\r\n"), "{text:?}");
@@ -192,6 +196,7 @@ fn read_returns_the_bytes_and_answers_ack_until_the_last() {
     s.i2c.slaves.push(0x50);
     s.i2c.read_data.extend([0x12, 0x34]);
     s.run_until(200_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     assert_eq!((global(&c, &s, "a"), global(&c, &s, "b")), (0x12, 0x34));
     assert_eq!(
@@ -212,6 +217,7 @@ fn the_ack_of_a_read_can_be_computed_at_run_time() {
     s.i2c.slaves.push(0x50);
     s.i2c.read_data.extend([1, 2, 4, 8]);
     s.run_until(200_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     assert_eq!(global(&c, &s, "suma"), 7);
     let acks: Vec<bool> = s.i2c.events.iter().filter_map(|e| if let I2cEvent::Received { ack, .. } = e { Some(*ack) } else { None }).collect();
@@ -241,6 +247,7 @@ fn the_pcf8574_example_shows_the_inputs_on_portd() {
     s.i2c.slaves.push(0x20);
     s.i2c.read_data.push_back(0xB6);
     s.run_until(5_000, |_| false);
+    common::same_i2c(&c, &s, &[]);
     assert!(s.i2c.violations.is_empty(), "{:?}", s.i2c.violations);
     assert_eq!(s.i2c.received_by(0x20), vec![0xFF]);
     assert_eq!(s.read(0x08), 0xB6);
