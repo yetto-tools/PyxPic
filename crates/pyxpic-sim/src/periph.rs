@@ -28,6 +28,8 @@ pub struct TickCx<'a> {
     pub req: &'a mut Requests,
     /// El entorno analógico (alimentación, temperatura, fuentes de las entradas).
     pub analog: &'a AnalogEnv,
+    /// Las señales de los pines como formas de onda (TX del EUSART, RX que manda el exterior).
+    pub lines: &'a mut crate::lines::Lines,
     /// Avisos para el usuario (una escritura a un registro que todavía no se modela...).
     pub warn: &'a mut Vec<String>,
     /// Cada bandera que un periférico levanta, con el ciclo.

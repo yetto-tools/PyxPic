@@ -22,6 +22,9 @@ ningún documento y se mide en el chip). Mientras una laguna está abierta, el s
 | L13 | EEPROM: qué queda en el byte si un reinicio o un corte de alimentación interrumpe la escritura (el datasheet solo dice que sube `WRERR`) | **banco** | **Abierta.** El simulador conserva el valor anterior y avisa. Prueba por diseñar (C25: cortar VDD a mitad de escritura y leer el byte) | por diseñar |
 | L14 | EEPROM: qué pasa al pasar de la endurancia garantizada (100 K, D120): hoy solo se avisa; no se simula el fallo del byte | **banco / documento** | Abierta, sin prueba (medir exigiría cientos de miles de escrituras) | — |
 | L15 | EEPROM del PIC16F628A: la tabla de DS40044G (p.141) no se pudo leer con certeza, así que `electrical.json` no trae su tiempo de escritura y el simulador no la modela (avisa) | **documento** | Abierta: leer la tabla 17-1 de DS40044G como imagen y transcribirla | — |
+| L16 | EUSART TX: cuándo empieza el bit de inicio respecto a la escritura de `TXREG`. El texto de DS40001291H dice «inmediatamente» (en un TCY) pero la figura 12-3 lo alinea con la salida del BRG; el simulador lo empieza al terminar el ciclo de la escritura (como el simulador de MPLAB) | **banco** | **Abierta.** Prueba por diseñar (C25): marcador en un pin al escribir `TXREG` y flanco del bit de inicio en el DSO3D12, con fases distintas del BRG | por diseñar |
+| L17 | EUSART RX: la fase del reloj de 16× (el BRG corre libre; el simulador la toma de la última escritura de `SPBRG`, p.160). Mueve el centro de muestreo hasta 1/16 de bit | **banco** | Abierta; efecto acotado (±1/16 de bit) y ya incluido en la tolerancia de velocidad | C25 |
+| L18 | EUSART: modo síncrono, `SENDB` (carácter de ruptura), `ABDEN` (autobaudios), `WUE` y recepción durmiendo no se modelan (avisan al usarlos) | datasheet | Abierta: está descrito en el capítulo 12; falta implementar | por escribir |
 
 ## Cómo se cierra una laguna de banco
 

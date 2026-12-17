@@ -5,6 +5,7 @@
 //! - [`bus`]: el mapa de datos de un PIC construido desde `devices/<chip>/` (`registers.json`, `memory.json` y `simregs.json`):
 //!   reset por tipo, bits implementados y acceso por bit. **Todo acceso pasa por el bus**, con la ruta (directo, indirecto...) a la vista de los periféricos.
 //! - [`analog`] y [`adc`]: el entorno analógico (alimentación, temperatura, fuentes) y el ADC con su modelo de muestreo y errores.
+//! - [`lines`] y [`eusart`]: las señales de los pines como formas de onda y el EUSART asíncrono que las usa.
 //! - [`eeprom`]: la EEPROM de datos (secuencia 55h/AAh, escritura temporizada, WRERR, desgaste).
 //! - [`periph`]: los periféricos (Timer0/1/2 y el perro guardián por ahora), construidos desde los datos del chip y vistos por todas las rutas de acceso.
 //! - [`system`]: el chip entero (núcleo + bus + periféricos) con las interrupciones, SLEEP y el perro guardián.
@@ -17,6 +18,8 @@ pub mod analog;
 pub mod bus;
 pub mod core;
 pub mod eeprom;
+pub mod eusart;
+pub mod lines;
 pub mod periph;
 pub mod rng;
 pub mod system;
@@ -24,5 +27,6 @@ pub mod time;
 
 pub use analog::{AnalogEnv, ErrorProfile, TimingProfile};
 pub use bus::{Bus, Fill, NoPeripherals, Path, Peripherals, ResetKind};
+pub use lines::Lines;
 pub use system::System;
 pub use time::SimTime;

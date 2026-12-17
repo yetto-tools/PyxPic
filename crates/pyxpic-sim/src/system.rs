@@ -20,6 +20,8 @@ use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::eeprom::Eeprom;
+use crate::eusart::Eusart;
+use crate::lines::Lines;
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::time::SimTime;
 
@@ -88,6 +90,8 @@ pub struct System {
     pub bus: Bus,
     /// Alimentación, temperatura y lo que hay conectado a las entradas analógicas.
     pub analog: AnalogEnv,
+    /// Las señales de los pines (TX y RX del EUSART).
+    pub lines: Lines,
     periph: Vec<Box<dyn Peripheral>>,
     sources: Vec<Source>,
     gie: (u16, u8),
@@ -148,6 +152,11 @@ impl System {
         }
         if let Some(u) = Unmodeled::new(&bus, "OSCTUNE", "el ajuste fino de frecuencia del HFINTOSC todavía no se modela") {
             periph.push(Box::new(u));
+        }
+        if bus.bit_of("SPEN").is_some() {
+            if let Some(u) = Eusart::new(&bus) {
+                periph.push(Box::new(u));
+            }
         }
         if bus.bit_of("WREN").is_some() {
             match Eeprom::new(&bus, pack.memory.eeprom.bytes as usize, electrical) {
@@ -210,6 +219,7 @@ impl System {
             cpu,
             bus,
             analog: AnalogEnv::new(),
+            lines: Lines::new(),
             periph,
             sources,
             gie,
@@ -391,7 +401,7 @@ impl System {
     fn tick(&mut self, now: u64, t_end: SimTime, req: &mut Requests) {
         let tcy_ps = self.tcy_ps();
         for p in &mut self.periph {
-            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, analog: &self.analog, warn: &mut self.warnings, log: &mut self.events });
+            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, analog: &self.analog, lines: &mut self.lines, warn: &mut self.warnings, log: &mut self.events });
         }
         // el oscilador interno terminó de conmutar: desde el próximo ciclo el reloj del sistema es otro
         if let Some(hz) = req.set_fosc_hz.take() {
@@ -463,7 +473,17 @@ impl System {
         let tcy_ps = self.tcy_ps();
         let mut req = Requests::default();
         for p in &mut self.periph {
-            p.tick_asleep(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end: self.cpu.time, req: &mut req, analog: &self.analog, warn: &mut self.warnings, log: &mut self.events });
+            p.tick_asleep(&mut TickCx {
+                bus: &mut self.bus,
+                now,
+                tcy_ps,
+                t_end: self.cpu.time,
+                req: &mut req,
+                analog: &self.analog,
+                lines: &mut self.lines,
+                warn: &mut self.warnings,
+                log: &mut self.events,
+            });
         }
         if req.wdt_overflow {
             self.bus.hw_set(STATUS, TO, 0);

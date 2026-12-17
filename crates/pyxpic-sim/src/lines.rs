@@ -1,0 +1,92 @@
+//! Las líneas digitales que el chip maneja o recibe, como **formas de onda** (listas de flancos con su hora), no como bytes.
+//!
+//! Es provisional, como [`crate::analog`]: cuando llegue la red de pines (M3) esto pasa a ser el nivel de cada nodo. Mientras tanto el EUSART escribe aquí lo que saca por TX y lee
+//! de aquí lo que llega por RX, y un decodificador puede mirar la señal exactamente como la vería un osciloscopio.
+
+use crate::time::SimTime;
+
+#[derive(Default, Debug, Clone)]
+pub struct Lines {
+    /// Flancos de la línea TX del EUSART: (hora, nivel nuevo). Antes del primer flanco la línea está en reposo (1).
+    pub tx_edges: Vec<(SimTime, bool)>,
+    /// Cada carácter que el EUSART empezó a enviar: (byte, noveno bit, hora en que empieza el bit de inicio).
+    pub tx_log: Vec<(u8, bool, SimTime)>,
+    rx_edges: Vec<(SimTime, bool)>,
+}
+
+fn level_at(edges: &[(SimTime, bool)], t: SimTime) -> bool {
+    // el último flanco con hora <= t; sin ninguno, la línea está en reposo (1)
+    match edges.partition_point(|e| e.0 <= t) {
+        0 => true,
+        n => edges[n - 1].1,
+    }
+}
+
+impl Lines {
+    pub fn new() -> Lines {
+        Lines::default()
+    }
+
+    /// Añade flancos a la línea RX (lo que un dispositivo externo manda al pin). Deben ir en orden de hora y después de los que ya hay.
+    pub fn drive_rx(&mut self, edges: impl IntoIterator<Item = (SimTime, bool)>) {
+        for e in edges {
+            assert!(self.rx_edges.last().is_none_or(|l| l.0 <= e.0), "los flancos de RX deben ir en orden de hora");
+            self.rx_edges.push(e);
+        }
+    }
+
+    pub fn rx_level(&self, t: SimTime) -> bool {
+        level_at(&self.rx_edges, t)
+    }
+
+    pub fn tx_level(&self, t: SimTime) -> bool {
+        level_at(&self.tx_edges, t)
+    }
+
+    /// El primer flanco de bajada de RX con hora estrictamente mayor que `after`.
+    pub fn rx_next_falling(&self, after: SimTime) -> Option<SimTime> {
+        let start = self.rx_edges.partition_point(|e| e.0 <= after);
+        self.rx_edges[start..].iter().find(|e| !e.1).map(|e| e.0)
+    }
+
+    /// Los flancos de un carácter asíncrono: bit de inicio, 8 bits de datos (LSb primero), el noveno si se da, y el de parada (`stop = false` es una trama con error de
+    /// formato). La línea vuelve a reposo después. `bit_ps` es el periodo de un bit.
+    pub fn frame(start: SimTime, bit_ps: f64, byte: u8, bit9: Option<bool>, stop: bool) -> Vec<(SimTime, bool)> {
+        let mut levels: Vec<bool> = vec![false];
+        levels.extend((0..8).map(|i| byte >> i & 1 != 0));
+        if let Some(b) = bit9 {
+            levels.push(b);
+        }
+        levels.push(stop);
+        if !stop {
+            levels.push(true); // el reposo que sigue a una parada en 0
+        }
+        let mut out = Vec::new();
+        let mut cur = true;
+        for (i, &l) in levels.iter().enumerate() {
+            if l != cur {
+                out.push((SimTime(start.0 + (i as f64 * bit_ps).round() as u64), l));
+                cur = l;
+            }
+        }
+        out
+    }
+
+    /// Los datos que un receptor ideal leería de la línea TX: (byte, noveno bit) por trama, muestreando a la mitad de cada bit. Sirve a las pruebas y a la interfaz.
+    pub fn decode_tx(&self, bit_ps: f64, nine_bits: bool) -> Vec<(u8, bool)> {
+        let mut out = Vec::new();
+        let mut after = SimTime::ZERO;
+        let falling = |a: SimTime| self.tx_edges.iter().find(|e| e.0 > a && !e.1).map(|e| e.0);
+        while let Some(f) = falling(after) {
+            let at = |bit: f64| SimTime(f.0 + (bit * bit_ps) as u64);
+            let mut byte = 0u8;
+            for i in 0..8 {
+                byte |= (self.tx_level(at(1.5 + i as f64)) as u8) << i;
+            }
+            let b9 = nine_bits && self.tx_level(at(9.5));
+            out.push((byte, b9));
+            after = at(if nine_bits { 10.5 } else { 9.5 });
+        }
+        out
+    }
+}
