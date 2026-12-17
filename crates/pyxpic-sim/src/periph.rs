@@ -15,6 +15,10 @@ pub struct Requests {
     pub wdt_overflow: bool,
     /// El reloj del sistema cambió a esta frecuencia (el oscilador interno terminó de conmutar).
     pub set_fosc_hz: Option<f64>,
+    /// Timer2 acaba de empezar un periodo (TMR2 = PR2 y se borra): la hora, para el PWM de los módulos CCP.
+    pub t2_period_start: Option<SimTime>,
+    /// Un módulo CCP pide empezar una conversión del ADC (evento especial).
+    pub adc_trigger: Option<SimTime>,
 }
 
 pub struct TickCx<'a> {
@@ -240,6 +244,7 @@ impl Peripheral for Timer2 {
         self.pre = 0;
         if cx.bus.peek(self.tmr2) == cx.bus.peek(self.pr2) {
             cx.bus.poke(self.tmr2, 0);
+            cx.req.t2_period_start = Some(cx.t_end);
             self.post += 1;
             if self.post > u32::from(t2con >> 3 & 0xF) {
                 self.post = 0;

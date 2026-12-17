@@ -18,6 +18,7 @@ use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 use crate::adc::Adc;
 use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
+use crate::ccp::Ccp;
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::eeprom::Eeprom;
 use crate::eusart::Eusart;
@@ -139,6 +140,18 @@ impl System {
         }
         if let Some(t) = Timer2::new(&bus) {
             periph.push(Box::new(t));
+        }
+        // los módulos CCP: el pin de cada uno sale de pins.json (función CCP1 / CCP2) y su TRIS de registers.json
+        for (k, function) in ["CCP1", "CCP2"].iter().enumerate() {
+            let pin = pack.pins.packages.first().and_then(|pk| {
+                let mut c = pk.pins.iter().filter(|p| p.functions.iter().any(|f| f == function));
+                let first = c.clone().find(|p| p.port.as_deref() == Some("C")).or_else(|| c.next());
+                first
+            });
+            let tris = pin.and_then(|p| Some(bus.bit_of(&format!("TRIS{}{}", p.port.as_deref()?, p.bit?))?));
+            if let Some(c) = Ccp::new(&bus, k, tris) {
+                periph.push(Box::new(c));
+            }
         }
         let internal_table: Vec<(u8, f64)> = pack.oscillator.as_ref().and_then(|o| o.internal.as_ref()).map(|i| i.frequencies.iter().map(|f| (f.ircf, f64::from(f.hz))).collect()).unwrap_or_default();
         let hf_start = electrical.and_then(|e| e.param("osc.hfintosc_start_5v_us")).and_then(|p| p.typ).map(|us| us * 1e-6);

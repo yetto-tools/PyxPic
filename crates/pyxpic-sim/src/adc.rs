@@ -331,6 +331,12 @@ impl Adc {
             self.slept = false;
             self.acq = Some((self.channel, cx.t_end));
         }
+        if let Some(t) = cx.req.adc_trigger.take() {
+            // el evento especial del CCP2 pone GO/DONE (lo hizo el módulo CCP) y empieza la conversión si el ADC está encendido
+            if Self::bit(cx.bus, self.on) {
+                self.events.push(Ev::GoSet(t));
+            }
+        }
         for ev in std::mem::take(&mut self.events) {
             match ev {
                 Ev::On(t, true) => {

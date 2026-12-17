@@ -11,6 +11,11 @@ pub struct Lines {
     pub tx_edges: Vec<(SimTime, bool)>,
     /// Cada carácter que el EUSART empezó a enviar: (byte, noveno bit, hora en que empieza el bit de inicio).
     pub tx_log: Vec<(u8, bool, SimTime)>,
+    /// Flancos de la salida de cada módulo CCP (0 = CCP1/P1A, 1 = CCP2) cuando su pin es salida: (hora, nivel nuevo). Antes del primer flanco el pin está en 0.
+    pub ccp_out: [Vec<(SimTime, bool)>; 2],
+    /// Cada inicio de periodo de PWM: (módulo, hora, ciclo de trabajo de 10 bits que quedó enganchado).
+    pub pwm_log: Vec<(u8, SimTime, u16)>,
+    ccp_in: [Vec<(SimTime, bool)>; 2],
     rx_edges: Vec<(SimTime, bool)>,
 }
 
@@ -37,6 +42,26 @@ impl Lines {
 
     pub fn rx_level(&self, t: SimTime) -> bool {
         level_at(&self.rx_edges, t)
+    }
+
+    /// Lo que un dispositivo externo manda al pin de captura del módulo `k` (flancos en orden de hora; en reposo 0).
+    pub fn drive_ccp_in(&mut self, k: usize, edges: impl IntoIterator<Item = (SimTime, bool)>) {
+        self.ccp_in[k].extend(edges);
+    }
+
+    pub fn ccp_in_level(&self, k: usize, t: SimTime) -> bool {
+        match self.ccp_in[k].partition_point(|e| e.0 <= t) {
+            0 => false,
+            n => self.ccp_in[k][n - 1].1,
+        }
+    }
+
+    /// El nivel de la salida del módulo CCP `k` a la hora `t` (0 antes del primer flanco).
+    pub fn ccp_out_level(&self, k: usize, t: SimTime) -> bool {
+        match self.ccp_out[k].partition_point(|e| e.0 <= t) {
+            0 => false,
+            n => self.ccp_out[k][n - 1].1,
+        }
     }
 
     pub fn tx_level(&self, t: SimTime) -> bool {
