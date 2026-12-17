@@ -332,7 +332,9 @@ fn fuzz(seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64, u64) {
             if sys.cpu.pc == 4 && old.pc == 4 && was.1 != 3 {
                 interrupts += 1;
             }
-            if to_status || odd {
+            // con T0CS = 1 el motor nuevo cuenta los flancos de RA4 (también los del latch si es salida, como el silicio) y el viejo no: diferencia deliberada
+            let t0_external = sys.bus.peek(0x81) >> 5 & 1 != 0 && (sys.bus.peek(0x01) != old.read(0x01) || sys.bus.peek(0x0B) & 4 != old.read(0x0B) & 4);
+            if to_status || odd || t0_external {
                 resync(&old, &mut sys);
                 synced += 1;
                 continue;

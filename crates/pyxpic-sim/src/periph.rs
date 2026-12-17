@@ -135,7 +135,8 @@ impl Peripheral for Timer0 {
         } else {
             1
         };
-        if self.inhibit > 0 {
+        // la inhibición tras escribir TMR0 se midió con el reloj interno (MPLAB); con T0CKI no se descuenta (laguna L30)
+        if !external && self.inhibit > 0 {
             self.inhibit -= 1;
             return;
         }
