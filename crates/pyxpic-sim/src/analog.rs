@@ -23,6 +23,14 @@ pub enum ErrorProfile {
     Sampled(u64),
 }
 
+/// Con qué valor del datasheet se toma un tiempo que el datasheet da como típico y máximo (la escritura de la EEPROM, ...).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimingProfile {
+    Typical,
+    /// El máximo del datasheet: el peor caso.
+    WorstCase,
+}
+
 #[derive(Clone, Debug)]
 pub struct AnalogEnv {
     /// Tensión de alimentación (V).
@@ -32,12 +40,13 @@ pub struct AnalogEnv {
     pub vref_plus: f64,
     pub vref_minus: f64,
     pub adc_errors: ErrorProfile,
+    pub timing: TimingProfile,
     inputs: Vec<Option<AnalogInput>>,
 }
 
 impl Default for AnalogEnv {
     fn default() -> Self {
-        AnalogEnv { vdd: 5.0, temp_c: 25.0, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, inputs: vec![None; 32] }
+        AnalogEnv { vdd: 5.0, temp_c: 25.0, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, timing: TimingProfile::Typical, inputs: vec![None; 32] }
     }
 }
 

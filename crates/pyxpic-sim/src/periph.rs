@@ -34,6 +34,12 @@ pub struct TickCx<'a> {
     pub log: &'a mut Vec<(&'static str, u64)>,
 }
 
+/// La memoria no volátil de un periférico: sobrevive a los reinicios.
+pub struct Nvm<'a> {
+    pub data: &'a mut Vec<u8>,
+    pub wear: &'a mut Vec<u32>,
+}
+
 pub trait Peripheral {
     fn on_read(&mut self, _addr: u16, _path: Path, _t: SimTime, value: u8) -> u8 {
         value
@@ -43,6 +49,12 @@ pub trait Peripheral {
     /// Un ciclo con el núcleo dormido (SLEEP): solo cuentan los periféricos con reloj propio (el perro guardián).
     fn tick_asleep(&mut self, _cx: &mut TickCx) {}
     fn on_clrwdt(&mut self, _t: SimTime) {}
+    /// El núcleo acaba de entrar a una interrupción (rompe secuencias que exigen instrucciones seguidas).
+    fn on_interrupt(&mut self) {}
+    /// La memoria no volátil de este periférico, si la tiene (la EEPROM): sus bytes y cuántas veces se escribió cada uno.
+    fn nvm(&mut self) -> Option<Nvm<'_>> {
+        None
+    }
     fn on_sleep(&mut self, _t: SimTime) {}
     /// Cambió un fusible de configuración (`"WDTE"`...) a ON (`true`) u OFF.
     fn on_config(&mut self, _field: &str, _on: bool) {}

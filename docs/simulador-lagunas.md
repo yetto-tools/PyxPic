@@ -19,6 +19,9 @@ ningún documento y se mide en el chip). Mientras una laguna está abierta, el s
 | L10 | Tolerancias dependientes de VDD y temperatura (oscilador, WDT, umbrales) | datasheet + M3 | Abierta: el datasheet da bandas, no curvas; entran con la semilla por chip | M3 |
 | L11 | Ruido de una entrada flotante y ruido de lectura del ADC | **banco** | Abierta, sin prueba preparada: no existe en el datasheet; llega con el modelo de pines | por diseñar con M3 |
 | L12 | Fuentes INT y de cambio en PORTB (necesitan pines) | modelo de pines | Abierta: hasta M3 las pruebas levantan la bandera desde fuera | M3 |
+| L13 | EEPROM: qué queda en el byte si un reinicio o un corte de alimentación interrumpe la escritura (el datasheet solo dice que sube `WRERR`) | **banco** | **Abierta.** El simulador conserva el valor anterior y avisa. Prueba por diseñar (C25: cortar VDD a mitad de escritura y leer el byte) | por diseñar |
+| L14 | EEPROM: qué pasa al pasar de la endurancia garantizada (100 K, D120): hoy solo se avisa; no se simula el fallo del byte | **banco / documento** | Abierta, sin prueba (medir exigiría cientos de miles de escrituras) | — |
+| L15 | EEPROM del PIC16F628A: la tabla de DS40044G (p.141) no se pudo leer con certeza, así que `electrical.json` no trae su tiempo de escritura y el simulador no la modela (avisa) | **documento** | Abierta: leer la tabla 17-1 de DS40044G como imagen y transcribirla | — |
 
 ## Cómo se cierra una laguna de banco
 

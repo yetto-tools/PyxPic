@@ -296,6 +296,17 @@
         "table": "17.5 DC Characteristics D122"
       }
     },
+    "dc.eeprom_endurance_cycles": {
+      "unit": "E/W",
+      "min": 100000,
+      "typ": 1000000,
+      "conditions": "Endurancia por byte de la EEPROM de datos, -40 °C ≤ TA ≤ +85 °C (de +85 a +125 °C: 10 K mín., 100 K típ., D120A)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 246,
+        "table": "17.5 DC Characteristics D120"
+      }
+    },
     "thermal.theta_ja.pdip40": {
       "unit": "°C/W",
       "typ": 47.2,

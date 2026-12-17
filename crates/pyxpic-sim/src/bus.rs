@@ -174,7 +174,9 @@ impl Bus {
             }
             let found = sim.registers.iter().chain(sim.core_registers.iter()).filter(|s| s.name == reg.name);
             let first_here = found.clone().find(|s| s.address_value() == Some(canonical as u32));
-            let entry = first_here.or_else(|| found.clone().next());
+            // registers.json y simregs.json pueden llamar distinto a un mismo registro (EEDAT frente a EEDATA): si el nombre no está, se casa por dirección
+            let by_address = || sim.registers.iter().chain(sim.core_registers.iter()).find(|s| s.address_value() == Some(canonical as u32));
+            let entry = first_here.or_else(|| found.clone().next()).or_else(by_address);
             let cell = match entry {
                 Some(s) => Cell::from_sim(s, reg.physical),
                 None => {

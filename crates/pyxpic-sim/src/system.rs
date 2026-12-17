@@ -19,6 +19,7 @@ use crate::adc::Adc;
 use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
+use crate::eeprom::Eeprom;
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::time::SimTime;
 
@@ -147,6 +148,17 @@ impl System {
         }
         if let Some(u) = Unmodeled::new(&bus, "OSCTUNE", "el ajuste fino de frecuencia del HFINTOSC todavía no se modela") {
             periph.push(Box::new(u));
+        }
+        if bus.bit_of("WREN").is_some() {
+            match Eeprom::new(&bus, pack.memory.eeprom.bytes as usize, electrical) {
+                Some(e) => periph.push(Box::new(e)),
+                None => {
+                    warnings.push("sin los datos eléctricos de la EEPROM en electrical.json (dc.eeprom_write_ms): la escritura no se modela".into());
+                    if let Some(u) = Unmodeled::new(&bus, "EECON1", "sin datos eléctricos de la EEPROM la escritura no se modela") {
+                        periph.push(Box::new(u));
+                    }
+                }
+            }
         }
         if bus.bit_of("ADON").is_some() {
             match Adc::new(&bus, electrical) {
@@ -326,6 +338,16 @@ impl System {
         }
     }
 
+    /// La EEPROM de datos del chip (sobrevive a los reinicios), si la tiene.
+    pub fn eeprom(&mut self) -> Option<&mut Vec<u8>> {
+        self.periph.iter_mut().find_map(|p| p.nvm()).map(|n| n.data)
+    }
+
+    /// Cuántas veces se borró/escribió cada byte de la EEPROM (para el desgaste).
+    pub fn eeprom_wear(&mut self) -> Option<&mut Vec<u32>> {
+        self.periph.iter_mut().find_map(|p| p.nvm()).map(|n| n.wear)
+    }
+
     pub fn reset(&mut self, kind: ResetKind, fill: Fill) {
         self.fill = fill;
         self.cpu.reset(&mut self.bus, kind, fill);
@@ -417,6 +439,9 @@ impl System {
         if let Some(since) = self.irq_since.filter(|&since| since < end) {
             self.interrupts += 1;
             self.cpu.enter_interrupt(&mut self.bus, self.interrupt_vector);
+            for p in &mut self.periph {
+                p.on_interrupt();
+            }
             let arrive = (since + 3).max(end + 1);
             self.cpu.set_cycles(arrive);
             // la hora al terminar cada uno de los ciclos de entrada: el último es la hora actual del núcleo
