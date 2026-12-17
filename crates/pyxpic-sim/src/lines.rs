@@ -277,6 +277,11 @@ impl Lines {
         }
     }
 
+    /// Las horas de los flancos de la señal externa de un pin con hora en `(from, to]`.
+    pub fn pin_ext_edge_times(&self, port: char, bit: u8, from: SimTime, to: SimTime) -> Vec<SimTime> {
+        self.pin_in.get(pin_index(port, bit)).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= to).map(|e| e.0).collect()).unwrap_or_default()
+    }
+
     /// Una copia de los guiones de entrada de los pines (para los periféricos).
     pub(crate) fn pin_inputs(&self) -> &[Vec<(SimTime, Option<bool>)>] {
         &self.pin_in

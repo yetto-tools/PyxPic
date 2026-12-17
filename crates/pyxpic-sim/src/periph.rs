@@ -95,11 +95,12 @@ pub(crate) fn raise(cx: &mut TickCx, flag: &'static str) {
     }
 }
 
-/// Timer0 de 8 bits con reloj interno (DS40001291H sección 5). El reloj externo T0CKI llega con los pines.
+/// Timer0 de 8 bits (DS40001291H sección 5): reloj interno o flancos de T0CKI (RA4) con `T0CS` = 1 y `T0SE` eligiendo el flanco.
 pub struct Timer0 {
     tmr0: u16,
     pre: u32,
     inhibit: u32,
+    t0cki: crate::extclk::EdgeCounter,
 }
 
 impl Timer0 {
@@ -109,7 +110,7 @@ impl Timer0 {
 
     pub fn new(bus: &Bus) -> Option<Timer0> {
         bus.bit_of("T0CS")?;
-        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0 })
+        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0, t0cki: crate::extclk::EdgeCounter::new(bus, 'A', 4) })
     }
 }
 
@@ -122,9 +123,18 @@ impl Peripheral for Timer0 {
     }
 
     fn tick(&mut self, cx: &mut TickCx) {
-        if bit_value(cx.bus, "T0CS") != Some(false) {
-            return; // contador de pulsos externos: sin modelar todavía
-        }
+        let external = bit_value(cx.bus, "T0CS") != Some(false);
+        let (up, down) = self.t0cki.poll(cx);
+        // cuántos incrementos del preescalador pide este ciclo: uno por ciclo con reloj interno; uno por flanco elegido con T0CKI
+        let ticks = if external {
+            if bit_value(cx.bus, "T0SE") == Some(true) {
+                down
+            } else {
+                up
+            }
+        } else {
+            1
+        };
         if self.inhibit > 0 {
             self.inhibit -= 1;
             return;
@@ -135,13 +145,15 @@ impl Peripheral for Timer0 {
         } else {
             1
         };
-        self.pre += 1;
-        if self.pre >= div {
-            self.pre = 0;
-            let v = cx.bus.peek(self.tmr0).wrapping_add(1);
-            cx.bus.poke(self.tmr0, v);
-            if v == 0 {
-                raise(cx, "T0IF");
+        for _ in 0..ticks {
+            self.pre += 1;
+            if self.pre >= div {
+                self.pre = 0;
+                let v = cx.bus.peek(self.tmr0).wrapping_add(1);
+                cx.bus.poke(self.tmr0, v);
+                if v == 0 {
+                    raise(cx, "T0IF");
+                }
             }
         }
     }
@@ -149,20 +161,47 @@ impl Peripheral for Timer0 {
     fn reset(&mut self, _kind: ResetKind) {
         self.pre = 0;
         self.inhibit = 0;
+        self.t0cki.reset();
     }
 }
 
-/// Timer1 de 16 bits con reloj interno (TMR1ON = 1, TMR1CS = 0).
+/// Timer1 de 16 bits: reloj interno (TMR1CS = 0) o flancos de subida de T1CKI (RC0, TMR1CS = 1). Con T1CKI y `T1SYNC` = 1 (asíncrono) sigue contando durmiendo.
 pub struct Timer1 {
     lo: u16,
     hi: u16,
     pre: u32,
+    t1cki: crate::extclk::EdgeCounter,
 }
 
 impl Timer1 {
     pub fn new(bus: &Bus) -> Option<Timer1> {
         bus.bit_of("TMR1ON")?;
-        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0 })
+        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0, t1cki: crate::extclk::EdgeCounter::new(bus, 'C', 0) })
+    }
+}
+
+impl Timer1 {
+    fn count(&mut self, cx: &mut TickCx, asleep: bool) {
+        let external = bit_value(cx.bus, "TMR1CS") == Some(true);
+        let (up, _) = self.t1cki.poll(cx);
+        // dormido solo cuenta el reloj externo asíncrono (T1SYNC = 1): el interno y el sincronizado se paran
+        if bit_value(cx.bus, "TMR1ON") != Some(true) || (asleep && !(external && bit_value(cx.bus, "T1SYNC") == Some(true))) {
+            return;
+        }
+        let ticks = if external { up } else { 1 };
+        let ps = (0..2).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("T1CKPS{i}")).unwrap_or(false) as u32) << i);
+        for _ in 0..ticks {
+            self.pre += 1;
+            if self.pre >= 1 << ps {
+                self.pre = 0;
+                let n = (u16::from(cx.bus.peek(self.hi)) << 8 | u16::from(cx.bus.peek(self.lo))).wrapping_add(1);
+                cx.bus.poke(self.lo, n as u8);
+                cx.bus.poke(self.hi, (n >> 8) as u8);
+                if n == 0 {
+                    raise(cx, "TMR1IF");
+                }
+            }
+        }
     }
 }
 
@@ -174,24 +213,16 @@ impl Peripheral for Timer1 {
     }
 
     fn tick(&mut self, cx: &mut TickCx) {
-        if bit_value(cx.bus, "TMR1ON") != Some(true) || bit_value(cx.bus, "TMR1CS") != Some(false) {
-            return;
-        }
-        let ps = (0..2).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("T1CKPS{i}")).unwrap_or(false) as u32) << i);
-        self.pre += 1;
-        if self.pre >= 1 << ps {
-            self.pre = 0;
-            let n = (u16::from(cx.bus.peek(self.hi)) << 8 | u16::from(cx.bus.peek(self.lo))).wrapping_add(1);
-            cx.bus.poke(self.lo, n as u8);
-            cx.bus.poke(self.hi, (n >> 8) as u8);
-            if n == 0 {
-                raise(cx, "TMR1IF");
-            }
-        }
+        self.count(cx, false);
+    }
+
+    fn tick_asleep(&mut self, cx: &mut TickCx) {
+        self.count(cx, true);
     }
 
     fn reset(&mut self, _kind: ResetKind) {
         self.pre = 0;
+        self.t1cki.reset();
     }
 }
 
