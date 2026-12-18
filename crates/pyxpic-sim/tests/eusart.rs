@@ -289,13 +289,12 @@ fn the_bit_time_follows_brgh_brg16_and_spbrg() {
 }
 
 #[test]
-fn modes_that_are_not_modelled_say_so() {
+fn the_break_character_is_not_modelled_and_says_so() {
     let mut p = init(25, 0x24 | 0x10, 0x90); // SYNC = 1
     p.extend([BSF_RP0, 0x1400 | 3 << 7 | 0x18, BCF_RP0]); // BSF TXSTA,SENDB
     let p = with_tail(p, 20);
     let mut sys = system(&p);
     let t = ms(&sys, 0.05);
     run_until(&mut sys, t);
-    assert!(sys.warnings.iter().any(|w| w.contains("síncrono")), "{:?}", sys.warnings);
     assert!(sys.warnings.iter().any(|w| w.contains("SENDB")), "{:?}", sys.warnings);
 }

@@ -11,7 +11,13 @@
 //!
 //! Como el muestreo sale de la forma de onda, **la tolerancia de velocidad, los errores de formato y las pausas largas salen solos**, no se declaran.
 //!
-//! No modelado (se avisa al usarlo): modo síncrono, `SENDB` (carácter de ruptura), `ABDEN` (autobaudios) y `WUE`. Durmiendo el receptor no recibe.
+//! **Modo síncrono** (12.4, `SYNC = 1`; sin inicio ni parada, medio dúplex por RX/DT con el reloj en TX/CK). Cada bit dura `(n + 1)` ciclos de instrucción (`FOSC / (4 · (n + 1))`, tabla 12-3).
+//! - **Maestro** (`CSRC = 1`): CK reposa en `SCKP` y solo se mueve mientras envía o recibe. El dato cambia en el flanco **de salida del reposo** de CK (el principal) y vale hasta el siguiente;
+//!   se muestrea en el flanco de vuelta. Enviar: escribir `TXREG`. Recibir: `SREN` genera los reloj de un carácter y se borra solo; `CREN` genera reloj continuo hasta que se apaga (a mitad de
+//!   un carácter el reloj se para al instante y el parcial se descarta). RX/DT deja de manejarse al recibir. FIFO de dos, `OERR`, `RX9` y `ADDEN` como en asíncrono (sin `FERR`).
+//! - **Esclavo** (`CSRC = 0`): el reloj llega por CK; recibe con `CREN` (siempre activo, `SREN` no cuenta) y envía lo que haya en `TXREG`, un bit en cada flanco principal. Funcionan durmiendo.
+//!
+//! No modelado (se avisa al usarlo): `SENDB` (carácter de ruptura), `ABDEN` (autobaudios) y `WUE`. En modo asíncrono el receptor dormido no recibe.
 
 use std::collections::VecDeque;
 
@@ -47,6 +53,21 @@ struct RxFrame {
     ferr: bool,
 }
 
+/// Un carácter que el maestro síncrono está recibiendo: su reloj ya está publicado; los bits se muestrean al terminar.
+#[derive(Clone, Copy, Debug)]
+struct SyncRx {
+    start: SimTime,
+    nbits: u8,
+    tb: u64,
+}
+
+/// El registro de desplazamiento de un esclavo síncrono: lo que lleva y cuántos bits ya salieron.
+#[derive(Clone, Copy, Debug, Default)]
+struct SlaveTx {
+    active: Option<(u8, bool, bool)>,
+    sent: u8,
+}
+
 pub struct Eusart {
     txreg: u16,
     rcreg: u16,
@@ -71,6 +92,15 @@ pub struct Eusart {
     rcidl: Option<BitRef>,
     txif: BitRef,
     rcif: BitRef,
+    csrc: BitRef,
+    sren: BitRef,
+    sckp: Option<BitRef>,
+    sync_rx: Option<SyncRx>,
+    /// El siguiente carácter de recepción continua empieza aquí (el maestro sigue sin pausa).
+    rx_next: SimTime,
+    slave: SlaveTx,
+    slave_rx: (u8, u16),
+    slave_t: SimTime,
     events: Vec<Ev>,
     brg_ref: SimTime,
     pending: Option<Pending>,
@@ -110,6 +140,14 @@ impl Eusart {
             rcidl: b("RCIDL"),
             txif: b("TXIF")?,
             rcif: b("RCIF")?,
+            csrc: b("CSRC")?,
+            sren: b("SREN")?,
+            sckp: b("SCKP"),
+            sync_rx: None,
+            rx_next: SimTime::ZERO,
+            slave: SlaveTx::default(),
+            slave_rx: (0, 0),
+            slave_t: SimTime::ZERO,
             events: Vec::new(),
             brg_ref: SimTime::ZERO,
             pending: None,
@@ -170,6 +208,9 @@ impl Eusart {
         self.rx_busy = None;
         self.fifo.clear();
         self.prev_cren = false;
+        self.sync_rx = None;
+        self.slave = SlaveTx::default();
+        self.slave_rx = (0, 0);
     }
 
     fn schedule_tx(&mut self, cx: &mut TickCx, start: SimTime, p: Pending) {
@@ -218,6 +259,195 @@ impl Eusart {
         Some(RxFrame { detected, complete_at: stop_at, byte, bit9, ferr })
     }
 
+    /// Presenta el FIFO en `RCREG`, `RX9D`, `FERR` y `RCIF` (común a los dos modos).
+    fn present_rx(&mut self, cx: &mut TickCx, enabled: bool) {
+        match self.fifo.front().copied() {
+            Some((b, ferr, bit9)) => {
+                cx.bus.poke(self.rcreg, b);
+                Self::set(cx.bus, self.rx9d, bit9 && Self::bit(cx.bus, self.rx9));
+                Self::set(cx.bus, self.ferr, ferr);
+                Self::set(cx.bus, self.rcif, enabled);
+            }
+            None => {
+                Self::set(cx.bus, self.rx9d, false);
+                Self::set(cx.bus, self.ferr, false);
+                Self::set(cx.bus, self.rcif, false);
+            }
+        }
+    }
+
+    /// Un carácter completo al FIFO con las reglas de 12.1.2.5 (dos posiciones, `OERR`, `ADDEN`). Devuelve `false` si se perdió por desbordamiento.
+    fn push_char(&mut self, cx: &mut TickCx, byte: u8, bit9: bool) -> bool {
+        if Self::bit(cx.bus, self.rx9) && Self::bit(cx.bus, self.adden) && !bit9 {
+            return true; // con detección de dirección solo pasan los que traen el noveno bit en 1
+        }
+        if self.fifo.len() >= 2 {
+            Self::set(cx.bus, self.oerr, true);
+            return false;
+        }
+        self.fifo.push_back((byte, false, bit9));
+        true
+    }
+
+    /// El modo síncrono (12.4).
+    fn run_sync(&mut self, cx: &mut TickCx) {
+        let tcy = cx.tcy_ps;
+        let master = Self::bit(cx.bus, self.csrc);
+        let idle = self.sckp.is_some_and(|b| Self::bit(cx.bus, b));
+        let lo = u64::from(cx.bus.peek(self.spbrg));
+        let n = if self.brg16.is_some_and(|b| Self::bit(cx.bus, b)) && self.spbrgh != u16::MAX { u64::from(cx.bus.peek(self.spbrgh)) << 8 | lo } else { lo };
+        let tb = (n + 1) * tcy; // un bit = n + 1 ciclos de instrucción
+        let txen = Self::bit(cx.bus, self.txen);
+        let cren = Self::bit(cx.bus, self.cren);
+        let sren = Self::bit(cx.bus, self.sren);
+        let t_end = cx.t_end;
+
+        // ---- transmisor
+        if let Some(p) = self.pending {
+            if master {
+                let free = self.tsr_end.map(|e| Self::grid_up(t_end, tcy, e)).unwrap_or(p.earliest);
+                let start = if free > p.earliest { free } else { p.earliest };
+                if start.0 + tcy <= t_end.0 {
+                    self.pending = None;
+                    let nbits = if p.nine { 9u64 } else { 8 };
+                    for i in 0..nbits {
+                        let bit = if i < 8 { p.byte >> i & 1 != 0 } else { p.bit9 };
+                        let lead = SimTime(start.0 + i * tb);
+                        cx.lines.emit("DT", lead, Some(bit));
+                        cx.lines.emit("CK", lead, Some(!idle));
+                        cx.lines.emit("CK", SimTime(lead.0 + tb / 2), Some(idle));
+                    }
+                    cx.lines.tx_log.push((p.byte, p.nine && p.bit9, start));
+                    self.tsr_end = Some(SimTime(start.0 + nbits * tb));
+                }
+            } else if self.slave.active.is_none() && p.earliest.0 + tcy <= t_end.0 {
+                self.pending = None;
+                self.slave = SlaveTx { active: Some((p.byte, p.nine, p.bit9)), sent: 0 };
+                cx.lines.tx_log.push((p.byte, p.nine && p.bit9, t_end));
+            }
+        }
+        let held = self.pending.is_some_and(|p| t_end.0 >= p.earliest.0 + tcy);
+        Self::set(cx.bus, self.txif, txen && !held);
+        let tsr_busy = if master { self.tsr_end.is_some_and(|e| Self::grid_up(t_end, tcy, e) > t_end) } else { self.slave.active.is_some() };
+        Self::set(cx.bus, self.trmt, self.pending.is_none() && !tsr_busy);
+
+        // el maestro mantiene CK en su nivel de reposo mientras no haya reloj programado
+        if master && self.sync_rx.is_none() && self.tsr_end.is_none_or(|e| e <= t_end) {
+            cx.lines.emit("CK", t_end, Some(idle));
+        }
+
+        // ---- receptor
+        if self.prev_cren && !cren {
+            Self::set(cx.bus, self.oerr, false);
+        }
+        self.prev_cren = cren;
+        let rx_on = cren || sren; // solo lo usa el maestro: el esclavo recibe con CREN y no mira SREN
+        let blocked = Self::bit(cx.bus, self.oerr);
+        if master {
+            if !rx_on || blocked {
+                // el reloj se para al instante y el carácter parcial se descarta
+                if self.sync_rx.take().is_some() {
+                    cx.lines.retract_after("CK", t_end);
+                    cx.lines.emit("CK", t_end, Some(idle));
+                }
+            }
+            if let Some(r) = self.sync_rx {
+                let done = SimTime(r.start.0 + (u64::from(r.nbits) - 1) * r.tb + r.tb / 2);
+                if done <= t_end {
+                    self.sync_rx = None;
+                    let (mut byte, mut bit9) = (0u8, false);
+                    for i in 0..u64::from(r.nbits) {
+                        // se muestrea en el flanco de vuelta de cada pulso
+                        let level = cx.lines.rx_level(SimTime(r.start.0 + i * r.tb + r.tb / 2));
+                        if i < 8 {
+                            byte |= (level as u8) << i;
+                        } else {
+                            bit9 = level;
+                        }
+                    }
+                    self.push_char(cx, byte, bit9);
+                    if sren && !cren {
+                        Self::set(cx.bus, self.sren, false); // SREN se borra al terminar un carácter
+                    }
+                }
+            }
+            let sren_now = Self::bit(cx.bus, self.sren);
+            if self.sync_rx.is_none() && (cren || sren_now) && !Self::bit(cx.bus, self.oerr) {
+                let nbits = if Self::bit(cx.bus, self.rx9) { 9u8 } else { 8 };
+                // sin pausa tras un carácter de recepción continua; si no, en el siguiente ciclo
+                let start = if self.rx_next >= t_end && cren { self.rx_next } else { SimTime(t_end.0) };
+                for i in 0..u64::from(nbits) {
+                    let lead = SimTime(start.0 + i * tb);
+                    cx.lines.emit("CK", lead, Some(!idle));
+                    cx.lines.emit("CK", SimTime(lead.0 + tb / 2), Some(idle));
+                }
+                self.sync_rx = Some(SyncRx { start, nbits, tb });
+                self.rx_next = SimTime(start.0 + u64::from(nbits) * tb);
+            }
+        } else {
+            self.slave_clock(cx, idle, cren);
+        }
+        // RCIF vale 1 mientras haya un carácter sin leer, también después de que SREN se borre solo
+        self.present_rx(cx, true);
+
+        // ---- dueños de los pines
+        let receiving = cren || (master && Self::bit(cx.bus, self.sren));
+        if master {
+            let ck = cx.lines.out_level("CK", t_end).or(Some(idle));
+            cx.lines.own("CK", ck);
+        } else {
+            cx.lines.own("CK", None);
+        }
+        let dt_driven = (master && txen && !receiving) || (!master && txen && !cren);
+        let dt = cx.lines.out_level("DT", t_end).or(Some(true));
+        cx.lines.own("DT", if dt_driven { dt } else { None });
+        if let Some(r) = self.rcidl {
+            Self::set(cx.bus, r, self.sync_rx.is_none());
+        }
+    }
+
+    /// El esclavo síncrono: procesa los flancos del reloj externo que llegaron en este ciclo.
+    fn slave_clock(&mut self, cx: &mut TickCx, idle: bool, cren: bool) {
+        let from = self.slave_t;
+        self.slave_t = cx.t_end;
+        let Some((port, bit)) = cx.lines.pin_of("CK") else { return };
+        for t in cx.lines.pin_ext_edge_times(port, bit, from, cx.t_end) {
+            let level = cx.lines.pin_ext_at(port, bit, t).unwrap_or(idle);
+            if level != idle {
+                // flanco principal: sale el siguiente bit del carácter
+                if let Some((byte, nine, bit9)) = self.slave.active {
+                    let k = self.slave.sent;
+                    let nbits = if nine { 9 } else { 8 };
+                    if k < nbits {
+                        let b = if k < 8 { byte >> k & 1 != 0 } else { bit9 };
+                        cx.lines.emit("DT", t, Some(b));
+                        self.slave.sent += 1;
+                    }
+                }
+            } else {
+                // flanco de vuelta: se muestrea RX/DT y, si ya salieron todos los bits, el registro queda libre
+                if let Some((_, nine, _)) = self.slave.active {
+                    if self.slave.sent == if nine { 9 } else { 8 } {
+                        self.slave = SlaveTx::default();
+                    }
+                }
+                if cren && !Self::bit(cx.bus, self.oerr) {
+                    let nbits = if Self::bit(cx.bus, self.rx9) { 9 } else { 8 };
+                    let d = cx.lines.rx_level(t);
+                    self.slave_rx.1 |= (d as u16) << self.slave_rx.0;
+                    self.slave_rx.0 += 1;
+                    if self.slave_rx.0 == nbits {
+                        let (byte, bit9) = (self.slave_rx.1 as u8, nbits == 9 && self.slave_rx.1 >> 8 & 1 != 0);
+                        self.slave_rx = (0, 0);
+                        self.push_char(cx, byte, bit9);
+                    }
+                } else {
+                    self.slave_rx = (0, 0);
+                }
+            }
+        }
+    }
+
     fn run(&mut self, cx: &mut TickCx) {
         for n in std::mem::take(&mut self.notices) {
             self.warn_once(cx, n);
@@ -258,9 +488,10 @@ impl Eusart {
             return;
         }
         if Self::bit(cx.bus, self.sync) {
-            self.warn_once(cx, "EUSART en modo síncrono (SYNC = 1): todavía no se modela".into());
+            self.run_sync(cx);
             return;
         }
+        self.sync_rx = None;
 
         // ---- transmisor
         if let Some(p) = self.pending {
@@ -360,14 +591,20 @@ impl Peripheral for Eusart {
 
     fn tick(&mut self, cx: &mut TickCx) {
         self.run(cx);
-        // con la UART y el transmisor encendidos, TX es del EUSART
-        let on = ["SPEN", "TXEN"].iter().all(|n| cx.bus.bit_of(n).is_some_and(|(a, b)| cx.bus.peek(a) >> b & 1 != 0));
-        let level = on.then(|| cx.lines.tx_level(cx.t_end));
-        cx.lines.own("TX", level);
+        // con la UART y el transmisor encendidos, TX es del EUSART (en modo síncrono, CK y DT los fija `run_sync`)
+        if !Self::bit(cx.bus, self.sync) {
+            let on = ["SPEN", "TXEN"].iter().all(|n| cx.bus.bit_of(n).is_some_and(|(a, b)| cx.bus.peek(a) >> b & 1 != 0));
+            let level = on.then(|| cx.lines.tx_level(cx.t_end));
+            cx.lines.own("TX", level);
+        }
     }
 
     fn tick_asleep(&mut self, cx: &mut TickCx) {
-        // dormido el reloj está parado: no se recibe y lo que llegue por RX se pierde (WUE sin modelar)
+        // el esclavo síncrono sigue el reloj externo durmiendo (12.4.2); en los demás casos el reloj está parado: no se recibe y lo que llegue por RX se pierde (WUE sin modelar)
+        if Self::bit(cx.bus, self.spen) && Self::bit(cx.bus, self.sync) && !Self::bit(cx.bus, self.csrc) {
+            self.run_sync(cx);
+            return;
+        }
         self.rx_busy = None;
         self.rx_scan_from = cx.t_end;
     }
