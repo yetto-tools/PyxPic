@@ -112,3 +112,79 @@ fn the_eusart_transmitter_owns_tx_and_its_frame_shows_up_on_the_pin() {
     // 0x55 LSb primero con inicio y parada: 0 1 0 1 0 1 0 1 0 1 -> diez flancos desde el reposo
     assert_eq!(edges.iter().map(|e| e.1).collect::<Vec<_>>(), [false, true, false, true, false, true, false, true, false, true].map(Some).to_vec(), "{edges:?}");
 }
+
+// ------------------------------------------------------------------------------------------------ SDA y SCL del I2C
+const SDA_IDX: usize = 2 * 8 + 4;
+const SCL_IDX: usize = 2 * 8 + 3;
+
+fn i2c_program(body: &[u16]) -> Vec<u16> {
+    prog(body)
+}
+
+#[test]
+fn in_i2c_mode_sda_and_scl_are_open_drain_pins_whose_level_is_the_wire() {
+    let mut sys = system(&i2c_program(&[]));
+    sys.bus.poke(0x87, 0xFF);
+    sys.bus.poke(0x93, 0x42);
+    sys.bus.poke(0x14, 0x20 | 0x06); // esclavo I2C de 7 bits
+    steps(&mut sys, 3);
+    // sin nadie tirando, el cable está alto (pull-up externo) y el puerto lo lee
+    assert!(sys.lines.pin_level('C', 4) && sys.lines.pin_level('C', 3));
+    // el exterior tira de SDA con drive_pin (colector abierto: Some(false) tira, Some(true) suelta)
+    let t = sys.cpu.time.0 + 1_000_000;
+    sys.lines.drive_pin('C', 4, SimTime(t), Some(false));
+    steps(&mut sys, 4);
+    assert!(!sys.lines.pin_level('C', 4), "el nivel de SDA en el puerto es el del cable");
+    let t = sys.cpu.time.0 + 1_000_000;
+    sys.lines.drive_pin('C', 4, SimTime(t), Some(true));
+    steps(&mut sys, 4);
+    assert!(sys.lines.pin_level('C', 4), "soltar el cable lo devuelve al pull-up");
+}
+
+#[test]
+fn the_slave_acks_a_start_and_address_driven_through_the_pins_and_the_port_sees_its_pull() {
+    let mut sys = system(&i2c_program(&[]));
+    sys.bus.poke(0x87, 0xFF);
+    sys.bus.poke(0x93, 0x42);
+    sys.bus.poke(0x14, 0x20 | 0x06);
+    steps(&mut sys, 2);
+    // un maestro externo sobre los pines: Start y la dirección 0x42 con R/W = 0 (reloj de 40 µs por bit)
+    let (mut t, p) = (sys.cpu.time.0 + 30_000_000, 40_000_000u64);
+    sys.lines.drive_pin('C', 4, SimTime(t), Some(false)); // Start: SDA baja con SCL alta
+    t += p / 2;
+    sys.lines.drive_pin('C', 3, SimTime(t), Some(false)); // SCL baja
+    t += p / 2;
+    for i in 0..8u64 {
+        let bit = 0x42u8 >> (7 - i) & 1 != 0;
+        sys.lines.drive_pin('C', 4, SimTime(t), Some(bit));
+        sys.lines.drive_pin('C', 3, SimTime(t + p / 4), Some(true));
+        sys.lines.drive_pin('C', 3, SimTime(t + 3 * p / 4), Some(false));
+        t += p;
+    }
+    // noveno pulso: el maestro suelta SDA; el esclavo la tira
+    sys.lines.drive_pin('C', 4, SimTime(t), Some(true));
+    let ack_mid = SimTime(t + p / 2);
+    sys.lines.drive_pin('C', 3, SimTime(t + p / 4), Some(true));
+    sys.lines.drive_pin('C', 3, SimTime(t + 3 * p / 4), Some(false));
+    steps(&mut sys, 800);
+    // el esclavo tira de SDA: en el historial del pin hay un Some(false) del chip durante el ACK y el nivel del cable fue bajo
+    let pulls: Vec<_> = sys.lines.pin_out[SDA_IDX].iter().filter(|e| e.1 == Some(false)).collect();
+    assert!(!pulls.is_empty(), "el chip tira de SDA para el ACK: {:?}", sys.lines.pin_out[SDA_IDX]);
+    assert!(!sys.lines.i2c.sda_at(ack_mid), "el cable está bajo en el medio del noveno pulso");
+    assert_eq!(sys.lines.out_level("SDA", ack_mid), Some(false), "y el historial del pin dice que el chip lo tira en ese instante");
+    assert_eq!(sys.bus.peek(0x0C) & 0x08, 0x08, "SSPIF: dirección reconocida");
+    let _ = SCL_IDX;
+}
+
+#[test]
+fn leaving_i2c_mode_gives_the_pins_back_to_the_port() {
+    let mut sys = system(&i2c_program(&[]));
+    sys.bus.poke(0x87, 0xFF);
+    sys.bus.poke(0x93, 0x42);
+    sys.bus.poke(0x14, 0x20 | 0x06);
+    steps(&mut sys, 3);
+    assert!(sys.lines.bus_level[2][4].is_some());
+    sys.bus.poke(0x14, 0x00); // SSPEN = 0
+    steps(&mut sys, 3);
+    assert!(sys.lines.bus_level[2][4].is_none() && sys.lines.bus_level[2][3].is_none());
+}

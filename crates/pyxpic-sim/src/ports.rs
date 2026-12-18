@@ -53,8 +53,11 @@ pub struct Ports {
     ext: Wave,
     owner: [[Option<bool>; 8]; 5],
     hiz: [[bool; 8]; 5],
+    bus: [[Option<bool>; 8]; 5],
     /// Los dueños que se vieron en el último cálculo completo (para saber si alguno cambió).
     owner_seen: [[Option<bool>; 8]; 5],
+    hiz_seen: [[bool; 8]; 5],
+    bus_seen: [[Option<bool>; 8]; 5],
     ver: u64,
     last_b: Option<u8>,
     last_t: SimTime,
@@ -108,7 +111,10 @@ impl Ports {
             ext: Vec::new(),
             owner: [[None; 8]; 5],
             hiz: [[false; 8]; 5],
+            bus: [[None; 8]; 5],
             owner_seen: [[None; 8]; 5],
+            hiz_seen: [[false; 8]; 5],
+            bus_seen: [[None; 8]; 5],
             ver: u64::MAX,
             last_b: None,
             last_t: SimTime::ZERO,
@@ -128,6 +134,7 @@ impl Ports {
     fn sync_wave(&mut self, lines: &Lines) {
         self.owner = lines.owner;
         self.hiz = lines.hiz;
+        self.bus = lines.bus_level;
         if lines.pin_ver != self.ver {
             self.ver = lines.pin_ver;
             self.ext = lines.pin_inputs().to_vec();
@@ -160,6 +167,9 @@ impl Ports {
 
     /// El nivel del pin a la hora `t` (`None` = flotante).
     fn resolve(&self, p: &PinDef, t: SimTime) -> Option<bool> {
+        if let Some(l) = self.bus[p.port][usize::from(p.bit)] {
+            return Some(l); // un bus de colector abierto (I2C): el nivel real del cable
+        }
         let hiz = self.hiz[p.port][usize::from(p.bit)];
         if let (false, Some(l)) = (hiz, self.owner[p.port][usize::from(p.bit)]) {
             return Some(l); // un periférico maneja el pin
@@ -215,8 +225,10 @@ impl Ports {
 
     fn run(&mut self, cx: &mut TickCx) {
         self.refresh(cx.bus);
-        let owner_changed = self.owner_seen != cx.lines.owner || self.hiz != cx.lines.hiz;
+        let owner_changed = self.owner_seen != cx.lines.owner || self.hiz_seen != cx.lines.hiz || self.bus_seen != cx.lines.bus_level;
         self.owner_seen = cx.lines.owner;
+        self.hiz_seen = cx.lines.hiz;
+        self.bus_seen = cx.lines.bus_level;
         self.sync_wave(cx.lines);
         let t = cx.t_end;
         for n in std::mem::take(&mut self.notes) {
@@ -249,10 +261,16 @@ impl Ports {
         for i in 0..self.pins.len() {
             let p = &self.pins[i];
             let hiz = self.hiz[p.port][usize::from(p.bit)];
-            let driven = if hiz { None } else { self.owner[p.port][usize::from(p.bit)].or_else(|| (!self.tris(p)).then(|| self.latch(p))) };
+            let driven = if self.bus[p.port][usize::from(p.bit)].is_some() {
+                None
+            } else if hiz {
+                None
+            } else {
+                self.owner[p.port][usize::from(p.bit)].or_else(|| (!self.tris(p)).then(|| self.latch(p)))
+            };
             let idx = pin_index((b'A' + p.port as u8) as char, p.bit);
             // un pin de periférico publica sus flancos con su hora exacta (Lines::emit); aquí solo se anotan los del puerto
-            let owned = self.owner[p.port][usize::from(p.bit)].is_some();
+            let owned = self.owner[p.port][usize::from(p.bit)].is_some() || self.bus[p.port][usize::from(p.bit)].is_some();
             let last = cx.lines.pin_out[idx].last().map(|e| e.1).unwrap_or(None);
             if !owned && last != driven {
                 cx.lines.pin_out[idx].push((t, driven));

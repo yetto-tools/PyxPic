@@ -204,6 +204,8 @@ impl I2c {
         self.events.clear();
         self.changes.clear();
         self.mcu = (false, false);
+        cx.lines.emit("SDA", cx.t_end, None);
+        cx.lines.emit("SCL", cx.t_end, None);
         if let Some(l) = cx.lines.i2c.set_mcu(cx.t_end, false, false) {
             self.prev = l;
         } else {
@@ -217,6 +219,9 @@ impl I2c {
     /// El chip pasa a tirar de SDA/SCL (`Some(true)`), a soltarlas (`Some(false)`) o las deja como están (`None`).
     fn drive(&mut self, cx: &mut TickCx, t: SimTime, sda: Option<bool>, scl: Option<bool>) {
         self.mcu = (sda.unwrap_or(self.mcu.0), scl.unwrap_or(self.mcu.1));
+        // en el pin el chip solo tira a masa (colector abierto): `Some(false)` mientras tira, alta impedancia (`None`) cuando suelta
+        cx.lines.emit("SDA", t, self.mcu.0.then_some(false));
+        cx.lines.emit("SCL", t, self.mcu.1.then_some(false));
         if let Some((a, b)) = cx.lines.i2c.set_mcu(t, self.mcu.0, self.mcu.1) {
             self.changes.push_back((t, a, b));
         }
@@ -709,5 +714,14 @@ impl I2c {
             }
         }
         self.last = t_end;
+        // el nivel real del bus en los pines (lo lee el puerto)
+        cx.lines.set_bus_level("SDA", Some(cx.lines.i2c.sda()));
+        cx.lines.set_bus_level("SCL", Some(cx.lines.i2c.scl()));
+    }
+
+    /// El módulo dejó el modo I2C: los pines vuelven al puerto.
+    pub fn release_pins(&mut self, cx: &mut TickCx) {
+        cx.lines.set_bus_level("SDA", None);
+        cx.lines.set_bus_level("SCL", None);
     }
 }

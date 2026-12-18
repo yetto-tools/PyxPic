@@ -83,6 +83,11 @@ impl I2cBus {
         self.ext[pin as usize].extend(edges);
     }
 
+    /// Sustituye el guion externo de una línea (lo usa `Lines::drive_pin` para SDA y SCL).
+    pub fn set_ext(&mut self, pin: I2cPin, edges: Vec<(SimTime, bool)>) {
+        self.ext[pin as usize] = edges;
+    }
+
     pub fn add_device(&mut self, d: impl I2cDevice + Send + 'static) {
         self.devs.push((Arc::new(Mutex::new(d)), Drive::default()));
     }
@@ -196,6 +201,8 @@ pub struct Lines {
     pub owner: [[Option<bool>; 8]; 5],
     /// Pines que un periférico deja en alta impedancia aunque su TRIS sea salida (el apagado automático del PWM con estado de alta impedancia).
     pub hiz: [[bool; 8]; 5],
+    /// El nivel real que un bus tiene en un pin (SDA/SCL del I2C): manda sobre el latch, el TRIS y el exterior mientras el módulo lo publique.
+    pub bus_level: [[Option<bool>; 8]; 5],
     /// Función → pin del chip (`"TX"` → RC6), de `pins.json`: así cada periférico encuentra su pin sin saber de qué chip es.
     fn_pin: Vec<(String, (char, u8))>,
     /// El bus I2C (RC3/SCL y RC4/SDA con el MSSP en modo I2C).
@@ -292,6 +299,13 @@ impl Lines {
         }
     }
 
+    /// Un periférico de bus publica (`Some`) o retira (`None`) el nivel real del pin de su función.
+    pub fn set_bus_level(&mut self, function: &str, level: Option<bool>) {
+        if let Some((port, bit)) = self.pin_of(function) {
+            self.bus_level[usize::from(port.to_ascii_uppercase() as u8 - b'A').min(4)][usize::from(bit & 7)] = level;
+        }
+    }
+
     /// Un periférico deja (`true`) o suelta (`false`) en alta impedancia el pin de su función.
     pub fn set_hiz(&mut self, function: &str, on: bool) {
         if let Some((port, bit)) = self.pin_of(function) {
@@ -352,6 +366,13 @@ impl Lines {
             v.insert(pos, (at, level));
         }
         self.pin_ver += 1;
+        // SDA y SCL son de colector abierto: lo que el exterior tira a masa en esos pines entra en el bus I2C (soltar o poner 1 es soltar)
+        for (f, pin) in [("SDA", I2cPin::Sda), ("SCL", I2cPin::Scl)] {
+            if self.pin_of(f) == Some((port.to_ascii_uppercase(), bit & 7)) {
+                let edges: Vec<(SimTime, bool)> = self.pin_in[i].iter().map(|e| (e.0, e.1 == Some(false))).collect();
+                self.i2c.set_ext(pin, edges);
+            }
+        }
     }
 
     /// Lo que el exterior impulsa en el pin a la hora `t` (`None` = suelto).

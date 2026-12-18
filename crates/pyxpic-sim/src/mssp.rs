@@ -361,6 +361,9 @@ impl Mssp {
                 if matches!(mode, Mode::I2c(_)) || matches!(self.mode, Mode::I2c(_)) {
                     i.restart(cx);
                 }
+                if !matches!(mode, Mode::I2c(_)) {
+                    i.release_pins(cx);
+                }
             }
             if let Mode::I2c(Kind::Detect { .. }) = mode {
                 self.warn_once(cx, "MSSP en modo I2C de 10 bits, de maestro por firmware o con máscara: no se modela; solo se detectan Start y Stop".into());
