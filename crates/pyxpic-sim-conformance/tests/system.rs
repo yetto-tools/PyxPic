@@ -334,7 +334,9 @@ fn fuzz(seeds: std::ops::Range<u64>, steps: usize) -> (u64, u64, u64) {
             }
             // con T0CS = 1 el motor nuevo cuenta los flancos de RA4 (también los del latch si es salida, como el silicio) y el viejo no: diferencia deliberada
             let t0_external = sys.bus.peek(0x81) >> 5 & 1 != 0 && (sys.bus.peek(0x01) != old.read(0x01) || sys.bus.peek(0x0B) & 4 != old.read(0x0B) & 4);
-            if to_status || odd || t0_external {
+            // con TMR1GE = 1 el motor nuevo aplica la compuerta de Timer1 (T1G flotante lee 0) y el viejo no la tiene: diferencia deliberada
+            let t1_gated = sys.bus.peek(0x10) >> 6 & 1 != 0 && (sys.bus.peek(0x0E) != old.read(0x0E) || sys.bus.peek(0x0F) != old.read(0x0F) || sys.bus.peek(0x0C) & 1 != old.read(0x0C) & 1);
+            if to_status || odd || t0_external || t1_gated {
                 resync(&old, &mut sys);
                 synced += 1;
                 continue;
@@ -600,7 +602,8 @@ fn random_programs_with_sleep_clrwdt_and_the_watchdog_run_in_lockstep() {
             } else if op == Op::Sleep {
                 sleeps += 1;
             }
-            if to_status || odd {
+            let t1_gated = sys.bus.peek(0x10) >> 6 & 1 != 0 && (sys.bus.peek(0x0E) != old.read(0x0E) || sys.bus.peek(0x0F) != old.read(0x0F) || sys.bus.peek(0x0C) & 1 != old.read(0x0C) & 1);
+            if to_status || odd || t1_gated {
                 resync(&old, &mut sys);
                 continue;
             }

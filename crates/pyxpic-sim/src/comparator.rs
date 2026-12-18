@@ -13,7 +13,8 @@
 //! - **Latch SR** (8.9): lo pone `C1OUT` (con `C1SEN`) o un pulso `PULSS`, lo borra `C2OUT` (con `C2REN`) o `PULSR`; el borrado manda. `SR0`/`SR1` eligen si el pin lleva el latch.
 //!
 //! Los canales 14 (CVREF) y 15 (referencia fija) del ADC leen estas tensiones (`Lines::cvref_v` y `fvr_v`).
-//! No modelado (se avisa): sincronizar `C2OUT` con Timer1, usar `C2OUT` como compuerta de Timer1, la salida de CVREF al pin RA2 (`VROE`).
+//! `C2OUT` como compuerta de Timer1 (`T1GSS = 0`, con `C2SYNC` enganchado tras el preescalador de Timer1) lo resuelve Timer1 (`periph.rs`).
+//! No modelado (se avisa): sincronizar `C2OUT` con Timer1 para el latch SR (`C2SYNC` con `C2REN`), la salida de CVREF al pin RA2 (`VROE`).
 
 use pyxpic_device::{DevicePack, ElectricalSpec};
 
@@ -121,7 +122,6 @@ pub struct Comparators {
     pulss: BitRef,
     pulsr: BitRef,
     sr: [BitRef; 2],
-    t1gss: Option<BitRef>,
     c2sync: Option<BitRef>,
     hts: Option<BitRef>,
     spec: Spec,
@@ -195,7 +195,6 @@ impl Comparators {
             pulss: bus.bit_of("PULSS")?,
             pulsr: bus.bit_of("PULSR")?,
             sr: [bus.bit_of("SR0")?, bus.bit_of("SR1")?],
-            t1gss: bus.bit_of("T1GSS"),
             c2sync: bus.bit_of("C2SYNC"),
             hts: bus.bit_of("HTS"),
             spec,
@@ -368,9 +367,6 @@ impl Comparators {
         let reset_in = Self::bit(cx.bus, self.c2ren) && outs[1];
         if Self::bit(cx.bus, self.c2sync.unwrap_or((self.srcon, 0))) && self.c2sync.is_some() && Self::bit(cx.bus, self.c2ren) {
             self.warn_once(cx, "C2SYNC con C2REN: la sincronización de C2OUT con Timer1 no se modela".into());
-        }
-        if self.t1gss.is_some_and(|b| !Self::bit(cx.bus, b)) {
-            self.warn_once(cx, "T1GSS = 0 (C2OUT como compuerta de Timer1): todavía no se modela".into());
         }
         if reset_in || self.pulse_reset {
             self.latch_q = false;

@@ -166,18 +166,20 @@ impl Peripheral for Timer0 {
     }
 }
 
-/// Timer1 de 16 bits: reloj interno (TMR1CS = 0) o flancos de subida de T1CKI (RC0, TMR1CS = 1). Con T1CKI y `T1SYNC` = 1 (asíncrono) sigue contando durmiendo.
+/// Timer1 de 16 bits con compuerta (T1G o C2OUT, `T1GSS`, `T1GINV`, `TMR1GE`): reloj interno (TMR1CS = 0) o flancos de subida de T1CKI (RC0, TMR1CS = 1). Con T1CKI y `T1SYNC` = 1 (asíncrono) sigue contando durmiendo.
 pub struct Timer1 {
     lo: u16,
     hi: u16,
     pre: u32,
     t1cki: crate::extclk::EdgeCounter,
+    /// `C2OUT` enganchado en el flanco de bajada del reloj de Timer1 tras el preescalador (`C2SYNC` = 1, 8.8.2): lo que ve la compuerta.
+    c2_latch: bool,
 }
 
 impl Timer1 {
     pub fn new(bus: &Bus) -> Option<Timer1> {
         bus.bit_of("TMR1ON")?;
-        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0, t1cki: crate::extclk::EdgeCounter::new(bus, 'C', 0) })
+        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0, t1cki: crate::extclk::EdgeCounter::new(bus, 'C', 0), c2_latch: false })
     }
 }
 
@@ -195,11 +197,28 @@ impl Timer1 {
             self.pre += 1;
             if self.pre >= 1 << ps {
                 self.pre = 0;
-                let n = (u16::from(cx.bus.peek(self.hi)) << 8 | u16::from(cx.bus.peek(self.lo))).wrapping_add(1);
-                cx.bus.poke(self.lo, n as u8);
-                cx.bus.poke(self.hi, (n >> 8) as u8);
-                if n == 0 {
-                    raise(cx, "TMR1IF");
+                // la compuerta (6.6): con TMR1GE solo cuenta si la fuente vale T1GINV; C2OUT sincronizado se engancha tras el preescalador, después del incremento
+                let raw_c2 = bit_value(cx.bus, "C2OUT") == Some(true);
+                let gate_open = if bit_value(cx.bus, "TMR1GE") == Some(true) {
+                    let level = if bit_value(cx.bus, "T1GSS") == Some(true) {
+                        cx.lines.pin_of("T1G").is_some_and(|(p, b)| cx.lines.pin_level(p, b))
+                    } else if bit_value(cx.bus, "C2SYNC") == Some(true) {
+                        self.c2_latch
+                    } else {
+                        raw_c2
+                    };
+                    level == (bit_value(cx.bus, "T1GINV") == Some(true))
+                } else {
+                    true
+                };
+                self.c2_latch = raw_c2;
+                if gate_open {
+                    let n = (u16::from(cx.bus.peek(self.hi)) << 8 | u16::from(cx.bus.peek(self.lo))).wrapping_add(1);
+                    cx.bus.poke(self.lo, n as u8);
+                    cx.bus.poke(self.hi, (n >> 8) as u8);
+                    if n == 0 {
+                        raise(cx, "TMR1IF");
+                    }
                 }
             }
         }
