@@ -510,6 +510,7 @@ pub fn same_forced_interrupts(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ig
         return;
     }
     let mut n = new_engine(&c.image);
+    n.sys.analog.timing = pyxpic_sim::analog::TimingProfile::WorstCase;
     let mut log: VecDeque<u64> = old.interrupt_log.iter().copied().collect();
     let target = old.cycles;
     while n.cycles() < target {
@@ -528,5 +529,10 @@ pub fn same_forced_interrupts(c: &pyxpic_pic14::codegen::Compiled, old: &Sim, ig
             let a = g.addr as usize + kb;
             assert_eq!(n.read(a), old.read(a), "global {} (byte {kb}): nuevo {:#04x}, viejo {:#04x}", g.name, n.read(a), old.read(a));
         }
+    }
+    // la EEPROM de datos (las pruebas de escritura con interrupciones)
+    let ee: Vec<u8> = n.sys.eeprom().unwrap().clone();
+    for a in 0..256 {
+        assert_eq!(ee[a], old.eeprom[a], "EEPROM[{a}]: nuevo {:#04x}, viejo {:#04x}", ee[a], old.eeprom[a]);
     }
 }

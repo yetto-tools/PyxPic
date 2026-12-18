@@ -6,6 +6,8 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::{analyze, TargetProfile};
 use pyxpic_ir::{lower, verify, Machine};
 use pyxpic_pic14::codegen::{CodegenError, Compiled};
+mod common;
+
 use pyxpic_pic14::sim::Sim;
 use pyxpic_pic14::{compile, Options};
 
@@ -176,6 +178,7 @@ fn the_interrupt_can_live_in_a_high_page_and_does_not_disturb_the_main_flow() {
     for point in (50..40_000u64).step_by(397) {
         let mut sim = Sim::new(&c.image);
         sim.run_until(point, |_| false);
+        common::same_forced_interrupts(&c, &sim, &[]);
         if sim.halted {
             break;
         }
@@ -183,6 +186,7 @@ fn the_interrupt_can_live_in_a_high_page_and_does_not_disturb_the_main_flow() {
         sim.write(0x0B, 0x80); // GIE
         sim.interrupt();
         sim.run_until(50_000_000, |s| s.halted);
+        common::same_forced_interrupts(&c, &sim, &[]);
         assert!(sim.halted, "no termino con la interrupcion en el ciclo {point}");
         assert_eq!(global(&c, &sim, "r"), want, "r cambio por una interrupcion en el ciclo {point} (pc estaba en la pagina {})", sim.pc >> 11);
         assert_eq!(global(&c, &sim, "ticks"), 1, "ciclo {point}");

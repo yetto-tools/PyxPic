@@ -222,6 +222,7 @@ fn an_interrupt_at_any_instruction_never_breaks_the_unlock_sequence() {
             delivered += 1;
         }
         s.run_until(T_WRITE + 3_000, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
         assert_eq!(s.eeprom[10], 0x5A, "interrupcion tras {n} instrucciones");
         assert!(s.eeprom_violations.is_empty(), "interrupcion tras {n}: {:?}", s.eeprom_violations);
         assert_ne!(s.read(INTCON) & 0x80, 0, "GIE vuelve a 1 tras {n} instrucciones");
@@ -243,6 +244,7 @@ fn a_forced_interrupt_in_the_middle_of_the_sequence_is_flagged() {
         }
         s.interrupt();
         s.run_until(2_000, |_| false);
+        common::same_forced_interrupts(&c, &s, &[]);
         found |= !s.eeprom_violations.is_empty();
     }
     assert!(found, "una interrupcion forzada entre 55h y WR se detecta");
@@ -351,8 +353,10 @@ fn a_write_inside_an_interrupt_does_not_turn_gie_on() {
     let (_, c) = build(&src);
     let mut s = Sim::new(&c.image);
     s.run_until(200, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     s.interrupt();
     s.run_until(s.cycles + T_WRITE + 2_000, |_| false);
+    common::same_forced_interrupts(&c, &s, &[]);
     assert_eq!(s.eeprom[20], 0x31);
     assert_eq!(global(&c, &s, "seen"), 0, "GIE seguia en 0 dentro de la interrupcion, tras la escritura");
     assert_ne!(s.read(INTCON) & 0x80, 0, "el RETFIE lo vuelve a habilitar");
