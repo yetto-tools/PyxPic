@@ -153,13 +153,6 @@ fn ccp2_has_its_own_pwm_on_its_own_pin() {
     assert!(sys.lines.ccp_out[0].is_empty(), "CCP1 no se toca");
 }
 
-#[test]
-fn full_bridge_and_half_bridge_modes_say_they_are_not_modelled() {
-    let mut sys = system(&with_tail(pwm1(99, 0xFB, 50, 0x0C | 0x40, 0x04), 300));
-    run_us(&mut sys, 200.0);
-    assert!(sys.warnings.iter().any(|w| w.contains("P1M")), "{:?}", sys.warnings);
-}
-
 // ------------------------------------------------------------------ comparación
 /// TMR1 encendido (T1CON = 0x01), CCPR1 = `ccpr` y CCP1CON = `mode`; RC2 como salida.
 fn compare1(ccpr: u16, mode: u8) -> Vec<u16> {

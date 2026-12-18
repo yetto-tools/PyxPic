@@ -194,6 +194,8 @@ pub struct Lines {
     pub pin_now: [[bool; 8]; 5],
     /// Los pines que un periférico maneja ahora (TX, CCP, SCK, SDO, CxOUT...): `Some(nivel)` manda sobre el latch y el TRIS; `None` = lo maneja el puerto.
     pub owner: [[Option<bool>; 8]; 5],
+    /// Pines que un periférico deja en alta impedancia aunque su TRIS sea salida (el apagado automático del PWM con estado de alta impedancia).
+    pub hiz: [[bool; 8]; 5],
     /// Función → pin del chip (`"TX"` → RC6), de `pins.json`: así cada periférico encuentra su pin sin saber de qué chip es.
     fn_pin: Vec<(String, (char, u8))>,
     /// El bus I2C (RC3/SCL y RC4/SDA con el MSSP en modo I2C).
@@ -287,6 +289,34 @@ impl Lines {
     pub fn own(&mut self, function: &str, level: Option<bool>) {
         if let Some((port, bit)) = self.pin_of(function) {
             self.owner[usize::from(port.to_ascii_uppercase() as u8 - b'A').min(4)][usize::from(bit & 7)] = level;
+        }
+    }
+
+    /// Un periférico deja (`true`) o suelta (`false`) en alta impedancia el pin de su función.
+    pub fn set_hiz(&mut self, function: &str, on: bool) {
+        if let Some((port, bit)) = self.pin_of(function) {
+            self.hiz[usize::from(port.to_ascii_uppercase() as u8 - b'A').min(4)][usize::from(bit & 7)] = on;
+        }
+    }
+
+    /// Lo que el chip impulsa en el pin de una función a la hora `t` según los flancos publicados (`None` = alta impedancia o sin publicar).
+    pub fn out_level(&self, function: &str, t: SimTime) -> Option<bool> {
+        let (port, bit) = self.pin_of(function)?;
+        let h = self.pin_out.get(pin_index(port, bit))?;
+        match h.partition_point(|e| e.0 <= t) {
+            0 => None,
+            n => h[n - 1].1,
+        }
+    }
+
+    /// Borra los flancos ya publicados con hora posterior a `t` (el periférico los había programado por adelantado y un apagado los anula).
+    pub fn retract_after(&mut self, function: &str, t: SimTime) {
+        if let Some((port, bit)) = self.pin_of(function) {
+            if let Some(h) = self.pin_out.get_mut(pin_index(port, bit)) {
+                while h.last().is_some_and(|e| e.0 > t) {
+                    h.pop();
+                }
+            }
         }
     }
 
