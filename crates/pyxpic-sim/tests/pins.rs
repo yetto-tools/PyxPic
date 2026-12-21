@@ -111,8 +111,9 @@ fn the_eusart_transmitter_owns_tx_and_its_frame_shows_up_on_the_pin() {
     assert!(sys.lines.pin_level('C', 6), "con SPEN y TXEN el transmisor sostiene TX en reposo (1) aunque TRISC6 sea entrada");
     steps(&mut sys, 1392);
     let edges = &sys.lines.pin_out[2 * 8 + 6];
-    // 0x55 LSb primero con inicio y parada: 0 1 0 1 0 1 0 1 0 1 -> diez flancos desde el reposo
-    assert_eq!(edges.iter().map(|e| e.1).collect::<Vec<_>>(), [false, true, false, true, false, true, false, true, false, true].map(Some).to_vec(), "{edges:?}");
+    // el transmisor publica el reposo en alto al encenderse (para que un circuito vea 5 V en la línea) y luego 0x55 LSb primero con inicio y parada: 0 1 0 1 0 1 0 1 0 1
+    assert_eq!(edges.iter().map(|e| e.1).collect::<Vec<_>>(), [true, false, true, false, true, false, true, false, true, false, true].map(Some).to_vec(), "{edges:?}");
+    assert!(edges[0].0 < edges[1].0, "el reposo precede al bit de inicio");
 }
 
 // ------------------------------------------------------------------------------------------------ SDA y SCL del I2C

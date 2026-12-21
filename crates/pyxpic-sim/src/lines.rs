@@ -421,6 +421,9 @@ pub struct Lines {
     pub pin_now: [[bool; 8]; 5],
     /// Los pines con su pull-up débil interno habilitado ahora (`RBPU`/`WPUB`/`GPPU`): el constructor de circuitos lo lleva a la red como una resistencia a VDD.
     pub weak_pullup: [[bool; 8]; 5],
+    /// Las entradas de los periféricos las produce un circuito en marcha (el futuro de la señal aún no existe): los receptores esperan a que pase el carácter entero antes de decodificarlo, en lugar de
+    /// leer por adelantado la forma de onda que un guion de prueba les da completa.
+    pub live_inputs: bool,
     /// La tensión física de un pin que el chip maneja como salida de puerto, vista como nivel lógico: si el circuito la publica (`Some`), `PORTx` la lee en lugar del latch (una salida
     /// sobrecargada o enfrentada a otra lee lo que la red le deja, y `BSF` copia ese valor al latch). `None` = el latch, como antes.
     pub sense: [[Option<bool>; 8]; 5],

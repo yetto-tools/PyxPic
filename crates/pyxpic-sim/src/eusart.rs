@@ -128,6 +128,10 @@ pub struct Eusart {
     /// Desde cuándo espera el despertar y, si ya cayó RX, cuándo.
     wue_from: Option<SimTime>,
     wue_fell: Option<SimTime>,
+    /// ¿Se publicó ya el nivel de reposo de TX (alto) en el pin? Con SPEN y TXEN el EUSART asíncrono maneja la línea a 1 aunque no transmita.
+    tx_idle_out: bool,
+    /// Un flanco de bajada de RX ya detectado cuyo carácter aún no ha terminado (solo con entradas en vivo): el receptor sigue ocupado hasta su final.
+    rx_wait: Option<SimTime>,
     /// Fin del tick anterior.
     prev_t: SimTime,
     said: Vec<String>,
@@ -183,6 +187,8 @@ impl Eusart {
             abd_busy: false,
             wue_from: None,
             wue_fell: None,
+            tx_idle_out: false,
+            rx_wait: None,
             prev_t: SimTime::ZERO,
             said: Vec::new(),
         })
@@ -284,6 +290,13 @@ impl Eusart {
         let detected = SimTime(self.brg_ref.0 + (k * tick) as u64);
         let t_at = |ticks: f64| SimTime(detected.0 + (ticks * tick) as u64);
         let t = tick as u64;
+        if cx.lines.live_inputs {
+            let nb = if Self::bit(cx.bus, self.rx9) { 9.0 } else { 8.0 };
+            if t_at(8.0 + 16.0 * (nb + 1.0)).0 + t > cx.t_end.0 {
+                self.rx_wait = Some(detected);
+                return None;
+            }
+        }
         if Self::sample(cx, t_at(8.0), t) {
             return None; // el inicio ya no es 0: aborta sin error
         }
@@ -602,6 +615,16 @@ impl Eusart {
     fn run(&mut self, cx: &mut TickCx) {
         let tcy = cx.tcy_ps;
         let spen = Self::bit(cx.bus, self.spen);
+        // ---- línea TX en reposo: el pin la saca a 1 mientras SPEN y TXEN estén activos (asíncrono)
+        let async_tx = spen && Self::bit(cx.bus, self.txen) && !Self::bit(cx.bus, self.sync);
+        if async_tx && !self.tx_idle_out {
+            cx.lines.emit("TX", SimTime(cx.t_end.0.saturating_sub(tcy)), Some(true));
+            self.tx_idle_out = true;
+        } else if !async_tx && self.tx_idle_out && self.pending.is_none() && self.tsr_end.is_none_or(|e| e <= cx.t_end) {
+            cx.lines.emit("TX", cx.t_end, None);
+            self.tx_idle_out = false;
+        }
+
         for ev in std::mem::take(&mut self.events) {
             match ev {
                 Ev::BrgReset(t) => self.brg_ref = t,
@@ -696,11 +719,18 @@ impl Eusart {
                 }
                 Some(_) => break,
                 None => match cx.lines.rx_next_falling(self.rx_scan_from) {
-                    None => break,
-                    Some(edge) => match self.start_frame(cx, edge) {
-                        Some(f) => self.rx_busy = Some(f),
-                        None => self.rx_scan_from = edge,
-                    },
+                    None => {
+                        self.rx_wait = None;
+                        break;
+                    }
+                    Some(edge) => {
+                        self.rx_wait = None;
+                        match self.start_frame(cx, edge) {
+                            Some(f) => self.rx_busy = Some(f),
+                            None if self.rx_wait.is_some() => break,
+                            None => self.rx_scan_from = edge,
+                        }
+                    }
                 },
             }
         }
@@ -719,7 +749,7 @@ impl Eusart {
             }
         }
         if let Some(r) = self.rcidl {
-            Self::set(cx.bus, r, self.rx_busy.is_none_or(|f| cx.t_end < f.detected) && !self.abd_busy);
+            Self::set(cx.bus, r, self.rx_busy.is_none_or(|f| cx.t_end < f.detected) && self.rx_wait.is_none() && !self.abd_busy);
         }
     }
 }

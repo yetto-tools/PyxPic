@@ -195,10 +195,15 @@ impl Ports {
         }
         let hiz = self.hiz[p.port][usize::from(p.bit)];
         if let (false, Some(l)) = (hiz, self.owner[p.port][usize::from(p.bit)]) {
-            return Some(l); // un periférico maneja el pin
+            // un periférico maneja el pin: el nivel que fija, o la tensión que el circuito le deja si lo publica (carga, contienda)
+            return Some(self.sense[p.port][usize::from(p.bit)].unwrap_or(l));
         }
         if !hiz && !self.tris(p) {
             return Some(self.sense[p.port][usize::from(p.bit)].unwrap_or_else(|| self.latch(p)));
+        }
+        // un pin que el chip maneja sin ser de puerto (TX, CCP...) y que el circuito publica: lee su tensión física
+        if let (false, Some(l)) = (hiz, self.sense[p.port][usize::from(p.bit)]) {
+            return Some(l);
         }
         match Lines::ext_at(&self.ext, p.port * 8 + usize::from(p.bit), t) {
             Some(l) => Some(l),
