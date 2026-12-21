@@ -33,6 +33,7 @@ pub mod periph;
 pub mod pin;
 pub mod ports;
 pub mod rng;
+pub mod stress;
 pub mod system;
 pub mod time;
 
