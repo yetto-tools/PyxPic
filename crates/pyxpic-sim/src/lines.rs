@@ -452,6 +452,28 @@ impl Lines {
         self.rx_edges[start..].iter().find(|e| !e.1).map(|e| e.0)
     }
 
+    /// Los flancos de RX con hora estrictamente mayor que `after`, solo los que cambian el nivel (el pin suelto cuenta como reposo, 1).
+    pub fn rx_edges_after(&self, after: SimTime) -> Vec<(SimTime, bool)> {
+        let mut prev = self.rx_level(after);
+        let mut out = Vec::new();
+        let mut push = |t: SimTime, l: bool| {
+            if l != prev {
+                out.push((t, l));
+                prev = l;
+            }
+        };
+        if let Some(w) = self.wave_of("RX") {
+            for e in w.iter().filter(|e| e.0 > after) {
+                push(e.0, e.1.unwrap_or(true));
+            }
+        } else {
+            for e in self.rx_edges.iter().filter(|e| e.0 > after) {
+                push(e.0, e.1);
+            }
+        }
+        out
+    }
+
     /// Los flancos de un carácter asíncrono: bit de inicio, 8 bits de datos (LSb primero), el noveno si se da, y el de parada (`stop = false` es una trama con error de
     /// formato). La línea vuelve a reposo después. `bit_ps` es el periodo de un bit.
     pub fn frame(start: SimTime, bit_ps: f64, byte: u8, bit9: Option<bool>, stop: bool) -> Vec<(SimTime, bool)> {

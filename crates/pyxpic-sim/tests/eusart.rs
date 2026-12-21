@@ -288,13 +288,201 @@ fn the_bit_time_follows_brgh_brg16_and_spbrg() {
     }
 }
 
+const BSF_RP1: u16 = 0x1703;
+const BCF_RP1: u16 = 0x1303;
+const BAUDCTL_ABDEN: u16 = 0x1407; // BSF BAUDCTL,ABDEN (banco 3)
+const BAUDCTL_WUE: u16 = 0x1487; // BSF BAUDCTL,WUE
+const SELF_GOTO: fn(usize) -> u16 = |at| 0x2800 | at as u16;
+
+fn baudctl(sys: &System) -> u8 {
+    sys.bus.peek(0x187)
+}
+
 #[test]
-fn the_break_character_is_not_modelled_and_says_so() {
-    let mut p = init(25, 0x24 | 0x10, 0x90); // SYNC = 1
-    p.extend([BSF_RP0, 0x1400 | 3 << 7 | 0x18, BCF_RP0]); // BSF TXSTA,SENDB
-    let p = with_tail(p, 20);
+fn sendb_makes_the_next_txreg_write_a_break_of_thirteen_zero_bits_and_the_hardware_clears_it() {
+    let mut p = init(25, TX_ON_8N1 | 0x08, 0x80);
+    p.extend([movlw(0x00), movwf(TXREG), movlw(0x55), movwf(TXREG)]);
+    let p = with_tail(p, 4000);
     let mut sys = system(&p);
-    let t = ms(&sys, 0.05);
+    let t = ms(&sys, 0.2);
     run_until(&mut sys, t);
-    assert!(sys.warnings.iter().any(|w| w.contains("SENDB")), "{:?}", sys.warnings);
+    assert_eq!(txsta(&sys) >> 3 & 1, 1, "SENDB sigue puesto mientras se envía la ruptura");
+    let t = ms(&sys, 3.5);
+    run_until(&mut sys, t);
+    let e = sys.lines.tx_edges.clone();
+    let b = BIT_9600_PS;
+    let w = |i: usize| (e[i + 1].0 .0 - e[i].0 .0) as f64 / b;
+    assert!(!e[0].1 && e[1].1, "{e:?}");
+    assert!((w(0) - 13.0).abs() < 0.01, "la ruptura dura 13 bits en 0: {}", w(0));
+    // el 0x55 empieza justo tras la parada de la ruptura: un bit de parada (1) después de los 13 ceros
+    assert!((w(1) - 1.0).abs() < 0.01, "parada de la ruptura: {}", w(1));
+    assert_eq!(txsta(&sys) >> 3 & 1, 0, "SENDB se borra solo al terminar la parada");
+    assert_eq!(sys.lines.decode_tx(b, false).last(), Some(&(0x55, false)));
+}
+
+#[test]
+fn sendb_without_a_txreg_write_sends_nothing_and_a_later_byte_is_the_break() {
+    let mut p = init(25, TX_ON_8N1 | 0x08, 0x80);
+    p.extend(std::iter::repeat_n(NOP, 300));
+    p.extend([movlw(0xFF), movwf(TXREG)]);
+    let p = with_tail(p, 4000);
+    let mut sys = system(&p);
+    let t = ms(&sys, 0.2);
+    run_until(&mut sys, t);
+    assert!(sys.lines.tx_edges.is_empty(), "solo con SENDB no sale nada");
+    let t = ms(&sys, 3.0);
+    run_until(&mut sys, t);
+    let e = &sys.lines.tx_edges;
+    assert_eq!(e.len(), 2, "el 0xFF se ignora y sale la ruptura: {e:?}");
+    assert!(((e[1].0 .0 - e[0].0 .0) as f64 / BIT_9600_PS - 13.0).abs() < 0.01);
+}
+
+#[test]
+fn a_received_break_gives_ferr_and_rcreg_zero() {
+    let p = with_tail(init(25, 0x24, RX_ON_8N1), 4000);
+    let mut sys = system(&p);
+    let s = ms(&sys, 0.5);
+    let rise = SimTime(s.0 + (13.0 * BIT_9600_PS) as u64);
+    sys.lines.drive_rx([(s, false), (rise, true)]);
+    let t = ms(&sys, 3.0);
+    run_until(&mut sys, t);
+    assert_eq!(pir1(&sys) >> PIR1_RCIF_BIT & 1, 1);
+    assert_eq!(sys.bus.peek(0x1A), 0);
+    assert_eq!(rcsta(&sys) >> 2 & 1, 1, "FERR");
+}
+
+fn abd_program(brgh_txsta: u8, n: u8) -> Vec<u16> {
+    let mut p = init(n, brgh_txsta, RX_ON_8N1);
+    p.extend([BSF_RP0, BSF_RP1, BAUDCTL_ABDEN, BCF_RP0, BCF_RP1]);
+    with_tail(p, 100)
+}
+
+#[test]
+fn abden_measures_the_sync_character_and_leaves_the_count_in_spbrgh_spbrg() {
+    // 4 MHz, BRGH = 1, BRG16 = 0: reloj de autobaudios FOSC/128 = 32 µs; ocho bits de 104 µs = 26 relojes
+    let mut sys = system(&abd_program(0x24, 77));
+    assert_eq!(baudctl(&sys) & 1, 0);
+    let t = ms(&sys, 0.1);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) & 1, 1, "ABDEN puesto");
+    assert_eq!(baudctl(&sys) >> 6 & 1, 1, "RCIDL = 1 mientras espera el inicio");
+    let start = ms(&sys, 0.5);
+    sys.lines.drive_rx(Lines::frame(start, BIT_9600_PS, 0x55, None, true));
+    let t = SimTime(start.0 + (BIT_9600_PS * 1.5) as u64);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) >> 6 & 1, 0, "RCIDL = 0 con la secuencia en marcha");
+    assert_eq!(pir1(&sys) >> PIR1_RCIF_BIT & 1, 0);
+    let t = ms(&sys, 2.0);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x99), 26, "SPBRG");
+    assert_eq!(sys.bus.peek(0x9A), 0, "SPBRGH");
+    assert_eq!(baudctl(&sys) & 1, 0, "ABDEN se borra solo");
+    assert_eq!(baudctl(&sys) >> 7, 0, "sin ABDOVF");
+    assert_eq!(baudctl(&sys) >> 6 & 1, 1, "RCIDL = 1");
+    assert_eq!(pir1(&sys) >> PIR1_RCIF_BIT & 1, 1, "RCIF");
+}
+
+#[test]
+fn abden_clock_follows_brgh() {
+    // BRGH = 0: reloj FOSC/512 = 128 µs; ocho bits de 208 µs (SPBRG = 12 · 64 · 13 · 250 ns) = 13 relojes
+    let bit = 64.0 * 13.0 * 250_000.0;
+    let mut sys = system(&abd_program(0x20, 77));
+    let start = ms(&sys, 0.5);
+    sys.lines.drive_rx(Lines::frame(start, bit, 0x55, None, true));
+    let t = ms(&sys, 6.0);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x99), 13);
+    assert_eq!(baudctl(&sys) & 1, 0);
+}
+
+#[test]
+fn abden_overflow_sets_abdovf_and_keeps_the_low_sixteen_bits() {
+    // BRG16 = 1, BRGH = 1: reloj FOSC/32 = 8 µs; bits de 80 ms: ocho bits = 80 000 relojes = 65 536 + 14 464
+    let mut p = init(77, 0x24, RX_ON_8N1);
+    p.extend([BSF_RP0, BSF_RP1, 0x1587, BAUDCTL_ABDEN, BCF_RP0, BCF_RP1]); // BRG16 y ABDEN
+    let mut sys = system(&with_tail(p, 100));
+    let t = ms(&sys, 0.1);
+    run_until(&mut sys, t);
+    let bit = 80.0e9;
+    let start = ms(&sys, 0.5);
+    sys.lines.drive_rx(Lines::frame(start, bit, 0x55, None, true));
+    // a medio camino el contador ya desbordó
+    let t = SimTime(start.0 + (8.2 * bit) as u64);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) >> 7, 1, "ABDOVF sube al desbordar, antes del quinto flanco");
+    assert_eq!(baudctl(&sys) & 1, 1, "la secuencia sigue en marcha");
+    let t = SimTime(start.0 + (10.0 * bit) as u64);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) & 1, 0);
+    assert_eq!(baudctl(&sys) >> 7, 1);
+    assert_eq!((sys.bus.peek(0x9A) as u16) << 8 | sys.bus.peek(0x99) as u16, 14_464);
+}
+
+#[test]
+fn wue_sets_rcif_on_the_first_falling_edge_and_clears_itself_on_the_next_rising_edge() {
+    let mut p = init(25, 0x24, RX_ON_8N1);
+    p.extend([BSF_RP0, BSF_RP1, BAUDCTL_WUE, BCF_RP0, BCF_RP1]);
+    // espera ≈ 3,8 ms con dos contadores y después lee RCREG dos veces
+    p.extend([movlw(0), movwf(0x30), movwf(0x31), movlw(5), movwf(0x31)]);
+    let l = p.len();
+    p.extend([0x0BB0, SELF_GOTO(l), 0x0BB1, SELF_GOTO(l)]);
+    let at = p.len();
+    p.extend([0x081A, 0x00A0, 0x081A, 0x00A1, SELF_GOTO(at + 4)]);
+    let mut sys = system(&p);
+    let t = ms(&sys, 0.3);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) >> 1 & 1, 1, "WUE puesto");
+    let fall = ms(&sys, 0.5);
+    let rise = SimTime(fall.0 + (13.0 * BIT_9600_PS) as u64);
+    sys.lines.drive_rx([(fall, false), (rise, true)]);
+    sys.lines.drive_rx(Lines::frame(SimTime(rise.0 + (2.0 * BIT_9600_PS) as u64), BIT_9600_PS, 0x3C, None, true));
+    let t = SimTime(fall.0 + 20_000_000);
+    run_until(&mut sys, t);
+    assert_eq!(pir1(&sys) >> PIR1_RCIF_BIT & 1, 1, "RCIF en el flanco de bajada");
+    assert_eq!(baudctl(&sys) >> 1 & 1, 1, "WUE sigue puesto hasta el flanco de subida");
+    let t = SimTime(rise.0 + 20_000_000);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) >> 1 & 1, 0, "WUE se borra con el flanco de subida");
+    let t = ms(&sys, 6.0);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x20), 0, "el primer RCREG es el de despertar");
+    assert_eq!(sys.bus.peek(0x21), 0x3C, "y el carácter que sigue a la ruptura se recibe entero");
+}
+
+#[test]
+fn wue_wakes_the_chip_from_sleep() {
+    let mut p = init(25, 0x24, RX_ON_8N1);
+    p.extend([BSF_RP0, movlw(0x20), movwf(0x0C), BCF_RP0]); // PIE1.RCIE (banco 1: 0x8C)
+    p.extend([0x170B, BSF_RP0, BSF_RP1, BAUDCTL_WUE, BCF_RP0, BCF_RP1]); // PEIE y WUE
+    p.extend([0x0063, movlw(0xAA), movwf(0x22)]);
+    let at = p.len();
+    p.push(SELF_GOTO(at));
+    let mut sys = system(&p);
+    let t = ms(&sys, 0.3);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x22), 0, "dormido");
+    let fall = ms(&sys, 0.1);
+    sys.lines.drive_rx([(fall, false), (SimTime(fall.0 + (13.0 * BIT_9600_PS) as u64), true)]);
+    let t = ms(&sys, 0.5);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x22), 0xAA, "la ruptura en RX despertó al chip");
+    assert_eq!(pir1(&sys) >> PIR1_RCIF_BIT & 1, 1);
+}
+
+#[test]
+fn wue_with_abden_measures_the_character_after_the_break() {
+    let mut p = init(77, 0x24, RX_ON_8N1);
+    p.extend([BSF_RP0, BSF_RP1, BAUDCTL_WUE, BAUDCTL_ABDEN, BCF_RP0, BCF_RP1]);
+    let mut sys = system(&with_tail(p, 100));
+    let fall = ms(&sys, 0.5);
+    let rise = SimTime(fall.0 + (13.0 * BIT_9600_PS) as u64);
+    sys.lines.drive_rx([(fall, false), (rise, true)]);
+    sys.lines.drive_rx(Lines::frame(SimTime(rise.0 + (2.0 * BIT_9600_PS) as u64), BIT_9600_PS, 0x55, None, true));
+    let t = SimTime(rise.0 + (6.0 * BIT_9600_PS) as u64);
+    run_until(&mut sys, t);
+    assert_eq!(baudctl(&sys) & 3, 1, "WUE ya se borró con el flanco de la ruptura; ABDEN sigue esperando el carácter");
+    let t = SimTime(rise.0 + (16.0 * BIT_9600_PS) as u64);
+    run_until(&mut sys, t);
+    assert_eq!(sys.bus.peek(0x99), 26, "mide el 0x55, no la ruptura");
+    assert_eq!(baudctl(&sys) & 3, 0);
 }

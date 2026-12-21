@@ -17,7 +17,15 @@
 //!   un carácter el reloj se para al instante y el parcial se descarta). RX/DT deja de manejarse al recibir. FIFO de dos, `OERR`, `RX9` y `ADDEN` como en asíncrono (sin `FERR`).
 //! - **Esclavo** (`CSRC = 0`): el reloj llega por CK; recibe con `CREN` (siempre activo, `SREN` no cuenta) y envía lo que haya en `TXREG`, un bit en cada flanco principal. Funcionan durmiendo.
 //!
-//! No modelado (se avisa al usarlo): `SENDB` (carácter de ruptura), `ABDEN` (autobaudios) y `WUE`. En modo asíncrono el receptor dormido no recibe.
+//! **Carácter de ruptura** (12.3.3): con `SENDB` y `TXEN`, la siguiente escritura de `TXREG` (su valor se ignora) envía inicio y 12 ceros (13 bits en 0) y la parada; el hardware borra
+//! `SENDB` al terminar la parada. `TXIF` y `TRMT` se comportan como en un carácter normal.
+//!
+//! **Autobaudios** (12.3.1, `ABDEN`): el receptor queda en reposo; tras el primer flanco de bajada (inicio), el contador de 16 bits `SPBRGH:SPBRG` cuenta con el reloj de la tabla 12-6 desde
+//! el **primer flanco de subida** hasta el **quinto** (el de un 0x55 llega al final del octavo bit). Al llegar se borra `ABDEN`, sube `RCIF` (con un 0x00 en `RCREG` que se descarta),
+//! el valor queda en el par `SPBRGH:SPBRG` (sin restar 1: eso lo hace el usuario) y si el contador desbordó sube `ABDOVF`. No se valida que el carácter sea 0x55.
+//!
+//! **Despertar por ruptura** (12.3.2, `WUE`, con `CREN`): el receptor no recibe; el primer flanco de bajada de RX sube `RCIF` (con un 0x00 en `RCREG`, también durmiendo, y despierta el
+//! chip si las interrupciones lo permiten) y el flanco de subida siguiente borra `WUE`. Con `ABDEN` a la vez, los autobaudios corren sobre el carácter que sigue a la ruptura.
 
 use std::collections::VecDeque;
 
@@ -73,9 +81,11 @@ pub struct Eusart {
     rcreg: u16,
     spbrg: u16,
     spbrgh: u16,
-    txsta: u16,
-    baudctl: Option<u16>,
     txen: BitRef,
+    sendb: Option<BitRef>,
+    wue: Option<BitRef>,
+    abden: Option<BitRef>,
+    abdovf: Option<BitRef>,
     sync: BitRef,
     tx9: BitRef,
     tx9d: BitRef,
@@ -109,7 +119,17 @@ pub struct Eusart {
     rx_busy: Option<RxFrame>,
     fifo: VecDeque<(u8, bool, bool)>,
     prev_cren: bool,
-    notices: Vec<String>,
+    /// Fin de la parada del carácter de ruptura en curso: entonces el hardware borra `SENDB`.
+    brk_end: Option<SimTime>,
+    /// Desde cuándo vigila los autobaudios.
+    abd_from: Option<SimTime>,
+    /// Hay una secuencia de autobaudios en marcha (ya vio el inicio).
+    abd_busy: bool,
+    /// Desde cuándo espera el despertar y, si ya cayó RX, cuándo.
+    wue_from: Option<SimTime>,
+    wue_fell: Option<SimTime>,
+    /// Fin del tick anterior.
+    prev_t: SimTime,
     said: Vec<String>,
 }
 
@@ -121,9 +141,11 @@ impl Eusart {
             rcreg: bus.addr_of("RCREG")?,
             spbrg: bus.addr_of("SPBRG")?,
             spbrgh: bus.addr_of("SPBRGH").unwrap_or(u16::MAX),
-            txsta: bus.addr_of("TXSTA")?,
-            baudctl: bus.addr_of("BAUDCTL"),
             txen: b("TXEN")?,
+            sendb: b("SENDB"),
+            wue: b("WUE"),
+            abden: b("ABDEN"),
+            abdovf: b("ABDOVF"),
             sync: b("SYNC")?,
             tx9: b("TX9")?,
             tx9d: b("TX9D")?,
@@ -156,7 +178,12 @@ impl Eusart {
             rx_busy: None,
             fifo: VecDeque::new(),
             prev_cren: false,
-            notices: Vec::new(),
+            brk_end: None,
+            abd_from: None,
+            abd_busy: false,
+            wue_from: None,
+            wue_fell: None,
+            prev_t: SimTime::ZERO,
             said: Vec::new(),
         })
     }
@@ -211,10 +238,27 @@ impl Eusart {
         self.sync_rx = None;
         self.slave = SlaveTx::default();
         self.slave_rx = (0, 0);
+        self.brk_end = None;
+        self.abd_from = None;
+        self.abd_busy = false;
+        self.wue_from = None;
+        self.wue_fell = None;
     }
 
     fn schedule_tx(&mut self, cx: &mut TickCx, start: SimTime, p: Pending) {
         let bit_ps = self.bit_ps(cx);
+        if self.sendb.is_some_and(|b| Self::bit(cx.bus, b)) {
+            // carácter de ruptura: inicio y 12 ceros (13 bits en 0), y la parada; el valor de TXREG se ignora
+            let rise = SimTime(start.0 + (13.0 * bit_ps).round() as u64);
+            for (t, l) in [(start, false), (rise, true)] {
+                cx.lines.emit("TX", t, Some(l));
+                cx.lines.tx_edges.push((t, l));
+            }
+            let end = SimTime(start.0 + (14.0 * bit_ps).round() as u64);
+            self.tsr_end = Some(end);
+            self.brk_end = Some(end);
+            return;
+        }
         let edges = crate::lines::Lines::frame(start, bit_ps, p.byte, p.nine.then_some(p.bit9), true);
         for &(t, l) in &edges {
             cx.lines.emit("TX", t, Some(l));
@@ -406,6 +450,113 @@ impl Eusart {
         }
     }
 
+    /// Despertar por ruptura (`WUE`) y autobaudios (`ABDEN`): devuelve `true` si el receptor normal queda en reposo en este ciclo.
+    fn wake_and_baud(&mut self, cx: &mut TickCx) -> bool {
+        let wue_on = self.wue.is_some_and(|b| Self::bit(cx.bus, b));
+        let abd_on = self.abden.is_some_and(|b| Self::bit(cx.bus, b));
+        if !wue_on {
+            self.wue_from = None;
+            self.wue_fell = None;
+        }
+        if !abd_on {
+            self.abd_from = None;
+            self.abd_busy = false;
+        }
+        let mut finished_wue_at = None;
+        if wue_on {
+            let from = *self.wue_from.get_or_insert(self.prev_t);
+            match self.wue_fell {
+                None => {
+                    if let Some(tf) = cx.lines.rx_next_falling(from).filter(|&t| t <= cx.t_end) {
+                        self.wue_fell = Some(tf);
+                        // el despertar sube RCIF con un 0x00 que el usuario descarta
+                        if self.fifo.len() >= 2 {
+                            Self::set(cx.bus, self.oerr, true);
+                        } else {
+                            self.fifo.push_back((0, false, false));
+                        }
+                    }
+                }
+                Some(tf) => {
+                    if let Some(&(tr, _)) = cx.lines.rx_edges_after(tf).iter().find(|e| e.1).filter(|e| e.0 <= cx.t_end) {
+                        if let Some(b) = self.wue {
+                            Self::set(cx.bus, b, false);
+                        }
+                        self.wue_from = None;
+                        self.wue_fell = None;
+                        self.rx_scan_from = tr;
+                        finished_wue_at = Some(tr);
+                    }
+                }
+            }
+        }
+        if abd_on {
+            if let Some(tr) = finished_wue_at {
+                self.abd_from = Some(tr); // con WUE, los autobaudios miden el carácter que sigue a la ruptura
+            }
+            if !(wue_on && finished_wue_at.is_none()) && !self.wue.is_some_and(|b| Self::bit(cx.bus, b)) {
+                self.run_abd(cx);
+            }
+        }
+        // el receptor sigue en reposo solo mientras WUE o ABDEN sigan puestos tras este ciclo
+        self.wue.is_some_and(|b| Self::bit(cx.bus, b)) || self.abden.is_some_and(|b| Self::bit(cx.bus, b))
+    }
+
+    /// Autobaudios: mide del primer al quinto flanco de subida tras el inicio con el reloj de la tabla 12-6.
+    fn run_abd(&mut self, cx: &mut TickCx) {
+        let from = *self.abd_from.get_or_insert(self.prev_t);
+        let edges = cx.lines.rx_edges_after(from);
+        let Some(fall) = edges.iter().position(|e| !e.1) else {
+            self.abd_busy = false;
+            return;
+        };
+        if edges[fall].0 > cx.t_end {
+            self.abd_busy = false;
+            return;
+        }
+        self.abd_busy = true;
+        let rises: Vec<SimTime> = edges[fall..].iter().filter(|e| e.1).map(|e| e.0).collect();
+        let brg16 = self.brg16.is_some_and(|b| Self::bit(cx.bus, b));
+        let brgh = Self::bit(cx.bus, self.brgh);
+        let div: u64 = match (brg16, brgh) {
+            (false, false) => 512,
+            (false, true) | (true, false) => 128,
+            (true, true) => 32,
+        };
+        let tick = (div * cx.tcy_ps) as f64 / 4.0;
+        let Some(&r1) = rises.first() else { return };
+        if r1 > cx.t_end {
+            return;
+        }
+        let overflow_at = r1.0 as f64 + 65536.0 * tick;
+        if let Some(b) = self.abdovf {
+            if cx.t_end.0 as f64 >= overflow_at && rises.get(4).is_none_or(|r| r.0 as f64 >= overflow_at) {
+                Self::set(cx.bus, b, true);
+            }
+        }
+        let Some(&r5) = rises.get(4).filter(|&&r| r <= cx.t_end) else { return };
+        let ticks = ((r5.0 - r1.0) as f64 / tick + 1e-3).floor() as u64;
+        cx.bus.poke(self.spbrg, ticks as u8);
+        if self.spbrgh != u16::MAX {
+            cx.bus.poke(self.spbrgh, (ticks >> 8) as u8);
+        }
+        if ticks > 0xFFFF {
+            if let Some(b) = self.abdovf {
+                Self::set(cx.bus, b, true);
+            }
+        }
+        if let Some(b) = self.abden {
+            Self::set(cx.bus, b, false);
+        }
+        if self.fifo.len() < 2 {
+            self.fifo.push_back((0, false, false));
+        }
+        self.brg_ref = r5;
+        self.rx_scan_from = r5;
+        self.abd_from = None;
+        self.abd_busy = false;
+    }
+
     /// El esclavo síncrono: procesa los flancos del reloj externo que llegaron en este ciclo.
     fn slave_clock(&mut self, cx: &mut TickCx, idle: bool, cren: bool) {
         let from = self.slave_t;
@@ -449,9 +600,6 @@ impl Eusart {
     }
 
     fn run(&mut self, cx: &mut TickCx) {
-        for n in std::mem::take(&mut self.notices) {
-            self.warn_once(cx, n);
-        }
         let tcy = cx.tcy_ps;
         let spen = Self::bit(cx.bus, self.spen);
         for ev in std::mem::take(&mut self.events) {
@@ -494,6 +642,12 @@ impl Eusart {
         self.sync_rx = None;
 
         // ---- transmisor
+        if self.brk_end.is_some_and(|e| e <= cx.t_end) {
+            self.brk_end = None;
+            if let Some(b) = self.sendb {
+                Self::set(cx.bus, b, false); // el hardware borra SENDB al enviar la parada
+            }
+        }
         if let Some(p) = self.pending {
             let free = self.tsr_end.map(|e| Self::grid_up(cx.t_end, tcy, e)).unwrap_or(p.earliest);
             let start = if free > p.earliest { free } else { p.earliest };
@@ -516,7 +670,8 @@ impl Eusart {
             Self::set(cx.bus, self.oerr, false); // apagar CREN borra OERR (12.1.2.5)
         }
         self.prev_cren = cren;
-        let enabled = cren && !Self::bit(cx.bus, self.oerr);
+        let held = self.wake_and_baud(cx);
+        let enabled = cren && !Self::bit(cx.bus, self.oerr) && !held;
         if !enabled {
             self.rx_busy = None;
             self.rx_scan_from = cx.t_end;
@@ -561,24 +716,17 @@ impl Eusart {
             }
         }
         if let Some(r) = self.rcidl {
-            Self::set(cx.bus, r, self.rx_busy.is_none_or(|f| cx.t_end < f.detected));
+            Self::set(cx.bus, r, self.rx_busy.is_none_or(|f| cx.t_end < f.detected) && !self.abd_busy);
         }
     }
 }
 
 impl Peripheral for Eusart {
-    fn on_write(&mut self, addr: u16, old: u8, new: u8, _path: Path, t: SimTime) {
+    fn on_write(&mut self, addr: u16, _old: u8, new: u8, _path: Path, t: SimTime) {
         if addr == self.txreg {
             self.events.push(Ev::Tx(t, new));
         } else if addr == self.spbrg || addr == self.spbrgh {
             self.events.push(Ev::BrgReset(t));
-        } else if addr == self.txsta {
-            let sendb = new >> 3 & 1 != 0 && old >> 3 & 1 == 0;
-            if sendb {
-                self.notices.push("SENDB (carácter de ruptura) todavía no se modela".into());
-            }
-        } else if Some(addr) == self.baudctl && (new & 0x03) != 0 && (old & 0x03) != (new & 0x03) {
-            self.notices.push("ABDEN/WUE (autobaudios y despertar por RX) todavía no se modelan".into());
         }
     }
 
@@ -591,6 +739,7 @@ impl Peripheral for Eusart {
 
     fn tick(&mut self, cx: &mut TickCx) {
         self.run(cx);
+        self.prev_t = cx.t_end;
         // con la UART y el transmisor encendidos, TX es del EUSART (en modo síncrono, CK y DT los fija `run_sync`)
         if !Self::bit(cx.bus, self.sync) {
             let on = ["SPEN", "TXEN"].iter().all(|n| cx.bus.bit_of(n).is_some_and(|(a, b)| cx.bus.peek(a) >> b & 1 != 0));
@@ -605,8 +754,15 @@ impl Peripheral for Eusart {
             self.run_sync(cx);
             return;
         }
-        self.rx_busy = None;
-        self.rx_scan_from = cx.t_end;
+        if Self::bit(cx.bus, self.spen) && !Self::bit(cx.bus, self.sync) && Self::bit(cx.bus, self.cren) && self.wue.is_some_and(|b| Self::bit(cx.bus, b)) {
+            // despertar por ruptura: sin reloj del EUSART, RX sigue vigilado y RCIF despierta al chip
+            self.wake_and_baud(cx);
+            self.present_rx(cx, true);
+        } else {
+            self.rx_busy = None;
+            self.rx_scan_from = cx.t_end;
+        }
+        self.prev_t = cx.t_end;
     }
 
     fn reset(&mut self, _kind: ResetKind) {
