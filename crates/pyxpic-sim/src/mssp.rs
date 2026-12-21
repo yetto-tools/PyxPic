@@ -241,7 +241,11 @@ impl Mssp {
             }
         }
         let Some(mut x) = self.xfer.take() else { return };
-        if asleep {
+        // en TMR2/2 el reloj de bit es la salida de Timer2: con TMR2ON = 0 no hay reloj y el intercambio queda detenido donde estaba (§13.3.2; la errata
+        // DS80000302K punto 2 recomienda por eso parar Timer2 antes de cargar SSPBUF)
+        let m = self.m.iter().enumerate().fold(0u8, |a, (i, &b)| a | (Self::bit(cx.bus, b) as u8) << i);
+        let timer2_stopped = m == 3 && cx.bus.peek(self.t2con) & 0x04 == 0;
+        if asleep || timer2_stopped {
             // el reloj del módulo está parado: el intercambio no avanza
             x.t0 = SimTime(x.t0.0 + cx.tcy_ps);
             self.xfer = Some(x);

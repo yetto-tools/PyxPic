@@ -269,8 +269,10 @@ impl Timer2 {
 
 impl Peripheral for Timer2 {
     fn on_write(&mut self, addr: u16, old: u8, new: u8, _path: Path, _t: SimTime) {
-        if addr == self.tmr2 {
+        // §7.1: escribir TMR2 o T2CON borra el preescalador y el postescalador
+        if addr == self.tmr2 || addr == self.t2con {
             self.pre = 0;
+            self.post = 0;
         }
         if addr == self.t2con {
             let on = |v: u8| v & 0x04 != 0;

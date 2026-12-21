@@ -326,7 +326,8 @@ impl Sim {
                     // escribir TMR0 pone a cero su preescalador e inhibe el incremento durante 2 ciclos (p.76)
                     0x01 if a < 0x100 => self.t0_pre = 0,
                     0x0E | 0x0F if a < 0x100 => self.t1_pre = 0,
-                    0x11 if a < 0x100 => self.t2_pre = 0,
+                    // escribir TMR2 o T2CON borra el preescalador y el postescalador (DS40001291H 7.1)
+                    0x11 | 0x12 if a < 0x100 => (self.t2_pre, self.t2_post) = (0, 0),
                     _ => {}
                 }
                 if a == 0x01 {
