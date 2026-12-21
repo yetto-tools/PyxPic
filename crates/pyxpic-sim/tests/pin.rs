@@ -100,3 +100,63 @@ fn a_measured_curve_replaces_the_thevenin_model() {
     // VOH sigue con Thevenin
     near(p.driver_volts(true, 4.5, 3.0e-3), 3.8);
 }
+
+mod analog_input {
+    use pyxpic_sim::pin::{input_wave, Buffer, ExternalStep};
+    use pyxpic_sim::SimTime;
+
+    fn step(us: f64, volts: f64, ohms: f64) -> ExternalStep {
+        ExternalStep { at: SimTime::from_ns(us * 1000.0), volts, ohms }
+    }
+    fn us(t: SimTime) -> f64 {
+        t.ns() / 1000.0
+    }
+
+    #[test]
+    fn an_rc_edge_crosses_vih_at_the_closed_form_time() {
+        // 100 kΩ y 1 nF: τ = 100 µs; VIH TTL = 2 V con VDD = 5 V -> 100·ln(5/3) µs = 51,08 µs
+        let w = input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[step(10.0, 0.0, 100e3), step(100.0, 5.0, 100e3)]);
+        assert_eq!(w[0], (SimTime::from_ns(10_000.0), Some(false)));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!((us(w[1].0) - (100.0 + 100.0 * (5.0f64 / 3.0).ln())).abs() < 1e-3, "{}", us(w[1].0));
+        assert_eq!(w[1].1, Some(true));
+    }
+
+    #[test]
+    fn the_falling_edge_crosses_vil_and_the_schmitt_band_is_wider() {
+        let w = input_wave(Buffer::Ttl, 5.0, 1e-9, 5.0, &[step(0.0, 5.0, 100e3), step(10.0, 0.0, 100e3)]);
+        assert_eq!(w[0].1, Some(true));
+        // baja de 5 V a 0,8 V: τ·ln(5/0,8)
+        assert!((us(w[1].0) - (10.0 + 100.0 * (5.0f64 / 0.8).ln())).abs() < 1e-3);
+        assert_eq!(w[1].1, Some(false));
+        let t = input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[step(0.0, 5.0, 100e3)]);
+        let s = input_wave(Buffer::Schmitt, 5.0, 1e-9, 0.0, &[step(0.0, 5.0, 100e3)]);
+        assert!(us(s[1].0) > us(t[1].0), "el Schmitt (4 V) tarda más que el TTL (2 V)");
+        assert!((us(s[1].0) - 100.0 * (5.0f64).ln()).abs() < 1e-3, "{}", us(s[1].0)); // 100·ln(5/1)
+    }
+
+    #[test]
+    fn an_edge_cut_short_by_the_next_step_never_crosses() {
+        // el pulso de 20 µs con τ = 100 µs no llega a 2 V (llega a 0,9 V)
+        let w = input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[step(0.0, 5.0, 100e3), step(20.0, 0.0, 100e3)]);
+        assert_eq!(w, vec![(SimTime(0), Some(false))]);
+    }
+
+    #[test]
+    fn the_voltage_carries_over_between_steps_and_a_step_without_capacitor_is_instant() {
+        // 60 µs cargando (cruza a los 51 µs) y luego se descarga: la tensión de partida es la de los 60 µs, no 5 V ni 0 V
+        let w = input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[step(0.0, 5.0, 100e3), step(60.0, 0.0, 100e3)]);
+        let v60 = 5.0 * (1.0 - (-0.6f64).exp());
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!((us(w[2].0) - (60.0 + 100.0 * (v60 / 0.8).ln())).abs() < 1e-3);
+        // sin condensador, cruza en el mismo instante del escalón
+        let w = input_wave(Buffer::Ttl, 5.0, 0.0, 0.0, &[step(5.0, 0.0, 100.0), step(7.0, 5.0, 100.0)]);
+        assert_eq!(w[1], (SimTime::from_ns(7_000.0), Some(true)));
+    }
+
+    #[test]
+    fn an_initial_level_in_the_band_reads_low_and_empty_steps_give_nothing() {
+        assert_eq!(input_wave(Buffer::Ttl, 5.0, 1e-9, 1.4, &[step(0.0, 1.4, 1e3)])[0].1, Some(false));
+        assert!(input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[]).is_empty());
+    }
+}

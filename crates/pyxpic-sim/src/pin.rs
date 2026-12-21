@@ -178,3 +178,40 @@ impl PinSpec {
         }
     }
 }
+
+/// Un escalón de lo que hay fuera del pin: desde `at`, una fuente de `volts` con `ohms` en serie (un driver externo, un pulsador con su resistencia, un divisor).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ExternalStep {
+    pub at: crate::SimTime,
+    pub volts: f64,
+    pub ohms: f64,
+}
+
+/// Convierte lo que hay fuera de un pin **de entrada** (fuentes con resistencia y la capacidad `cap_f` del pin y de lo que cuelga) en los flancos digitales que ve el
+/// chip: cada escalón carga el condensador con `τ = R·C` y el flanco cae en el instante en que la tensión cruza `VIH` (subiendo) o `VIL` (bajando), calculado en forma
+/// cerrada con la red de nodos. Entre `VIL` y `VIH` el nivel no cambia. `v0` es la tensión del pin antes del primer escalón. El primer elemento es el nivel inicial.
+pub fn input_wave(buffer: Buffer, vdd: f64, cap_f: f64, v0: f64, steps: &[ExternalStep]) -> Vec<(crate::SimTime, Option<bool>)> {
+    use crate::net::{Element, Net};
+    let (vil, vih) = PinSpec::thresholds(buffer, vdd);
+    let mut out = Vec::new();
+    let Some(first) = steps.first() else { return out };
+    let mut v = v0;
+    let mut level = PinSpec::read(buffer, vdd, v0, false).as_bool();
+    out.push((first.at, Some(level)));
+    for (k, s) in steps.iter().enumerate() {
+        let mut net = Net::new(1);
+        net.add(Element::Source { node: 1, volts: s.volts, ohms: s.ohms });
+        net.add(Element::Capacitor { node: 1, farads: cap_f });
+        let next = steps.get(k + 1).map(|n| n.at.ps().saturating_sub(s.at.ps()) as f64 * 1e-12);
+        let target = if level { vil } else { vih };
+        let dt = net.time_to_cross(1, v, target).ok().flatten();
+        if let Some(dt) = dt.filter(|dt| next.map_or(true, |n| *dt <= n)) {
+            level = !level;
+            out.push((s.at.plus_ps((dt * 1e12).round() as u64), Some(level)));
+        }
+        if let Some(n) = next {
+            v = net.rc_voltage(1, v, n).unwrap_or(s.volts);
+        }
+    }
+    out
+}

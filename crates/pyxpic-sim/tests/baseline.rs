@@ -217,3 +217,21 @@ fn a_change_not_yet_read_when_sleep_executes_wakes_at_once() {
     assert!(slept && !sys.cpu.halted, "durmió y despertó en cuanto pudo");
     assert!(sys.cpu.cycles < 6 + 40, "{}", sys.cpu.cycles);
 }
+
+#[test]
+fn a_slow_rc_edge_on_an_input_pin_reaches_the_firmware_at_the_threshold_crossing() {
+    use pyxpic_sim::pin::{input_wave, Buffer, ExternalStep};
+    // el programa copia GPIO a RAM[0x10] en bucle (3 ciclos por vuelta); GP1 recibe 5 V por 100 kΩ y 1 nF (τ = 100 µs) desde los 20 µs
+    let p = [movf(GPIO, 0), movwf(0x10), goto(0)];
+    let mut sys = system("pic10f200", &p, None);
+    let at = |us: u64| SimTime(us * 1_000_000);
+    let w = input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[ExternalStep { at: at(0), volts: 0.0, ohms: 100e3 }, ExternalStep { at: at(20), volts: 5.0, ohms: 100e3 }]);
+    for (t, l) in w {
+        sys.lines.drive_pin('A', 1, t, l);
+    }
+    // cruza VIH (2 V) a 20 + 51,08 = 71,08 µs: antes lee 0, después 1
+    run(&mut sys, 65);
+    assert_eq!(sys.bus.peek(0x10) & 2, 0, "a los 65 µs todavía es 0");
+    run(&mut sys, 15);
+    assert_eq!(sys.bus.peek(0x10) & 2, 2, "a los 80 µs ya es 1");
+}
