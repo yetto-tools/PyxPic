@@ -257,6 +257,20 @@ pub struct Pin {
     /// Bit de registro que habilita la interrupcion por cambio de este pin (p. ej. `IOCB0`).
     #[serde(default)]
     pub interrupt_on_change: Option<String>,
+    /// El tipo de buffer de entrada de este pin según la tabla de pines del fabricante; sin el campo el dato **se desconoce** (no se supone TTL).
+    #[serde(default)]
+    pub buffers: Option<PinBuffers>,
+}
+
+/// Buffer de entrada de un pin: el que usa como E/S de propósito general y el de cada función de entrada de periférico (`TTL`, `ST`, `AN`, `XTAL`, `HV`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinBuffers {
+    pub gpio: String,
+    #[serde(default)]
+    pub functions: std::collections::BTreeMap<String, String>,
+    /// De dónde sale el dato (documento y tabla del fabricante).
+    pub source: String,
 }
 
 // ------------------------------------------------------------------ config.json

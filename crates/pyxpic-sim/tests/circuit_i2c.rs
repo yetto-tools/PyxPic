@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
-use pyxpic_sim::circuit::{CircuitBuilder, CircuitSim, DiagKind, NetId, Part, GND};
+use pyxpic_sim::circuit::{CircuitBuilder, CircuitSim, Confidence, DevElec, DiagKind, NetId, Param, Part, GND};
 use pyxpic_sim::lines::{Drive, I2cDevice};
 use pyxpic_sim::stress::StressKind;
 use pyxpic_sim::time::SimTime;
@@ -312,4 +312,80 @@ fn a_resistor_to_ground_is_not_a_pullup() {
     assert_eq!(m.len(), 1);
     assert_eq!(m[0].net.as_deref(), Some("SDA"));
     assert!(c.i2c_pullups.unwrap().ohms[0].is_none() && c.i2c_pullups.unwrap().ohms[1].is_some());
+}
+
+// ---------------------------------------------------------------------------------------- parámetros eléctricos por dispositivo (M3l)
+
+fn elec(r_ol: f64, v_ih: f64, v_il: f64) -> DevElec {
+    DevElec {
+        r_ol: Param::documented(r_ol, "prueba: datasheet del dispositivo"),
+        v_ih: Param::documented(v_ih, "prueba: datasheet del dispositivo"),
+        v_il: Param::documented(v_il, "prueba: datasheet del dispositivo"),
+        t_hd_dat_min_s: None,
+    }
+}
+
+/// El bus de las pruebas con el dispositivo de prueba declarado con sus propios parámetros (sin el genérico de `bus`).
+fn bus_with<'a>(ch: &'a Chip, ohms: f64, e: DevElec) -> Bus<'a> {
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let (vdd, sda, scl) = (b.net("VDD"), b.net("SDA"), b.net("SCL"));
+    b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.2, ramp: None });
+    b.pic_power(vdd, 0.003, 1.0e6).pic_pin("RC4", sda).unwrap().pic_pin("RC3", scl).unwrap().i2c_bus(sda, scl);
+    b.i2c_device_with("EEPROM", AckAll { prev: (true, true), clocks: 0, active: false, low: false }, e);
+    b.add(r("RP_SDA", sda, vdd, ohms)).add(r("RP_SCL", scl, vdd, ohms));
+    Bus { b, vdd, sda, scl }
+}
+
+#[test]
+fn a_device_with_a_weak_output_transistor_works_by_luck_and_is_still_flagged() {
+    let ch = chip();
+    // 60 Ω contra 1 kΩ: 0,28 V, un cero limpio
+    let good = run(bus_with(&ch, 1000.0, elec(60.0, 3.5, 1.5)));
+    assert!(acked(&good), "{:?}", good.diagnostics);
+    // 1,5 kΩ contra 1 kΩ: el ACK solo baja SDA a 3 V, entre VIL y VIH del chip: es una zona indeterminada y el chip conserva el nivel anterior (el último bit enviado era 0), así que
+    // el ACK **llega** y la transferencia termina bien, pero el montaje es incorrecto y los diagnósticos tienen que seguir ahí
+    let weak = run(bus_with(&ch, 1000.0, elec(1500.0, 3.5, 1.5)));
+    assert!(acked(&weak), "la comunicación funciona por la zona indeterminada");
+    let d = weak.diagnostics.iter().find(|d| d.kind == DiagKind::I2cDeviceLevel).expect("el dispositivo no baja a su propio VIL");
+    assert!(d.cause.contains("3.00 V"), "{}", d.cause);
+    assert!(kinds(&weak).contains(&DiagKind::I2cStuckHigh), "{:?}", weak.diagnostics);
+}
+
+#[test]
+fn a_device_with_its_own_vih_never_reads_a_one_the_chip_reads_fine() {
+    let ch = chip();
+    // el bus sube a 4 V (pull-up a un riel de 4 V): el chip (VIH = 3,5 V) lo lee, un dispositivo con VIH = 4,5 V no
+    let mk = |v_ih: f64| {
+        let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+        let (vdd, sda, scl, rail) = (b.net("VDD"), b.net("SDA"), b.net("SCL"), b.net("RAIL4"));
+        b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.2, ramp: None }).add(Part::Supply { name: "V4".into(), net: rail, volts: 4.0, ohms: 0.2, ramp: None });
+        b.pic_power(vdd, 0.003, 1.0e6).pic_pin("RC4", sda).unwrap().pic_pin("RC3", scl).unwrap().i2c_bus(sda, scl);
+        b.i2c_device_with("EEPROM", AckAll { prev: (true, true), clocks: 0, active: false, low: false }, elec(60.0, v_ih, 1.5));
+        b.add(r("RP_SDA", sda, rail, 2200.0)).add(r("RP_SCL", scl, rail, 2200.0));
+        Bus { b, vdd, sda, scl }
+    };
+    let fine = run(mk(3.0));
+    assert!(acked(&fine) && fine.diagnostics.is_empty(), "{:?}", fine.diagnostics);
+    let blind = run(mk(4.5));
+    assert!(!acked(&blind), "el dispositivo no ve ni un Start");
+    let d = blind.diagnostics.iter().find(|d| d.kind == DiagKind::I2cDeviceLevel).expect("diagnóstico del dispositivo");
+    assert_eq!(d.component, "I2C EEPROM");
+    assert!(d.cause.contains("Documented"), "la procedencia del parámetro va en el aviso: {}", d.cause);
+    assert!(!kinds(&blind).contains(&DiagKind::I2cNoHigh), "el chip sí lo ve");
+}
+
+#[test]
+fn the_sda_hold_time_is_configurable_and_a_device_that_needs_more_is_flagged_even_if_the_transfer_works() {
+    let ch = chip();
+    let mut e = elec(60.0, 3.5, 1.5);
+    e.t_hd_dat_min_s = Some(Param::documented(300e-9, "prueba: tHD;DAT del dispositivo"));
+    let short = run(bus_with(&ch, 4700.0, e));
+    assert!(acked(&short), "con 100 ns la transferencia termina bien");
+    let d = short.diagnostics.iter().find(|d| d.kind == DiagKind::I2cHoldTime).expect("la retención de 100 ns no llega a los 300 ns");
+    assert!(d.cause.contains("Estimated") || d.cause.contains("100 ns"), "{}", d.cause);
+    let mut long = bus_with(&ch, 4700.0, e);
+    long.b.i2c_data_hold(400_000, Confidence::Measured);
+    let long = run(long);
+    assert!(acked(&long));
+    assert!(!kinds(&long).contains(&DiagKind::I2cHoldTime), "{:?}", long.diagnostics);
 }

@@ -57,6 +57,8 @@ pub struct Ports {
     /// Hay diferencia entre PORTB y su última lectura en los pines vigilados: `RBIF` se vuelve a levantar cada ciclo.
     mismatch: bool,
     ext: Wave,
+    /// Lo que ven las funciones de entrada de periférico (INT) cuando su buffer difiere del de puerto.
+    ext_periph: Wave,
     owner: [[Option<bool>; 8]; 5],
     hiz: [[bool; 8]; 5],
     bus: [[Option<bool>; 8]; 5],
@@ -127,6 +129,7 @@ impl Ports {
             iocb_addr: bus.addr_of("IOCB"),
             snap: vec![0; bus.size()],
             ext: Vec::new(),
+            ext_periph: Vec::new(),
             owner: [[None; 8]; 5],
             hiz: [[false; 8]; 5],
             bus: [[None; 8]; 5],
@@ -157,6 +160,7 @@ impl Ports {
         if lines.pin_ver != self.ver {
             self.ver = lines.pin_ver;
             self.ext = lines.pin_inputs().to_vec();
+            self.ext_periph = lines.pin_periph_inputs().to_vec();
             self.ext_last = self.ext.iter().filter_map(|w| w.last().map(|e| e.0)).max().unwrap_or(SimTime::ZERO);
             self.primed = false;
         }
@@ -200,10 +204,6 @@ impl Ports {
         }
         if !hiz && !self.tris(p) {
             return Some(self.sense[p.port][usize::from(p.bit)].unwrap_or_else(|| self.latch(p)));
-        }
-        // un pin que el chip maneja sin ser de puerto (TX, CCP...) y que el circuito publica: lee su tensión física
-        if let (false, Some(l)) = (hiz, self.sense[p.port][usize::from(p.bit)]) {
-            return Some(l);
         }
         match Lines::ext_at(&self.ext, p.port * 8 + usize::from(p.bit), t) {
             Some(l) => Some(l),
@@ -327,11 +327,15 @@ impl Ports {
             let rising = self.intedg.is_some_and(|b| self.bitv(b));
             let p = &self.pins[rb0];
             let from = self.last_t;
-            let mut times: Vec<SimTime> = self.ext.get(1 * 8).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= t).map(|e| e.0).collect()).unwrap_or_default();
+            // INT es una entrada Schmitt: si el circuito publica su propio nivel para ella, vale ese (RB0 como puerto es TTL)
+            let own = self.ext_periph.get(8).is_some_and(|w| !w.is_empty());
+            let wave = if own { &self.ext_periph } else { &self.ext };
+            let mut times: Vec<SimTime> = wave.get(1 * 8).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= t).map(|e| e.0).collect()).unwrap_or_default();
             times.push(t);
-            let mut prev = self.read_bit(p, from).0;
+            let level = |me: &Self, at: SimTime| if own { Lines::ext_at(&me.ext_periph, 8, at).unwrap_or(false) } else { me.read_bit(p, at).0 };
+            let mut prev = level(self, from);
             for at in times {
-                let now = self.read_bit(p, at).0;
+                let now = level(self, at);
                 if now != prev && now == rising {
                     raise(cx, "INTF");
                 }

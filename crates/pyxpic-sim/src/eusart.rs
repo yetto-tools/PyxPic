@@ -621,7 +621,7 @@ impl Eusart {
             cx.lines.emit("TX", SimTime(cx.t_end.0.saturating_sub(tcy)), Some(true));
             self.tx_idle_out = true;
         } else if !async_tx && self.tx_idle_out && self.pending.is_none() && self.tsr_end.is_none_or(|e| e <= cx.t_end) {
-            cx.lines.emit("TX", cx.t_end, None);
+            // el puerto publica la suelta (`None`) por su cuenta cuando el pin deja de tener dueño: aquí solo se apaga la bandera
             self.tx_idle_out = false;
         }
 

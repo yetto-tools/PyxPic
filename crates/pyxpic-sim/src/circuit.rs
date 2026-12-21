@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 
 use crate::bus::Fill;
+pub use crate::lines::{Confidence, DevElec, Param};
 use crate::lines::{pin_index, port_letter, I2cDevice, I2cPullups, LineElec};
 use crate::net::{Element, Net};
 use crate::pin::{Buffer, PinSpec};
@@ -31,6 +32,9 @@ use crate::System;
 
 /// La resistencia de fuga que se supone entre cada pin y masa (el datasheet da solo una corriente de fuga de ±1 µA sin signo; 100 MΩ = 50 nA a 5 V).
 const PIN_LEAK_OHMS: f64 = 100e6;
+
+/// Cuánto tiempo seguido ha de estar una entrada en la zona indeterminada para avisar (un flanco normal la cruza en menos).
+const INDETERMINATE_REPORT_PS: u64 = 100_000_000;
 
 /// La resistencia de los transistores de salida de los dispositivos I²C en nivel bajo (supuesto, L48: ≈ 0,4 V a 6 mA).
 const DEVICE_ROL_OHMS: f64 = 60.0;
@@ -77,6 +81,14 @@ pub enum DiagKind {
     LedOverCurrent,
     /// Un pin de entrada sin nada conectado.
     FloatingInput,
+    /// El chip no trae el tipo de buffer de un pin: sus umbrales son una suposición (confianza desconocida).
+    BufferUnknown,
+    /// Una línea I2C no llega a los umbrales de entrada de un dispositivo concreto (VIH o VIL propios, p. ej. un dispositivo de 3,3 V con el bus a 5 V).
+    I2cDeviceLevel,
+    /// Una entrada digital se queda de forma sostenida entre VIL y VIH (p. ej. una salida de 3,3 V en un pin de 5 V): su lectura no está definida.
+    IndeterminateInput,
+    /// La retención de datos de SDA del maestro es menor que la que exige un dispositivo.
+    I2cHoldTime,
     /// El bus I2C no tiene resistencia de subida en una de sus líneas.
     MissingPullup,
     /// El chip se alimenta por un pin (diodo de protección) y no por VDD.
@@ -115,14 +127,22 @@ struct PicPin {
     bit: u8,
     net: NetId,
     name: String,
-    /// El buffer de entrada del pin según sus funciones (Schmitt trigger en INT, T0CKI, T1CKI, RX, SDI, SCK, MCLR...; TTL en el resto).
-    buffer: Buffer,
+    /// El buffer del pin como E/S de puerto según la tabla de pines del fabricante; `None` = el dato **no existe** para este chip (se lee como TTL y se avisa).
+    buffer: Option<Buffer>,
+    /// El buffer de sus funciones de entrada de periférico (INT, T0CKI, T1CKI, T1G, SS...) cuando difiere del de puerto: RB0 es TTL como puerto y Schmitt como INT.
+    periph: Option<Buffer>,
     /// El canal analógico del pin (`ANn`), si lo tiene.
     an: Option<usize>,
 }
 
-/// Las funciones cuyo buffer de entrada es Schmitt trigger (laguna L49: sacado de los nombres de función, no de la tabla de pines del datasheet).
-const SCHMITT_FUNCTIONS: [&str; 15] = ["MCLR", "INT", "T0CKI", "T1CKI", "T1OSI", "T1OSO", "CCP1", "CCP2", "SCK", "SCL", "SDI", "SDA", "RX", "DT", "CK"];
+/// Los buffers digitales de la tabla del fabricante (`AN`, `XTAL` y `HV` no son entradas digitales).
+fn buffer_of(name: &str) -> Option<Buffer> {
+    match name {
+        "TTL" => Some(Buffer::Ttl),
+        "ST" => Some(Buffer::Schmitt),
+        _ => None,
+    }
+}
 
 pub struct CircuitBuilder<'a> {
     pack: &'a DevicePack,
@@ -176,9 +196,12 @@ impl<'a> CircuitBuilder<'a> {
         };
         let def = self.pack.pins.packages.first().and_then(|pk| pk.pins.iter().find(|p| p.name == up));
         let functions: &[String] = def.map_or(&[], |p| &p.functions);
-        let buffer = if functions.iter().any(|f| SCHMITT_FUNCTIONS.contains(&f.as_str())) { Buffer::Schmitt } else { Buffer::Ttl };
+        // el buffer sale de la tabla de pines del fabricante del chip (pin y función), no de los nombres: sin ella el dato se desconoce
+        let table = def.and_then(|p| p.buffers.as_ref());
+        let buffer = table.and_then(|t| buffer_of(&t.gpio));
+        let periph = table.and_then(|t| t.functions.iter().filter_map(|(_, b)| buffer_of(b)).find(|b| Some(*b) != buffer));
         let an = functions.iter().find_map(|f| f.strip_prefix("AN").and_then(|n| n.parse::<usize>().ok()));
-        self.pins.push(PicPin { port, bit, net, name: up, buffer, an });
+        self.pins.push(PicPin { port, bit, net, name: up, buffer, periph, an });
         Ok(self)
     }
 
@@ -198,6 +221,20 @@ impl<'a> CircuitBuilder<'a> {
 
     pub fn i2c_device(&mut self, d: impl I2cDevice + Send + 'static) -> &mut Self {
         self.devices.push(Box::new(move |sys: &mut System| sys.lines.i2c.add_device(d)));
+        self
+    }
+
+    /// Un dispositivo I2C con nombre y sus propios parámetros eléctricos (resistencia de salida, umbrales VIH/VIL, retención mínima), cada uno con su procedencia: ve la línea cuando
+    /// cruza **sus** umbrales y la baja con **su** resistencia.
+    pub fn i2c_device_with(&mut self, name: &str, d: impl I2cDevice + Send + 'static, elec: DevElec) -> &mut Self {
+        let name = name.to_string();
+        self.devices.push(Box::new(move |sys: &mut System| sys.lines.i2c.add_device_with(&name, d, Some(elec))));
+        self
+    }
+
+    /// La retención de datos de SDA tras la bajada de SCL del maestro (por omisión 100 ns, **estimada**: no está medida en el MSSP real, L48).
+    pub fn i2c_data_hold(&mut self, ps: u64, confidence: Confidence) -> &mut Self {
+        self.devices.push(Box::new(move |sys: &mut System| sys.lines.i2c.set_data_hold(ps, confidence)));
         self
     }
 
@@ -274,6 +311,8 @@ impl<'a> CircuitBuilder<'a> {
             diagnostics: diags,
             seen: HashSet::new(),
             last_level: Vec::new(),
+            last_periph: Vec::new(),
+            indet_since: Vec::new(),
             driven_ext: Vec::new(),
             floating_since: Vec::new(),
             events_seen: 0,
@@ -307,6 +346,9 @@ pub struct CircuitSim {
     pub diagnostics: Vec<Diagnostic>,
     seen: HashSet<(DiagKind, String)>,
     last_level: Vec<bool>,
+    last_periph: Vec<Option<bool>>,
+    /// Desde cuándo está cada pin de entrada con una tensión entre VIL y VIH (zona indeterminada).
+    indet_since: Vec<Option<SimTime>>,
     driven_ext: Vec<bool>,
     floating_since: Vec<Option<SimTime>>,
     events_seen: usize,
@@ -500,6 +542,8 @@ impl CircuitSim {
         // los niveles que lee el chip en sus entradas
         if self.last_level.len() != self.pins.len() {
             self.last_level = vec![false; self.pins.len()];
+            self.last_periph = vec![None; self.pins.len()];
+            self.indet_since = vec![None; self.pins.len()];
             self.driven_ext = vec![false; self.pins.len()];
             self.floating_since = vec![None; self.pins.len()];
         }
@@ -516,7 +560,7 @@ impl CircuitSim {
                     self.driven_ext[k] = false;
                 }
                 // una salida lee la tensión que tiene de verdad (cargada o enfrentada a otra, no el latch)
-                let lvl = PinSpec::read(p.buffer, vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool();
+                let lvl = PinSpec::read(p.buffer.unwrap_or(Buffer::Ttl), vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool();
                 self.sys.lines.sense[pi][bi] = Some(lvl);
                 self.last_level[k] = lvl;
                 continue;
@@ -530,10 +574,28 @@ impl CircuitSim {
                 let mut r = Rng::stream(self.seed, 0xF10A7 ^ (k as u64) << 32 ^ (t.ps() / 100_000_000));
                 r.next_bit()
             } else {
-                PinSpec::read(p.buffer, vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool()
+                PinSpec::read(p.buffer.unwrap_or(Buffer::Ttl), vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool()
             };
+            if p.buffer.is_none() {
+                let comp = format!("PIC {}", p.name);
+                self.report(t, DiagKind::BufferUnknown, comp, Some(p.net), "el chip no trae el tipo de buffer de este pin (tabla de pines del fabricante): se lee como TTL, sin confianza".into());
+            }
             if !attached {
                 self.floating_since[k] = None;
+                // una entrada que se queda entre VIL y VIH no tiene lectura definida (los pines con canal analógico se saltan: pueden estar a media escala a propósito)
+                if let (Some(b), None) = (p.buffer, p.an) {
+                    let (vil, vih) = PinSpec::thresholds(b, vdd_v.max(0.1));
+                    let v = at(p.net.0);
+                    if v > vil && v < vih {
+                        let since = *self.indet_since[k].get_or_insert(t);
+                        if t.ps() - since.ps() >= INDETERMINATE_REPORT_PS {
+                            let comp = format!("PIC {}", p.name);
+                            self.report(t, DiagKind::IndeterminateInput, comp, Some(p.net), format!("la red {} está a {v:.2} V, entre VIL = {vil:.2} V y VIH = {vih:.2} V del buffer {:?}: el nivel que lee el chip no está definido (¿una salida de otra tensión?)", self.net_name(p.net), b));
+                        }
+                    } else {
+                        self.indet_since[k] = None;
+                    }
+                }
             }
             let since = if attached { *self.floating_since[k].get_or_insert(t) } else { t };
             // el firmware tarda unas instrucciones en configurar un pin: solo es un fallo del montaje si flota de forma sostenida
@@ -546,6 +608,14 @@ impl CircuitSim {
                 // 1 ps dentro del paso: un flanco justo en su comienzo ya quedó atrás para quien vigila los flancos de (inicio, fin]
                 self.sys.lines.drive_pin(p.port, p.bit, t.plus_ps(1), Some(level));
                 self.driven_ext[k] = true;
+            }
+            // las funciones de entrada de periférico con otro buffer (INT, T0CKI...) ven el nivel con sus propios umbrales
+            if let Some(pb) = p.periph {
+                let lvl = if attached { level } else { PinSpec::read(pb, vdd_v.max(0.1), at(p.net.0), self.last_periph[k].unwrap_or(false)).as_bool() };
+                if self.last_periph[k] != Some(lvl) {
+                    self.sys.lines.drive_pin_periph(p.port, p.bit, t.plus_ps(1), Some(lvl));
+                }
+                self.last_periph[k] = Some(lvl);
             }
             self.last_level[k] = level;
         }
@@ -564,15 +634,41 @@ impl CircuitSim {
             self.sys.lines.i2c.set_electrical(t, e);
             self.i2c_elec = Some(e);
             if running {
+                // cada dispositivo contra sus propios umbrales y su propia exigencia de retención
+                let hold_ps = self.sys.lines.i2c.data_hold().0;
+                for (name, de) in self.sys.lines.i2c.device_elecs() {
+                    for (i, n) in [sda, scl].into_iter().enumerate() {
+                        let (mcu, dev) = self.sys.lines.i2c.pulled_by(i);
+                        let line = if i == 0 { "SDA" } else { "SCL" };
+                        let comp = format!("I2C {name}");
+                        if mcu || dev {
+                            let rl = if mcu { self.pin.driver_ohms(false, vref.max(1.8)) } else { self.sys.lines.i2c.r_low_devices(i, DEVICE_ROL_OHMS) };
+                            if let Some(r) = e[i].r_up {
+                                let v_low = e[i].v_up * rl / (r + rl);
+                                if v_low > de.v_il.value {
+                                    self.report(t, DiagKind::I2cDeviceLevel, comp, Some(n), format!("{line} baja a {v_low:.2} V y {name} necesita menos de {:.2} V para leer un 0 (VIL, {:?}: {})", de.v_il.value, de.v_il.confidence, de.v_il.source));
+                                }
+                            }
+                        } else if e[i].r_up.is_some() && e[i].v_up < de.v_ih.value {
+                            self.report(t, DiagKind::I2cDeviceLevel, comp, Some(n), format!("{line} suelta queda a {:.2} V y {name} necesita más de {:.2} V para leer un 1 (VIH, {:?}: {})", e[i].v_up, de.v_ih.value, de.v_ih.confidence, de.v_ih.source));
+                        }
+                    }
+                    if let Some(req) = de.t_hd_dat_min_s {
+                        if (hold_ps as f64) * 1e-12 < req.value {
+                            self.report(t, DiagKind::I2cHoldTime, format!("I2C {name}"), None, format!("el maestro mantiene SDA {:.0} ns tras bajar SCL y {name} exige {:.0} ns ({:?}: {})", hold_ps as f64 * 1e-3, req.value * 1e9, req.confidence, req.source));
+                        }
+                    }
+                }
                 for (i, n) in [sda, scl].into_iter().enumerate() {
                     let (mcu, dev) = self.sys.lines.i2c.pulled_by(i);
                     let comp = format!("bus I2C {}", if i == 0 { "SDA" } else { "SCL" });
                     let Some(r) = e[i].r_up else { continue };
                     if mcu || dev {
+                        let r_dev = self.sys.lines.i2c.r_low_devices(i, DEVICE_ROL_OHMS);
                         let rl = match (mcu, dev) {
-                            (true, true) => r_mcu * DEVICE_ROL_OHMS / (r_mcu + DEVICE_ROL_OHMS),
+                            (true, true) => r_mcu * r_dev / (r_mcu + r_dev),
                             (true, false) => r_mcu,
-                            _ => DEVICE_ROL_OHMS,
+                            _ => r_dev,
                         };
                         let (v_low, i_sink) = (e[i].v_up * rl / (r + rl), e[i].v_up / (r + rl));
                         if mcu {
@@ -618,7 +714,7 @@ impl CircuitSim {
         for p in &self.parts.clone() {
             match p {
                 // una salida a 0 V a la que un pin del chip está empujando es una contienda, no un módulo apagado alimentado al revés
-                Part::Supply { name, net: n, volts, ramp: None, .. } if *volts < 0.2 && at(n.0) > 1.0 && !self.pins.iter().any(|p| p.net == *n && running && self.driven(p.port, p.bit, t).is_some()) => {
+                Part::Supply { name, net: n, volts, ohms, ramp: None } if *volts < 0.2 && at(n.0) > 1.0 && (*ohms >= 1_000.0 || !self.pins.iter().any(|p| p.net == *n && running && self.driven(p.port, p.bit, t).is_some())) => {
                     self.report(t, DiagKind::ReversePower, name.clone(), Some(*n), format!("{name} está apagada (0 V) y su red {} está a {:.2} V: le llega tensión por un diodo de protección de otro pin", self.net_name(*n), at(n.0)));
                 }
                 Part::RailLimit { name, net: n, rail, margin } if at(n.0) > at(rail.0) + margin => {
@@ -667,7 +763,9 @@ impl CircuitSim {
             }
         }
         for (_, name, n) in &idx_supply {
-            if self.pins.iter().any(|p| p.net == *n && !self.is_i2c_net(*n)) {
+            // una fuente de más de 1 kΩ en serie (un módulo apagado, un divisor) no es un driver que pelee con el pin
+            let weak = self.parts.iter().any(|p| matches!(p, Part::Supply { name: nm, ohms, .. } if nm == name && *ohms >= 1_000.0));
+            if !weak && self.pins.iter().any(|p| p.net == *n && !self.is_i2c_net(*n)) {
                 let volts = self.parts.iter().find_map(|p| if let Part::Supply { name: nm, volts, ramp, .. } = p { (nm == name).then(|| ramp.as_ref().map_or(*volts, |r| crate::power::Ramp::new(r.clone()).at(t))) } else { None }).unwrap_or(0.0);
                 sources.push((*n, volts));
             }

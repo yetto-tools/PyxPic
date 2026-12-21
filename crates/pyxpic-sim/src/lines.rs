@@ -36,6 +36,55 @@ pub enum I2cPin {
 
 type Device = Arc<Mutex<dyn I2cDevice + Send>>;
 
+/// De dónde sale un parámetro eléctrico y cuánto hay que fiarse de él.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Confidence {
+    /// Lo da el fabricante (datasheet o tabla de pines).
+    Documented,
+    /// Medido en banco con un instrumento.
+    Measured,
+    /// Una aproximación del simulador: el valor sirve para calcular, no es un dato.
+    Estimated,
+    /// No se sabe: el valor es un relleno y las conclusiones que dependan de él no valen.
+    Unknown,
+}
+
+/// Un parámetro con su procedencia.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Param {
+    pub value: f64,
+    pub confidence: Confidence,
+    /// Documento, tabla o medida de donde sale (o por qué se estima).
+    pub source: &'static str,
+}
+
+impl Param {
+    pub fn documented(value: f64, source: &'static str) -> Param {
+        Param { value, confidence: Confidence::Documented, source }
+    }
+    pub fn measured(value: f64, source: &'static str) -> Param {
+        Param { value, confidence: Confidence::Measured, source }
+    }
+    pub fn estimated(value: f64, source: &'static str) -> Param {
+        Param { value, confidence: Confidence::Estimated, source }
+    }
+    pub fn unknown(value: f64) -> Param {
+        Param { value, confidence: Confidence::Unknown, source: "sin dato" }
+    }
+}
+
+/// Los parámetros eléctricos de un dispositivo I2C: cada uno con su procedencia. Un dispositivo sin ellos usa los del chip y la resistencia supuesta de la laguna L48.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DevElec {
+    /// Resistencia de su transistor de salida en nivel bajo (Ω).
+    pub r_ol: Param,
+    /// Umbrales absolutos de su entrada (V): lo que ve como 1 por encima de `v_ih` y como 0 por debajo de `v_il`.
+    pub v_ih: Param,
+    pub v_il: Param,
+    /// Retención de datos mínima que exige tras bajar SCL (s), si la declara.
+    pub t_hd_dat_min_s: Option<Param>,
+}
+
 /// El bus I2C como cableado-AND: SDA y SCL valen 1 solo si nadie los tira a masa (el chip, un guion externo o un dispositivo reactivo).
 #[derive(Clone)]
 pub struct I2cBus {
@@ -43,6 +92,13 @@ pub struct I2cBus {
     ext_now: Drive,
     ext: [Vec<(SimTime, bool)>; 2],
     devs: Vec<(Device, Drive)>,
+    /// Los parámetros eléctricos de cada dispositivo (en el orden de `devs`), su nombre, el nivel que ve cada uno con sus propios umbrales y su próximo cruce.
+    dev_elec: Vec<Option<DevElec>>,
+    dev_name: Vec<String>,
+    dev_seen: Vec<[bool; 2]>,
+    dev_cross: Vec<[Option<SimTime>; 2]>,
+    /// Retención de SDA tras la bajada de SCL (ps) y su procedencia: un supuesto del simulador, no medido en el MSSP real (laguna L48).
+    data_hold: (u64, Confidence),
     /// Historial de niveles de cada línea tras cada cambio: (hora, nivel). Antes del primero valen 1.
     pub sda_hist: Vec<(SimTime, bool)>,
     pub scl_hist: Vec<(SimTime, bool)>,
@@ -138,7 +194,7 @@ impl I2cPullups {
 
 impl Default for I2cBus {
     fn default() -> Self {
-        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real([LineElec::from_pullup(&I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }, 0); 2]), declared: false, cross_at: [None, None], vstate: [VState::default(); 2], phys_init: false }
+        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), dev_elec: Vec::new(), dev_name: Vec::new(), dev_seen: Vec::new(), dev_cross: Vec::new(), data_hold: (DATA_HOLD_PS, Confidence::Estimated), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real([LineElec::from_pullup(&I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }, 0); 2]), declared: false, cross_at: [None, None], vstate: [VState::default(); 2], phys_init: false }
     }
 }
 
@@ -191,7 +247,30 @@ impl I2cBus {
     }
 
     pub fn add_device(&mut self, d: impl I2cDevice + Send + 'static) {
+        self.add_device_with("", d, None);
+    }
+
+    /// Añade un dispositivo con nombre y, si se conocen, sus propios parámetros eléctricos (resistencia de salida y umbrales de entrada).
+    pub fn add_device_with(&mut self, name: &str, d: impl I2cDevice + Send + 'static, elec: Option<DevElec>) {
         self.devs.push((Arc::new(Mutex::new(d)), Drive::default()));
+        self.dev_elec.push(elec);
+        self.dev_name.push(name.to_string());
+        self.dev_seen.push([true, true]);
+        self.dev_cross.push([None, None]);
+    }
+
+    /// Los dispositivos que declararon sus parámetros: (nombre, parámetros).
+    pub fn device_elecs(&self) -> Vec<(String, DevElec)> {
+        self.dev_elec.iter().zip(&self.dev_name).filter_map(|(e, n)| e.map(|e| (n.clone(), e))).collect()
+    }
+
+    /// La retención de datos de SDA tras SCL (ps), con su procedencia. Por omisión 100 ns estimados.
+    pub fn set_data_hold(&mut self, ps: u64, confidence: Confidence) {
+        self.data_hold = (ps, confidence);
+    }
+
+    pub fn data_hold(&self) -> (u64, Confidence) {
+        self.data_hold
     }
 
     /// La hora del primer flanco de un guion externo en `(after, upto]`.
@@ -247,6 +326,13 @@ impl I2cBus {
         for i in 0..2 {
             self.cross_at[i] = self.cross_time(i).map(|c| c.max(t.plus_ps(1)));
         }
+        for k in 0..self.devs.len() {
+            if let Some(de) = self.dev_elec[k] {
+                for i in 0..2 {
+                    self.dev_cross[k][i] = self.cross_thr(i, self.dev_seen[k][i], de.v_ih.value, de.v_il.value, false).map(|c| c.max(t.plus_ps(1)));
+                }
+            }
+        }
     }
 
     /// Resistencias de subida **ideales** (la línea suelta sube al instante): solo para pruebas que no estudian el bus eléctrico. Un circuito real nunca debe usarlo.
@@ -265,11 +351,40 @@ impl I2cBus {
         }
     }
 
+    /// La resistencia con que bajan la línea los dispositivos (y el guion externo) que la están tirando: en paralelo, cada uno con la suya si la declaró.
+    pub fn r_low_devices(&self, line: usize, default: f64) -> f64 {
+        let mut g = 0.0;
+        let mut any = false;
+        for (k, (_, d)) in self.devs.iter().enumerate() {
+            if if line == 0 { d.sda_low } else { d.scl_low } {
+                any = true;
+                let r = self.dev_elec[k].map_or(default, |x| x.r_ol.value);
+                if r <= 0.0 {
+                    return 0.0;
+                }
+                g += 1.0 / r;
+            }
+        }
+        if if line == 0 { self.ext_now.sda_low } else { self.ext_now.scl_low } {
+            any = true;
+            if default <= 0.0 {
+                return 0.0;
+            }
+            g += 1.0 / default;
+        }
+        if any {
+            1.0 / g
+        } else {
+            default
+        }
+    }
+
     fn r_low(&self, e: &LineElec, line: usize) -> f64 {
+        let dev = self.r_low_devices(line, e.r_low_dev);
         match self.pulled_by(line) {
-            (true, true) => e.r_low_mcu * e.r_low_dev / (e.r_low_mcu + e.r_low_dev).max(1e-12),
+            (true, true) => e.r_low_mcu * dev / (e.r_low_mcu + dev).max(1e-12),
             (true, false) => e.r_low_mcu,
-            _ => e.r_low_dev,
+            _ => dev,
         }
     }
 
@@ -292,12 +407,17 @@ impl I2cBus {
     /// La hora del cruce de umbral que cambiará el nivel lógico de la línea si nadie cambia lo que la maneja (`None` = nunca).
     fn cross_time(&self, line: usize) -> Option<SimTime> {
         let Pullups::Real(e) = &self.pullup else { return None };
+        self.cross_thr(line, [self.sda(), self.scl()][line], e[line].v_ih, e[line].v_il, true)
+    }
+
+    /// El cruce de umbral de una línea vista desde un receptor con umbrales `v_ih`/`v_il` que ahora ve `high`; `chip` aplica la retención de datos del maestro.
+    fn cross_thr(&self, line: usize, high: bool, v_ih: f64, v_il: f64, chip: bool) -> Option<SimTime> {
+        let Pullups::Real(e) = &self.pullup else { return None };
         let e = &e[line];
         let st = self.vstate[line];
-        let high = [self.sda(), self.scl()][line];
         let rl = self.r_low(e, line);
         let (tgt, tau) = e.target(st.low, rl, st.v0);
-        let (thr, ok) = if high { (e.v_il, tgt < e.v_il) } else { (e.v_ih, tgt > e.v_ih) };
+        let (thr, ok) = if high { (v_il, tgt < v_il) } else { (v_ih, tgt > v_ih) };
         if !ok {
             return None;
         }
@@ -309,9 +429,9 @@ impl I2cBus {
         let mut at = st.t0.plus_ps((dt * 1e12).round().max(0.0) as u64);
         // un maestro cambia SDA con SCL ya baja (tiempo de retención de datos): con transistores reales los dos flancos de un mismo instante tardan distinto, y SDA no debe
         // adelantarse a SCL (un dispositivo lo vería como un Start o un Stop)
-        if line == 0 && e.r_low_mcu > 0.0 && self.scl() && self.pulled_by(1) != (false, false) {
+        if chip && line == 0 && e.r_low_mcu > 0.0 && self.scl() && self.pulled_by(1) != (false, false) {
             if let Some(sc) = self.cross_time(1) {
-                at = at.max(sc.plus_ps(DATA_HOLD_PS));
+                at = at.max(sc.plus_ps(self.data_hold.0));
             }
         }
         Some(at)
@@ -319,7 +439,7 @@ impl I2cBus {
 
     /// La hora del próximo cruce de umbral en `(after, upto]`.
     pub fn next_rise(&self, after: SimTime, upto: SimTime) -> Option<SimTime> {
-        self.cross_at.iter().flatten().copied().filter(|&t| t > after && t <= upto).min()
+        self.cross_at.iter().chain(self.dev_cross.iter().flatten()).flatten().copied().filter(|&t| t > after && t <= upto).min()
     }
 
     /// Aplica los cruces de umbral que ya ocurrieron a la hora `t`. Devuelve los niveles nuevos si algo cambió.
@@ -352,6 +472,49 @@ impl I2cBus {
 
     fn recompute(&mut self, t: SimTime) -> Option<(bool, bool)> {
         let before = (self.sda(), self.scl());
+        for _ in 0..4 {
+            self.recompute_chip(t);
+            if !self.dev_pass(t) {
+                break;
+            }
+        }
+        let now = (self.sda(), self.scl());
+        (now != before).then_some(now)
+    }
+
+    /// Los dispositivos con umbrales propios ven la línea cuando cruza **sus** umbrales, no los del chip. Devuelve si alguno cambió lo que maneja.
+    fn dev_pass(&mut self, t: SimTime) -> bool {
+        if !matches!(self.pullup, Pullups::Real(_)) {
+            return false;
+        }
+        let mut changed = false;
+        for k in 0..self.devs.len() {
+            let Some(de) = self.dev_elec[k] else { continue };
+            let mut flipped = false;
+            for i in 0..2 {
+                match self.cross_thr(i, self.dev_seen[k][i], de.v_ih.value, de.v_il.value, false) {
+                    Some(c) if c <= t => {
+                        self.dev_seen[k][i] = !self.dev_seen[k][i];
+                        self.dev_cross[k][i] = None;
+                        flipped = true;
+                    }
+                    other => self.dev_cross[k][i] = other,
+                }
+            }
+            if flipped {
+                let seen = self.dev_seen[k];
+                let (d, last) = &mut self.devs[k];
+                let drive = d.lock().expect("dispositivo I2C").on_bus(t, seen[0], seen[1]);
+                if drive != *last {
+                    *last = drive;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn recompute_chip(&mut self, t: SimTime) {
         let mut cur = self.level_now(t);
         // si el nivel cambió, los dispositivos reaccionan (y su reacción puede volver a cambiarlo)
         for _ in 0..4 {
@@ -359,7 +522,10 @@ impl I2cBus {
                 break;
             }
             let mut changed = false;
-            for (d, last) in self.devs.iter_mut() {
+            for (k, (d, last)) in self.devs.iter_mut().enumerate() {
+                if self.dev_elec[k].is_some() {
+                    continue; // este dispositivo ve la línea con sus propios umbrales (`dev_pass`)
+                }
                 let drive = d.lock().expect("dispositivo I2C").on_bus(t, cur.0, cur.1);
                 if drive != *last {
                     *last = drive;
@@ -385,8 +551,6 @@ impl I2cBus {
         if cur.1 != self.scl() {
             self.scl_hist.push((t, cur.1));
         }
-        let now = (self.sda(), self.scl());
-        (now != before).then_some(now)
     }
 }
 
@@ -413,6 +577,9 @@ pub struct Lines {
     spi_in: [Vec<(SimTime, bool)>; 3],
     /// Lo que el exterior pone en cada pin de puerto (índice `puerto · 8 + bit`): (hora, `Some(nivel)` lo impulsa, `None` lo suelta).
     pin_in: Vec<Vec<(SimTime, Option<bool>)>>,
+    /// Lo mismo para las **entradas de periférico** cuando su buffer no es el del pin como E/S (RB0 es TTL como puerto y Schmitt como INT; RA4 igual con T0CKI): el circuito publica aquí
+    /// el nivel con el umbral del buffer de la función. Un pin sin guion aquí usa el de `pin_in` para todo.
+    pin_in_periph: Vec<Vec<(SimTime, Option<bool>)>>,
     /// Sube cada vez que cambian los guiones de `pin_in` (los periféricos lo comparan para refrescar su copia).
     pub pin_ver: u64,
     /// Lo que el chip impulsa en cada pin de puerto (`Some` = lo saca, `None` = alta impedancia), con su historial.
@@ -588,22 +755,14 @@ impl Lines {
     /// El guion externo del pin de una función, si alguien lo impulsó con `drive_pin`.
     fn wave_of(&self, function: &str) -> Option<&Vec<(SimTime, Option<bool>)>> {
         let (port, bit) = self.pin_of(function)?;
-        self.pin_in.get(pin_index(port, bit)).filter(|w| !w.is_empty())
+        let i = pin_index(port, bit);
+        self.periph_wave(i).or_else(|| self.pin_in.get(i)).filter(|w| !w.is_empty())
     }
 
     /// El exterior pone `level` en el pin `port`/`bit` a partir de `at` (`None` lo suelta). Los cambios van en orden de hora; uno a la misma hora sustituye al anterior.
     pub fn drive_pin(&mut self, port: char, bit: u8, at: SimTime, level: Option<bool>) {
         let i = pin_index(port, bit);
-        if self.pin_in.len() <= i {
-            self.pin_in.resize(i + 1, Vec::new());
-        }
-        let v = &mut self.pin_in[i];
-        let pos = v.partition_point(|e| e.0 < at);
-        if v.get(pos).is_some_and(|e| e.0 == at) {
-            v[pos].1 = level;
-        } else {
-            v.insert(pos, (at, level));
-        }
+        Self::insert_wave(&mut self.pin_in, i, at, level);
         self.pin_ver += 1;
         // SDA y SCL son de colector abierto: lo que el exterior tira a masa en esos pines entra en el bus I2C (soltar o poner 1 es soltar)
         for (f, pin) in [("SDA", I2cPin::Sda), ("SCL", I2cPin::Scl)] {
@@ -614,9 +773,33 @@ impl Lines {
         }
     }
 
-    /// Lo que el exterior impulsa en el pin a la hora `t` (`None` = suelto).
+    fn insert_wave(w: &mut Vec<Vec<(SimTime, Option<bool>)>>, i: usize, at: SimTime, level: Option<bool>) {
+        if w.len() <= i {
+            w.resize(i + 1, Vec::new());
+        }
+        let v = &mut w[i];
+        let pos = v.partition_point(|e| e.0 < at);
+        if v.get(pos).is_some_and(|e| e.0 == at) {
+            v[pos].1 = level;
+        } else {
+            v.insert(pos, (at, level));
+        }
+    }
+
+    /// Como `drive_pin`, pero para lo que ve la función de entrada de un periférico con un buffer distinto del de puerto del pin.
+    pub fn drive_pin_periph(&mut self, port: char, bit: u8, at: SimTime, level: Option<bool>) {
+        Self::insert_wave(&mut self.pin_in_periph, pin_index(port, bit), at, level);
+        self.pin_ver += 1;
+    }
+
+    fn periph_wave(&self, i: usize) -> Option<&Vec<(SimTime, Option<bool>)>> {
+        self.pin_in_periph.get(i).filter(|w| !w.is_empty())
+    }
+
+    /// Lo que el exterior impulsa en el pin a la hora `t` (`None` = suelto) para un periférico: su buffer, si el pin tiene uno propio para sus funciones.
     pub fn pin_ext_at(&self, port: char, bit: u8, t: SimTime) -> Option<bool> {
-        Self::ext_at(&self.pin_in, pin_index(port, bit), t)
+        let i = pin_index(port, bit);
+        Self::ext_at(if self.periph_wave(i).is_some() { &self.pin_in_periph } else { &self.pin_in }, i, t)
     }
 
     pub(crate) fn ext_at(pin_in: &[Vec<(SimTime, Option<bool>)>], i: usize, t: SimTime) -> Option<bool> {
@@ -629,12 +812,18 @@ impl Lines {
 
     /// Las horas de los flancos de la señal externa de un pin con hora en `(from, to]`.
     pub fn pin_ext_edge_times(&self, port: char, bit: u8, from: SimTime, to: SimTime) -> Vec<SimTime> {
-        self.pin_in.get(pin_index(port, bit)).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= to).map(|e| e.0).collect()).unwrap_or_default()
+        let i = pin_index(port, bit);
+        self.periph_wave(i).or_else(|| self.pin_in.get(i)).map(|w| w.iter().filter(|e| e.0 > from && e.0 <= to).map(|e| e.0).collect()).unwrap_or_default()
     }
 
     /// Una copia de los guiones de entrada de los pines (para los periféricos).
     pub(crate) fn pin_inputs(&self) -> &[Vec<(SimTime, Option<bool>)>] {
         &self.pin_in
+    }
+
+    /// Lo mismo con el buffer de las funciones de entrada de periférico (el INT de RB0 lo usa).
+    pub(crate) fn pin_periph_inputs(&self) -> &[Vec<(SimTime, Option<bool>)>] {
+        &self.pin_in_periph
     }
 
     /// El nivel real del pin al terminar el último ciclo.

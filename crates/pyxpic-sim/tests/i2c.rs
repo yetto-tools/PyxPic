@@ -769,4 +769,40 @@ mod physical {
         let v = dev.v_at(0, SimTime(1_000_000_000));
         assert!((v - 5.0 * 300.0 / 2300.0).abs() < 1e-3, "{v}");
     }
+
+    #[test]
+    fn the_configured_hold_time_keeps_sda_behind_the_scl_fall() {
+        use pyxpic_sim::lines::Confidence;
+        // SCL cae despacio (10 nF) y SDA sube deprisa: sin retención SDA se adelantaría a SCL
+        let line = |r_up: f64, farads: f64| LineElec { v_up: 5.0, r_up: Some(r_up), r_low_mcu: 100.0, r_low_dev: 300.0, farads, v_ih: 3.5, v_il: 1.5 };
+        let edge = |hold_ps: u64| {
+            let mut bus = I2cBus::default();
+            bus.set_data_hold(hold_ps, Confidence::Measured);
+            bus.set_electrical(SimTime::ZERO, [line(500.0, 100e-12), line(20_000.0, 10e-9)]);
+            bus.set_mcu(SimTime::ZERO, true, false);
+            let mut now = SimTime::ZERO;
+            while let Some(t) = bus.next_rise(now, SimTime(1_000_000_000)) {
+                now = t;
+                bus.settle(t);
+            }
+            // SDA queda baja; ahora SDA se suelta y SCL se baja en el mismo instante
+            let t0 = SimTime(100_000_000);
+            bus.set_electrical(t0, [line(500.0, 100e-12), line(20_000.0, 10e-9)]);
+            bus.set_mcu(t0, false, true);
+            let mut now = t0;
+            while let Some(t) = bus.next_rise(now, SimTime(1_000_000_000)) {
+                now = t;
+                bus.settle(t);
+            }
+            let fall = bus.scl_hist.iter().rev().find(|e| !e.1).unwrap().0;
+            let rise = bus.sda_hist.iter().rev().find(|e| e.1).unwrap().0;
+            (rise.ps() as i64 - fall.ps() as i64, bus.data_hold())
+        };
+        let (gap_short, h) = edge(100_000);
+        assert_eq!(h, (100_000, Confidence::Measured));
+        assert!(gap_short >= 100_000, "SDA cambia al menos 100 ns después de SCL: {gap_short}");
+        let (gap_long, _) = edge(5_000_000);
+        assert!(gap_long >= 5_000_000, "{gap_long}");
+        assert!(gap_long > gap_short + 4_000_000, "{gap_short} contra {gap_long}");
+    }
 }

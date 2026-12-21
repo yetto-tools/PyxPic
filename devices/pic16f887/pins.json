@@ -15,7 +15,15 @@
           "functions": [
             "MCLR",
             "VPP"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "MCLR": "ST",
+              "VPP": "HV"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 2,
@@ -26,7 +34,16 @@
             "AN0",
             "ULPWU",
             "C12IN0-"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN0": "AN",
+              "ULPWU": "AN",
+              "C12IN0-": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 3,
@@ -36,7 +53,15 @@
           "functions": [
             "AN1",
             "C12IN1-"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN1": "AN",
+              "C12IN1-": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 4,
@@ -48,7 +73,16 @@
             "VREF-",
             "CVREF",
             "C2IN+"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN2": "AN",
+              "VREF-": "AN",
+              "C2IN+": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 5,
@@ -59,7 +93,16 @@
             "AN3",
             "VREF+",
             "C1IN+"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN3": "AN",
+              "VREF+": "AN",
+              "C1IN+": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 6,
@@ -69,7 +112,14 @@
           "functions": [
             "T0CKI",
             "C1OUT"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "T0CKI": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 7,
@@ -80,7 +130,15 @@
             "AN4",
             "SS",
             "C2OUT"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN4": "AN",
+              "SS": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 8,
@@ -89,7 +147,14 @@
           "bit": 0,
           "functions": [
             "AN5"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN5": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 9,
@@ -98,7 +163,14 @@
           "bit": 1,
           "functions": [
             "AN6"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN6": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 10,
@@ -107,7 +179,14 @@
           "bit": 2,
           "functions": [
             "AN7"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN7": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 11,
@@ -127,7 +206,15 @@
           "functions": [
             "OSC1",
             "CLKIN"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "OSC1": "XTAL",
+              "CLKIN": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 14,
@@ -137,7 +224,14 @@
           "functions": [
             "OSC2",
             "CLKOUT"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "OSC2": "XTAL"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 15,
@@ -147,7 +241,15 @@
           "functions": [
             "T1OSO",
             "T1CKI"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "T1OSO": "XTAL",
+              "T1CKI": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 16,
@@ -157,7 +259,15 @@
           "functions": [
             "T1OSI",
             "CCP2"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "T1OSI": "XTAL",
+              "CCP2": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 17,
@@ -167,7 +277,15 @@
           "functions": [
             "P1A",
             "CCP1"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "CCP1": "ST",
+              "P1A": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 18,
@@ -177,35 +295,63 @@
           "functions": [
             "SCK",
             "SCL"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "SCK": "ST",
+              "SCL": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 19,
           "name": "RD0",
           "port": "D",
           "bit": 0,
-          "functions": []
+          "functions": [],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 20,
           "name": "RD1",
           "port": "D",
           "bit": 1,
-          "functions": []
+          "functions": [],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 21,
           "name": "RD2",
           "port": "D",
           "bit": 2,
-          "functions": []
+          "functions": [],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 22,
           "name": "RD3",
           "port": "D",
           "bit": 3,
-          "functions": []
+          "functions": [],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 23,
@@ -215,7 +361,15 @@
           "functions": [
             "SDI",
             "SDA"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "SDI": "ST",
+              "SDA": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 24,
@@ -224,7 +378,12 @@
           "bit": 5,
           "functions": [
             "SDO"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 25,
@@ -234,7 +393,14 @@
           "functions": [
             "TX",
             "CK"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "CK": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 26,
@@ -244,14 +410,27 @@
           "functions": [
             "RX",
             "DT"
-          ]
+          ],
+          "buffers": {
+            "gpio": "ST",
+            "functions": {
+              "RX": "ST",
+              "DT": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 27,
           "name": "RD4",
           "port": "D",
           "bit": 4,
-          "functions": []
+          "functions": [],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 28,
@@ -260,7 +439,12 @@
           "bit": 5,
           "functions": [
             "P1B"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 29,
@@ -269,7 +453,12 @@
           "bit": 6,
           "functions": [
             "P1C"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {},
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 30,
@@ -278,7 +467,14 @@
           "bit": 7,
           "functions": [
             "P1D"
-          ]
+          ],
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "P1D": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 31,
@@ -300,7 +496,15 @@
             "INT"
           ],
           "weak_pullup": "WPUB0",
-          "interrupt_on_change": "IOCB0"
+          "interrupt_on_change": "IOCB0",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN12": "AN",
+              "INT": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 34,
@@ -312,7 +516,15 @@
             "C12IN3-"
           ],
           "weak_pullup": "WPUB1",
-          "interrupt_on_change": "IOCB1"
+          "interrupt_on_change": "IOCB1",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN10": "AN",
+              "C12IN3-": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 35,
@@ -323,7 +535,14 @@
             "AN8"
           ],
           "weak_pullup": "WPUB2",
-          "interrupt_on_change": "IOCB2"
+          "interrupt_on_change": "IOCB2",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN8": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 36,
@@ -336,7 +555,16 @@
             "C12IN2-"
           ],
           "weak_pullup": "WPUB3",
-          "interrupt_on_change": "IOCB3"
+          "interrupt_on_change": "IOCB3",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN9": "AN",
+              "PGM": "ST",
+              "C12IN2-": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 37,
@@ -347,7 +575,14 @@
             "AN11"
           ],
           "weak_pullup": "WPUB4",
-          "interrupt_on_change": "IOCB4"
+          "interrupt_on_change": "IOCB4",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN11": "AN"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 38,
@@ -359,7 +594,15 @@
             "T1G"
           ],
           "weak_pullup": "WPUB5",
-          "interrupt_on_change": "IOCB5"
+          "interrupt_on_change": "IOCB5",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "AN13": "AN",
+              "T1G": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 39,
@@ -370,7 +613,14 @@
             "ICSPCLK"
           ],
           "weak_pullup": "WPUB6",
-          "interrupt_on_change": "IOCB6"
+          "interrupt_on_change": "IOCB6",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "ICSPCLK": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         },
         {
           "number": 40,
@@ -381,7 +631,14 @@
             "ICSPDAT"
           ],
           "weak_pullup": "WPUB7",
-          "interrupt_on_change": "IOCB7"
+          "interrupt_on_change": "IOCB7",
+          "buffers": {
+            "gpio": "TTL",
+            "functions": {
+              "ICSPDAT": "ST"
+            },
+            "source": "DS40001291H tabla 1-2 (PIC16F884/887)"
+          }
         }
       ],
       "electrical": {

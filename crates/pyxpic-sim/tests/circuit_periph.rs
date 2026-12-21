@@ -46,19 +46,51 @@ fn kinds(c: &CircuitSim) -> Vec<DiagKind> {
 /// BSF RP0; BSF RP1; CLRF ANSELH; BCF RP1; BCF RP0; (5) MOVF PORTB,W; MOVWF 0x20; GOTO 5.
 const READ_PORTB: [u16; 8] = [0x1683, 0x1703, 0x0189, 0x1303, 0x1283, 0x0806, 0x00A0, 0x2805];
 
-#[test]
-fn schmitt_and_ttl_pins_read_the_same_voltage_differently() {
-    // 2,5 V: por encima del VIH de un pin TTL (0,25·VDD + 0,8 = 2,05 V) y por debajo del VIH de un Schmitt (0,8·VDD = 4 V)
-    let ch = chip();
-    let (mut b, vdd) = base(&ch);
+fn int_pin_at(ch: &Chip, r_top: f64, r_bot: f64) -> CircuitSim {
+    let (mut b, vdd) = base(ch);
     let mid = b.net("MID");
-    b.add(r("R1", vdd, mid, 10_000.0)).add(r("R2", mid, GND, 10_000.0));
+    b.add(r("R1", vdd, mid, r_top)).add(r("R2", mid, GND, r_bot));
     b.pic_pin("RB1", mid).unwrap().pic_pin("RB0", mid).unwrap().program(words(&READ_PORTB));
     let mut c = b.build().unwrap();
     c.run_until(300 * US);
+    c
+}
+
+#[test]
+fn rb0_reads_as_ttl_on_the_port_and_as_schmitt_for_int_according_to_the_manufacturer_table() {
+    // 2,5 V: por encima del VIH TTL (0,25·VDD + 0,8 = 2,05 V) y por debajo del del Schmitt (0,8·VDD = 4 V)
+    let ch = chip();
+    let c = int_pin_at(&ch, 10_000.0, 10_000.0);
     let v = c.sys.bus.peek(0x20);
-    assert_eq!(v & 2, 2, "RB1 (TTL) lee 1");
-    assert_eq!(v & 1, 0, "RB0/INT (Schmitt) no llega a VIH y conserva el 0");
+    assert_eq!(v & 3, 3, "RB0 y RB1 como puerto son TTL (tabla 1-2 del DS40001291H): leen 1");
+    assert_eq!(c.sys.bus.peek(0x0B) & 2, 0, "pero INT es Schmitt: a 2,5 V no ve un flanco de subida");
+    assert!(!kinds(&c).contains(&DiagKind::BufferUnknown));
+    // 4,5 V: el Schmitt también lo ve y INTF sube
+    let hi = int_pin_at(&ch, 1_000.0, 9_000.0);
+    assert_eq!(hi.sys.bus.peek(0x0B) & 2, 2, "a 4,5 V INT sí detecta el flanco");
+}
+
+#[test]
+fn a_pin_the_chip_has_no_buffer_table_for_is_read_as_ttl_and_flagged_as_unknown() {
+    let ch = chip();
+    let mut pack = ch.pack.clone();
+    for pin in pack.pins.packages[0].pins.iter_mut() {
+        pin.buffers = None;
+    }
+    let (mut b, vdd) = {
+        let mut b = CircuitBuilder::new(&pack, &ch.sim, &ch.el, 1);
+        let vdd = b.net("VDD");
+        b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.2, ramp: None });
+        b.pic_power(vdd, 0.003, 1.0e6);
+        (b, vdd)
+    };
+    let mid = b.net("MID");
+    b.add(r("R1", vdd, mid, 10_000.0)).add(r("R2", mid, GND, 10_000.0));
+    b.pic_pin("RB1", mid).unwrap().program(words(&READ_PORTB));
+    let mut c = b.build().unwrap();
+    c.run_until(300 * US);
+    assert!(kinds(&c).contains(&DiagKind::BufferUnknown), "{:?}", c.diagnostics);
+    assert_eq!(c.sys.bus.peek(0x20) & 2, 2);
 }
 
 /// BSF RP0; MOVLW 0x24; MOVWF TXSTA; BCF RP0; MOVLW 0x80; MOVWF RCSTA; (6) MOVF PORTC,W; MOVWF 0x20; GOTO 6.
@@ -95,8 +127,6 @@ fn uart_loopback_program() -> Vec<u16> {
     ];
     let here = p.len() as u16;
     p.extend([0x1E8C, 0x2800 | here]); // BTFSS PIR1,RCIF; GOTO here
-    p.extend([0x1818 | 0x0000 | (2 << 7) & 0, 0x0000]); // marcador, se sustituye abajo
-    p.truncate(p.len() - 2);
     p.extend([0x0818, 0x00A2, 0x081A, 0x00A0, 0x3001, 0x00A1]); // MOVF RCSTA,W; MOVWF 0x22 (FERR/OERR); MOVF RCREG,W; MOVWF 0x20; MOVLW 1; MOVWF 0x21
     let h = p.len() as u16;
     p.push(0x2800 | h);
@@ -304,4 +334,153 @@ fn a_bouncing_contact_triggers_int_several_times_unless_the_rc_filters_it() {
 fn the_bounce_schedule_is_reproducible_with_the_seed() {
     let ch = chip();
     assert_eq!(bounce_test(&ch, 0.0, true), bounce_test(&ch, 0.0, true));
+}
+
+// ---------------------------------------------------------------------------------------------------- UART: niveles y sobrecargas
+
+#[test]
+fn a_3v3_uart_output_on_a_5v_chip_input_is_an_undefined_level_and_nothing_arrives() {
+    let ch = chip();
+    let (mut b, _) = base(&ch);
+    let rx = b.net("RX_NET");
+    let rail = b.net("RAIL33");
+    b.add(Part::Supply { name: "V33".into(), net: rail, volts: 3.3, ohms: 0.5, ramp: None }).add(r("R_SER", rail, rx, 100.0));
+    let tx_free = b.net("TX_FREE");
+    b.pic_pin("RC7", rx).unwrap().pic_pin("RC6", tx_free).unwrap().program(words(&uart_loopback_program()));
+    let mut c = b.build().unwrap();
+    c.run_until(5 * MS);
+    assert_eq!(c.sys.bus.peek(0x21), 0, "un 3,3 V en reposo no es un nivel alto para un Schmitt de 5 V (VIH = 4 V)");
+    let d = c.diagnostics.iter().find(|d| d.kind == DiagKind::IndeterminateInput).expect("nivel indeterminado");
+    assert_eq!(d.component, "PIC RC7");
+}
+
+#[test]
+fn a_correct_5v_line_never_reports_an_undefined_level() {
+    let ch = chip();
+    let c = uart_loop(&ch, 100.0, 0.0);
+    assert!(!kinds(&c).contains(&DiagKind::IndeterminateInput), "{:?}", c.diagnostics);
+}
+
+#[test]
+fn two_transmitters_wired_together_are_a_contention_and_overload_the_pin_even_if_the_other_side_still_hears_something() {
+    let ch = chip();
+    let (mut b, vdd) = base(&ch);
+    let line = b.net("LINE");
+    // otro transmisor que mantiene la línea en reposo (alto) con 100 Ω: durante el bit de inicio el chip la tira a masa
+    b.add(r("R_OTHER", vdd, line, 100.0));
+    b.pic_pin("RC6", line).unwrap().program(words(&uart_loopback_program()));
+    let mut c = b.build().unwrap();
+    c.run_until(5 * MS);
+    let k = kinds(&c);
+    assert!(k.contains(&DiagKind::Stress(StressKind::PinSink)), "{:?}", c.diagnostics);
+    assert!(c.net_volts("LINE").unwrap() < 5.0);
+}
+
+#[test]
+fn a_12v_rs232_style_line_on_rx_forces_current_through_the_clamp_diode_whatever_the_firmware_does() {
+    let ch = chip();
+    let (mut b, _) = base(&ch);
+    let rx = b.net("RX_NET");
+    let hi = b.net("RS232");
+    b.add(Part::Supply { name: "V12".into(), net: hi, volts: 12.0, ohms: 0.5, ramp: None }).add(r("R_SER", hi, rx, 330.0));
+    b.pic_pin("RC7", rx).unwrap().program(words(&uart_loopback_program()));
+    let mut c = b.build().unwrap();
+    c.run_until(2 * MS);
+    let k = kinds(&c);
+    assert!(k.contains(&DiagKind::Stress(StressKind::Clamp)) || k.contains(&DiagKind::Stress(StressKind::OverVdd)), "{:?}", c.diagnostics);
+    // con 10 kΩ en serie (RS-232 con un divisor) la corriente por el diodo baja de los 20 mA: sin aviso
+    let (mut b2, _) = base(&ch);
+    let (rx2, hi2) = (b2.net("RX_NET"), b2.net("RS232"));
+    b2.add(Part::Supply { name: "V12".into(), net: hi2, volts: 12.0, ohms: 0.5, ramp: None }).add(r("R_SER", hi2, rx2, 10_000.0));
+    b2.pic_pin("RC7", rx2).unwrap().program(words(&uart_loopback_program()));
+    let mut ok = b2.build().unwrap();
+    ok.run_until(2 * MS);
+    assert!(!kinds(&ok).contains(&DiagKind::Stress(StressKind::Clamp)), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn a_powered_off_receiver_fed_by_the_uart_tx_is_powered_backwards() {
+    let ch = chip();
+    let (mut b, _) = base(&ch);
+    let line = b.net("TX_NET");
+    b.add(Part::Supply { name: "MODULO".into(), net: line, volts: 0.0, ohms: 1.0e6, ramp: None });
+    b.pic_pin("RC6", line).unwrap().program(words(&uart_loopback_program()));
+    let mut c = b.build().unwrap();
+    c.run_until(2 * MS);
+    assert!(kinds(&c).contains(&DiagKind::ReversePower), "{:?}", c.diagnostics);
+    assert!(!kinds(&c).contains(&DiagKind::Stress(StressKind::Contention)), "un módulo apagado de 1 MΩ no es un driver: {:?}", c.diagnostics);
+}
+
+#[test]
+fn an_analog_capable_pin_in_the_undefined_zone_is_not_flagged_but_a_digital_only_pin_is() {
+    let ch = chip();
+    // 1,5 V entre VIL del TTL (0,8 V) y su VIH (2,05 V)
+    let mid = |pin: &str| {
+        let (mut b, vdd) = base(&ch);
+        let n = b.net("MID");
+        b.add(r("R1", vdd, n, 7_000.0)).add(r("R2", n, GND, 3_000.0));
+        b.pic_pin(pin, n).unwrap().program(words(&READ_PORTB));
+        let mut c = b.build().unwrap();
+        c.run_until(500 * US);
+        c
+    };
+    assert!(!kinds(&mid("RB1")).contains(&DiagKind::IndeterminateInput), "RB1 tiene AN10: puede estar a media escala a propósito");
+    assert!(kinds(&mid("RD0")).contains(&DiagKind::IndeterminateInput), "RD0 es solo digital");
+}
+
+#[test]
+fn the_peripheral_input_wave_wins_over_the_port_wave_for_peripherals_and_simultaneous_edges_keep_the_last() {
+    use pyxpic_sim::lines::Lines;
+    let t = |us: u64| pyxpic_sim::time::SimTime::ZERO.plus_ps(us * US);
+    let mut l = Lines::new();
+    l.drive_pin('A', 4, t(1), Some(true));
+    assert_eq!(l.pin_ext_at('A', 4, t(2)), Some(true), "sin guion de periférico vale el del puerto");
+    l.drive_pin_periph('A', 4, t(1), Some(false));
+    assert_eq!(l.pin_ext_at('A', 4, t(2)), Some(false), "el periférico ve el nivel con su buffer");
+    assert_eq!(l.pin_ext_edge_times('A', 4, t(0), t(5)), vec![t(1)]);
+    // dos flancos a la misma hora: gana el último
+    l.drive_pin('A', 4, t(3), Some(false));
+    l.drive_pin('A', 4, t(3), Some(true));
+    l.drive_pin_periph('A', 4, t(3), Some(false));
+    l.drive_pin_periph('A', 4, t(3), Some(true));
+    assert_eq!(l.pin_ext_at('A', 4, t(3)), Some(true));
+    assert_eq!(l.pin_ext_edge_times('A', 4, t(2), t(3)).len(), 1);
+}
+
+// ------------------------------------------------------------------------------------------------ cobertura pendiente de M3k
+
+#[test]
+fn switching_the_eusart_off_releases_the_tx_pin_and_the_line_falls_to_its_pull_down() {
+    let ch = chip();
+    let (mut b, _) = base(&ch);
+    let line = b.net("TX_NET");
+    b.add(r("R_PD", line, GND, 100_000.0));
+    // TXSTA = TXEN; RCSTA = SPEN; espera; RCSTA = 0 (SPEN fuera); GOTO aquí
+    let p = vec![0x1683, 0x3024, 0x0098, 0x1283, 0x3080, 0x0098, 0x300A, 0x00B0, 0x0BB0, 0x2800 | 8, 0x0198, 0x2800 | 10];
+    b.pic_pin("RC6", line).unwrap().program(words(&p));
+    let mut c = b.build().unwrap();
+    c.run_until(20 * US);
+    assert!(c.net_volts("TX_NET").unwrap() > 4.0, "con SPEN y TXEN el transmisor sostiene el reposo en alto: {:?}", c.net_volts("TX_NET"));
+    c.run_until(500 * US);
+    assert!(c.net_volts("TX_NET").unwrap() < 0.5, "sin SPEN el pin se suelta y la línea cae: {:?}", c.net_volts("TX_NET"));
+}
+
+#[test]
+fn rcidl_stays_low_while_a_character_is_arriving_over_a_live_circuit() {
+    let ch = chip();
+    let (mut b, _) = base(&ch);
+    let (t, rx) = (b.net("TX_NET"), b.net("RX_NET"));
+    b.add(r("R_SER", t, rx, 100.0));
+    // como el bucle de recepción, pero tras TXREG espera ~300 µs (a mitad del carácter) y copia BAUDCTL (banco 3, 0x187) en 0x23
+    let mut p = vec![
+        0x1683, 0x3024, 0x0098, 0x3019, 0x0099, 0x1283, 0x3080, 0x0098, 0x300A, 0x00B0, 0x0BB0, 0x2800 | 10, 0x3090, 0x0098, 0x3055, 0x0099,
+        0x3064, 0x00B0, 0x0BB0, 0x2800 | 18, // 100 vueltas ≈ 300 µs
+        0x1683, 0x1703, 0x0807, 0x1303, 0x1283, 0x00A3, // BSF RP0; BSF RP1; MOVF 0x07,W (BAUDCTL, 0x187); BCF RP1; BCF RP0; MOVWF 0x23
+    ];
+    let h = p.len() as u16;
+    p.push(0x2800 | h);
+    b.pic_pin("RC6", t).unwrap().pic_pin("RC7", rx).unwrap().program(words(&p));
+    let mut c = b.build().unwrap();
+    c.run_until(2 * MS);
+    assert_eq!(c.sys.bus.peek(0x23) & 0x40, 0, "RCIDL (BAUDCTL<6>) = 0 con el carácter a medias: {:x}", c.sys.bus.peek(0x23));
 }
