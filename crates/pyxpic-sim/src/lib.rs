@@ -30,6 +30,7 @@ pub mod lines;
 pub mod net;
 pub mod mssp;
 pub mod periph;
+pub mod power;
 pub mod pin;
 pub mod ports;
 pub mod rng;

@@ -26,6 +26,7 @@ use crate::eeprom::Eeprom;
 use crate::eusart::Eusart;
 use crate::lines::{port_letter, Lines};
 use crate::mssp::Mssp;
+use crate::power::{BorMode, PowerEvent, Ramp, SupplyConfig, SupplySpec, Supervisor};
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::ports::Ports;
 use crate::time::SimTime;
@@ -109,6 +110,12 @@ pub struct System {
     fill: Fill,
     wdte: Option<WdteField>,
     pwrte: Option<WdteField>,
+    /// Los campos de configuración del BOR (`BOREN`, `BOR4V`) y los datos del datasheet para el supervisor de alimentación.
+    boren: Option<WdteField>,
+    bor4v: Option<WdteField>,
+    supply_spec: Option<SupplySpec>,
+    /// El supervisor de alimentación (rampa de VDD, POR, BOR, PWRT); `None` = alimentación ideal desde el instante 0.
+    supply: Option<Supervisor>,
     fosc: Option<FoscField>,
     fosc_name: String,
     startup: Startup,
@@ -233,6 +240,8 @@ impl System {
             })
         };
         let pwrte = field_on("PWRTE");
+        let boren = field_on("BOREN");
+        let bor4v = field_on("BOR4V");
         if let Some(wdt) = Watchdog::new(&bus, lfintosc, nominal) {
             if lfintosc.is_none() && nominal.is_none() {
                 warnings.push("sin electrical.json: el perro guardián usa el periodo nominal por omisión (31 kHz / 18 ms), no el del datasheet de este chip".into());
@@ -277,6 +286,10 @@ impl System {
             fill,
             wdte,
             pwrte,
+            boren,
+            bor4v,
+            supply_spec: electrical.and_then(|e| SupplySpec::from_spec(e).ok()),
+            supply: None,
             fosc,
             fosc_name: String::new(),
             startup: Startup {
@@ -324,10 +337,13 @@ impl System {
     /// Cuánto pasa desde que llega la alimentación hasta la primera instrucción (DS40001291H 14.4): el PWRT si está habilitado, y luego el arranque del
     /// oscilador (OST de 1024 periodos con LP, XT o HS; el arranque del HFINTOSC con el interno).
     pub fn power_on_delay_ps(&self) -> u64 {
+        let pwrt = if self.pwrt_enabled() { self.startup.pwrt_s.unwrap_or(0.0) * 1e12 } else { 0.0 };
+        pwrt as u64 + self.osc_start_ps()
+    }
+
+    /// El arranque del oscilador solo (sin el PWRT).
+    fn osc_start_ps(&self) -> u64 {
         let mut ps = 0f64;
-        if self.pwrt_enabled() {
-            ps += self.startup.pwrt_s.unwrap_or(0.0) * 1e12;
-        }
         if ["LP", "XT", "HS"].contains(&self.fosc_name.as_str()) {
             ps += self.startup.tost_tosc.unwrap_or(0.0) * self.cpu.tosc_ps as f64;
         } else if let Some((d, _)) = self.periph.iter().find_map(|p| p.wake_delay(&self.bus)) {
@@ -404,6 +420,65 @@ impl System {
     /// Cuántas veces se borró/escribió cada byte de la EEPROM (para el desgaste).
     pub fn eeprom_wear(&mut self) -> Option<&mut Vec<u32>> {
         self.periph.iter_mut().find_map(|p| p.nvm()).map(|n| n.wear)
+    }
+
+    /// La configuración de la alimentación según los fusibles y `PCON`.
+    fn supply_config(&self) -> SupplyConfig {
+        let field = |f: Option<WdteField>| f.map(|f| (u32::from(self.config.get(&f.address).copied().unwrap_or(0x3FFF)) >> f.lsb) & ((1u32 << f.width) - 1));
+        let sboren = self.bus.bit_of("SBOREN").is_some_and(|b| self.bit(b));
+        let bor = match field(self.boren) {
+            Some(3) | None => BorMode::On,
+            Some(2) => BorMode::OnExceptSleep,
+            Some(1) => BorMode::Software(sboren),
+            _ => BorMode::Off,
+        };
+        // BOR4V: 1 = 4,0 V; sin el campo (un chip sin BORV) se usa el de 4,0 V
+        SupplyConfig { bor, bor_4v: field(self.bor4v).is_none_or(|v| v == 1), pwrt: self.pwrt_enabled() }
+    }
+
+    /// Conecta la alimentación a una rampa de VDD (puntos `(hora, voltios)` unidos por rectas): el chip arranca sin alimentar y solo ejecuta cuando el supervisor lo suelta
+    /// (VPOR, VBOR si el BOR vigila, y el PWRT). Mientras está en reset, `step` deja pasar el tiempo sin ejecutar y `in_reset` vale `true`. VDD se publica en `analog.vdd`
+    /// en cada paso. Llamar **después** de cargar el programa. Falla si el chip no trae los datos de reset en `electrical.json`.
+    pub fn set_supply(&mut self, ramp: Vec<(SimTime, f64)>) -> Result<(), String> {
+        let spec = self.supply_spec.ok_or("sin los datos de reset (reset.vbor_*, reset.tbor_us, reset.tpwrt_ms) en electrical.json")?;
+        self.supply = Some(Supervisor::new(spec, Ramp::new(ramp)));
+        self.cpu.time = SimTime::ZERO;
+        Ok(())
+    }
+
+    /// ¿El chip está en reset por la alimentación (sin alimentar, brown-out o esperando el PWRT)?
+    pub fn in_reset(&self) -> bool {
+        self.supply.as_ref().is_some_and(|s| s.held())
+    }
+
+    /// El supervisor de alimentación: devuelve `Some(1)` si el chip sigue en reset en este paso (pasó un ciclo de reloj sin ejecutar nada).
+    fn supply_step(&mut self) -> Option<u32> {
+        let cfg = self.supply_config();
+        let now = self.cpu.time;
+        let asleep = self.cpu.halted;
+        let sup = self.supply.as_mut()?;
+        self.analog.vdd = sup.vdd(now);
+        let ev = sup.evaluate(now, &cfg, asleep);
+        let held = sup.held();
+        match ev {
+            Some(PowerEvent::Release(kind)) => {
+                self.reset(kind, self.fill);
+                let flag = if kind == ResetKind::Bor { ("BOR", 0u8) } else { ("POR", 0u8) };
+                if let Some((a, b)) = self.bus.bit_of(flag.0) {
+                    self.bus.hw_set(a, 1 << b, flag.1 << b);
+                }
+                if self.realistic_startup {
+                    self.cpu.time = self.cpu.time.plus_ps(self.osc_start_ps());
+                }
+                None
+            }
+            _ if held => {
+                self.cpu.time = now.plus_ps(self.tcy_ps());
+                self.cpu.cycles += 1;
+                Some(1)
+            }
+            _ => None,
+        }
     }
 
     pub fn reset(&mut self, kind: ResetKind, fill: Fill) {
@@ -490,6 +565,11 @@ impl System {
 
     /// Ejecuta una instrucción (y la entrada a la interrupción si corresponde) o, con el núcleo dormido, un ciclo de sueño. Devuelve los ciclos que pasaron.
     pub fn step(&mut self) -> u32 {
+        if self.supply.is_some() {
+            if let Some(c) = self.supply_step() {
+                return c;
+            }
+        }
         for p in &mut self.periph {
             p.sync(&self.bus, &self.lines);
         }
