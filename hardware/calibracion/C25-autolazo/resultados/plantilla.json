@@ -1,0 +1,19 @@
+{
+  "example": true,
+  "test": "C25",
+  "chip": "PIC16F887-I/P (código de fecha)",
+  "date": "AAAA-MM-DD",
+  "vdd_v": 5.0,
+  "temp_c": 25,
+  "instrument": "USB-serie",
+  "reports": [
+    { "id": 1, "data": [148, 0, 32, 36] },
+    { "id": 2, "data": [212, 0, 32, 36] },
+    { "id": 3, "data": [0, 64, 0, 64, 32, 0] },
+    { "id": 4, "data": [0, 32, 2, 0, 32, 0] },
+    { "id": 4, "data": [1, 0, 2, 0, 0, 0] },
+    { "id": 5, "data": [34, 1, 0, 8] },
+    { "id": 6, "data": [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0] }
+  ],
+  "notes": "Un objeto por informe recibido (al menos 5 vueltas completas; ids 3 con variantes 0..3 y 4 con 0..1)."
+}

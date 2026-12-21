@@ -325,9 +325,134 @@ fn c24_real_measurements_if_present() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ C25
+/// Los informes de C25 (id y datos) y lo que el simulador supone de cada uno; falla con lo que hay que corregir.
+fn c25_check(r: &Value) -> Result<(), String> {
+    let reports = r.get("reports").and_then(Value::as_array).ok_or("falta `reports`")?;
+    if reports.is_empty() {
+        return Err("sin informes".into());
+    }
+    let mut abd_deltas = Vec::new();
+    for rep in reports {
+        let id = rep.get("id").and_then(Value::as_i64).ok_or("falta id")?;
+        let d: Vec<u8> = rep.get("data").and_then(Value::as_array).ok_or("falta data")?.iter().map(|x| x.as_u64().unwrap_or(999) as u8).collect();
+        let want = match id {
+            1 | 2 | 3 | 4 | 5 => [0, 4, 4, 6, 6, 4][id as usize],
+            6 => 16,
+            _ => return Err(format!("informe desconocido {id}")),
+        };
+        if d.len() != want {
+            return Err(format!("informe {id}: {} bytes, se esperaban {want}", d.len()));
+        }
+        match id {
+            1 | 2 => {
+                let (rcsta, rcreg, pir1, txsta) = (d[0], d[1], d[2], d[3]);
+                if rcsta & 4 == 0 || rcreg != 0 || pir1 & 0x20 == 0 {
+                    return Err(format!("informe {id}: la ruptura recibida por el propio chip debía dar FERR = 1, RCREG = 0 y RCIF = 1 (vio RCSTA {rcsta:#04x}, RCREG {rcreg:#04x}, PIR1 {pir1:#04x}). Revisar `eusart.rs` (SENDB) y L35."));
+                }
+                if txsta & 8 != 0 {
+                    return Err(format!("informe {id}: SENDB sigue en 1 tras la ruptura; el simulador lo borra al terminar la parada (`eusart.rs`, brk_end)"));
+                }
+            }
+            3 => {
+                let (v, n, baudctl, pir1) = (d[0], u16::from(d[2]) << 8 | u16::from(d[1]), d[3], d[4]);
+                if baudctl & 1 != 0 {
+                    return Err(format!("informe 3 (variante {v}): ABDEN sigue en 1; el simulador lo borra al medir. Si solo falla con CREN = 0 (variantes 2 y 3), ABDEN exige CREN: corregir `run_abd` en `eusart.rs`."));
+                }
+                if pir1 & 0x20 == 0 {
+                    return Err(format!("informe 3 (variante {v}): sin RCIF tras los autobaudios"));
+                }
+                if baudctl & 0x80 != 0 {
+                    return Err(format!("informe 3 (variante {v}): ABDOVF = 1 con un 0x55 de ~8 ms (reloj de 128 µs): no debía desbordar"));
+                }
+                // cada bit dura (1024 + 32 v) µs más 2 µs de las instrucciones del bit-bang; el reloj es FOSC/512 = 128 µs y la ventana, 8 bits
+                let x = 8.0 * (1024.0 + 32.0 * f64::from(v) + 2.0) / 128.0;
+                abd_deltas.push(f64::from(n) - x);
+            }
+            4 => {
+                let (v, p1a, b1, b2, p1b, rcreg) = (d[0], d[1], d[2], d[3], d[4], d[5]);
+                let (rcif_a, wue_a, wue_b, rcif_b) = (p1a & 0x20 != 0, b1 & 2 != 0, b2 & 2 != 0, p1b & 0x20 != 0);
+                if !wue_a {
+                    return Err(format!("informe 4 (variante {v}): WUE se borró antes del flanco de subida de la ruptura; el simulador lo mantiene hasta ese flanco"));
+                }
+                if wue_b {
+                    return Err(format!("informe 4 (variante {v}): WUE sigue en 1 tras el flanco de subida; el simulador lo borra"));
+                }
+                match v {
+                    0 if !rcif_a || !rcif_b || rcreg != 0 => {
+                        return Err(format!("informe 4 (CREN = 1): el despertar debía subir RCIF con la linea baja (vio {rcif_a}), mantenerlo tras la ruptura ({rcif_b}) y dejar RCREG = 0 (vio {rcreg:#04x}). Corregir `wake_and_baud` y L35."));
+                    }
+                    1 if rcif_a || rcif_b => {
+                        return Err("informe 4 (CREN = 0): el chip SUBE RCIF con WUE aunque CREN = 0; el simulador no. Corregir `present_rx`/`tick_asleep` en `eusart.rs` (RCIF sin CREN) y L35.".into());
+                    }
+                    _ => {}
+                }
+            }
+            5 => {
+                if d[0] != 0x22 {
+                    return Err(format!("informe 5: con BF = 1 al terminar el segundo byte el SSPBUF del chip es {:#04x}; el simulador lo sobrescribe (0x22). Corregir `mssp.rs` y L25.", d[0]));
+                }
+            }
+            _ => {
+                if d.iter().any(|&b| b > 1) {
+                    return Err("informe 6: valores de latch fuera de 0/1".into());
+                }
+            }
+        }
+    }
+    if !abd_deltas.is_empty() {
+        let mean = abd_deltas.iter().sum::<f64>() / abd_deltas.len() as f64;
+        // el simulador cuenta ⌊ventana / reloj⌋: con fases repartidas la diferencia con la ventana exacta cae entre -1 y 0 (media ≈ -0,5)
+        if !(-0.95..=0.05).contains(&mean) {
+            return Err(format!("autobaudios: el contador del chip queda {mean:+.2} relojes respecto a la ventana de 8 bits; el simulador cuenta ⌊ventana/reloj⌋ (≈ -0,5). Si el chip da ≈ +1, el contador «empieza en 1» (L35): sumar 1 en `run_abd`."));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn c25_checker_flags_what_contradicts_the_simulators_assumptions() {
+    let rep = |id: i64, d: Vec<u8>| json!({"id": id, "data": d});
+    let good = vec![
+        rep(1, vec![0x94, 0, 0x20, 0x24]),
+        rep(3, vec![0, 64, 0, 0x40, 0x20, 0]),
+        rep(4, vec![0, 0x20, 0x02, 0x00, 0x20, 0]),
+        rep(4, vec![1, 0, 0x02, 0x00, 0, 0]),
+        rep(5, vec![0x22, 1, 0, 0x08]),
+        rep(6, vec![0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]),
+    ];
+    assert!(c25_check(&json!({"reports": good})).is_ok());
+    let with = |i: usize, r: Value| {
+        let mut g = good.clone();
+        g[i] = r;
+        json!({"reports": g})
+    };
+    assert!(c25_check(&with(0, rep(1, vec![0x90, 0, 0x20, 0x24]))).unwrap_err().contains("FERR"));
+    assert!(c25_check(&with(0, rep(1, vec![0x94, 0, 0x20, 0x2C]))).unwrap_err().contains("SENDB"));
+    assert!(c25_check(&with(1, rep(3, vec![0, 65, 0, 0x40, 0x20, 0]))).unwrap_err().contains("sumar 1"));
+    assert!(c25_check(&with(1, rep(3, vec![2, 65, 0, 0x41, 0, 0]))).unwrap_err().contains("ABDEN"));
+    assert!(c25_check(&with(3, rep(4, vec![1, 0x20, 0x02, 0, 0x20, 0]))).unwrap_err().contains("SUBE RCIF"));
+    assert!(c25_check(&with(4, rep(5, vec![0x11, 1, 0, 0]))).unwrap_err().contains("mssp.rs"));
+    assert!(c25_check(&json!({"reports": [rep(3, vec![0, 64])]})).unwrap_err().contains("bytes"));
+    // la plantilla que se entrega al usuario es coherente con el verificador
+    let t: Value = serde_json::from_str(&std::fs::read_to_string(calibracion().join("C25-autolazo/resultados/plantilla.json")).unwrap()).unwrap();
+    assert!(c25_check(&t).is_ok(), "{:?}", c25_check(&t));
+}
+
+#[test]
+fn c25_real_measurements_if_present() {
+    let files = results("C25-autolazo");
+    if files.is_empty() {
+        eprintln!("C25: sin medidas (lagunas L35, L25 y L31 abiertas: ruptura, autobaudios y despertar del EUSART, SPI con BF = 1 y RMW sobre un pin flotante)");
+    }
+    for (p, r) in files {
+        c25_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    }
+}
+
 #[test]
 fn every_template_is_valid_json_marked_as_an_example() {
-    for t in ["C20-lfintosc-arranque", "C21-osctune", "C22-adc-sleep", "C23-pines-voh-vol", "C24-wdt-oscilador"] {
+    for t in ["C20-lfintosc-arranque", "C21-osctune", "C22-adc-sleep", "C23-pines-voh-vol", "C24-wdt-oscilador", "C25-autolazo"] {
         let p: &Path = &calibracion().join(t).join("resultados").join("plantilla.json");
         let v: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap();
         assert_eq!(v["example"], true, "{t}: la plantilla debe llevar \"example\": true para que los verificadores la ignoren");

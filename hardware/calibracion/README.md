@@ -11,6 +11,7 @@ lo valida contra el datasheet, y `aplicar.py` convierte la medida en el parámet
 | [C22](C22-adc-sleep/) | L5 | Estado de GO/DONE y de ADRES tras un SLEEP en plena conversión | PIC16F887 | USB-serie + generador |
 | [C23](C23-pines-voh-vol/) | L8 | Tensión de un pin de salida con carga resistiva (curva VOH/VOL) | PIC16F887 | DSO3D12 (multímetro), resistencias |
 | [C24](C24-wdt-oscilador/) | L9 | Periodo real del perro guardián y frecuencia real del HFINTOSC (dispersión entre chips) | PIC16F887 | DSO3D12 (período, frecuencia) |
+| [C25](C25-autolazo/) | L35, L25, L31 | EUSART (ruptura, autobaudios, despertar), SPI con BF = 1 y RMW sobre un pin flotante, con el chip midiéndose a sí mismo | PIC16F887 | USB-serie y tres puentes |
 
 ## Reglas comunes
 
