@@ -1,5 +1,5 @@
 //! La red de nodos (M3b): continua y flancos RC en forma cerrada.
-use pyxpic_sim::net::{Element::*, Net};
+use pyxpic_sim::net::{Element, Element::*, Net};
 
 fn near(a: f64, b: f64, tol: f64) {
     assert!((a - b).abs() <= tol, "{a} != {b}");
@@ -137,4 +137,117 @@ fn a_node_already_at_the_threshold_does_not_cross_and_other_nodes_capacitors_are
     assert_eq!(n.time_to_cross(1, 2.0, 2.0).unwrap(), None, "ya está en el umbral: no hay cruce");
     near(n.capacitance(1), 1e-9, 1e-18);
     near(n.capacitance(2), 5e-9, 1e-18);
+}
+
+fn amps(n: &Net, i: usize, v: &[f64]) -> f64 {
+    n.current(i, v)
+}
+
+#[test]
+fn a_led_with_its_resistor_runs_at_the_current_the_curve_gives() {
+    // LED de 2,0 V a 20 mA: con 5 V y 150 Ω cae justo 3 V en R
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    let r = n.add(Resistor { a: 1, b: 2, ohms: 150.0 });
+    let d = n.add(Element::led(2, 0, 2.0, 20e-3));
+    let v = n.solve_dc().unwrap();
+    near(v[1], 2.0, 1e-4);
+    near(amps(&n, r, &v), 20e-3, 1e-6);
+    near(amps(&n, d, &v), 20e-3, 1e-6);
+    // con 330 Ω la corriente baja y la tensión del LED baja un poco (n·Vt·ln: unos 52 mV por década)
+    n.set(r, Resistor { a: 1, b: 2, ohms: 330.0 });
+    let v = n.solve_dc().unwrap();
+    let i = amps(&n, d, &v);
+    assert!((8e-3..10e-3).contains(&i), "{i}");
+    near(v[1], 2.0 + 2.0 * 0.025852 * (i / 20e-3).ln(), 5e-4);
+    near(amps(&n, r, &v), i, 1e-9);
+}
+
+#[test]
+fn a_silicon_diode_drops_0v7_and_blocks_in_reverse() {
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 430.0 });
+    let d = n.add(Element::diode_through(2, 0, 0.7, 10e-3, 1.0));
+    let v = n.solve_dc().unwrap();
+    near(v[1], 0.7, 2e-3);
+    near(amps(&n, d, &v), 10e-3, 1e-5);
+    // al revés: no pasa corriente y el nodo queda a la tensión de la fuente
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 430.0 });
+    let d = n.add(Element::diode_through(0, 2, 0.7, 10e-3, 1.0));
+    let v = n.solve_dc().unwrap();
+    near(v[1], 5.0, 1e-6);
+    assert!(amps(&n, d, &v).abs() < 1e-9);
+}
+
+#[test]
+fn newton_converges_from_a_hard_start() {
+    // 12 V directos contra un diodo con 1 Ω: la corriente la limita casi solo la fuente
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 12.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 1.0 });
+    let d = n.add(Element::diode_through(2, 0, 0.7, 10e-3, 1.0));
+    let v = n.solve_dc().unwrap();
+    let i = amps(&n, d, &v);
+    near(amps(&n, 1, &v), i, 1e-9);
+    assert!((10.0..11.4).contains(&i) && v[1] > 0.85 && v[1] < 0.9, "{i} {}", v[1]);
+}
+
+#[test]
+fn a_clamp_diode_to_vdd_holds_an_overdriven_pin() {
+    // pin forzado a 7 V por 1 kΩ con el diodo de protección a VDD = 5 V: el nodo queda unos 0,7 V sobre VDD
+    let mut n = Net::new(3);
+    n.add(Source { node: 3, volts: 5.0, ohms: 1e-3 }); // VDD
+    n.add(Source { node: 2, volts: 7.0, ohms: 1000.0 }); // exterior
+    let d = n.add(Element::diode_through(1, 3, 0.7, 1e-3, 1.0)); // ánodo = pin
+    n.add(Resistor { a: 2, b: 1, ohms: 1e-3 });
+    let v = n.solve_dc().unwrap();
+    near(v[0], 5.707, 3e-3);
+    near(amps(&n, d, &v), (7.0 - v[0]) / 1000.0, 1e-8);
+    assert!((1.2e-3..1.4e-3).contains(&amps(&n, d, &v)));
+}
+
+#[test]
+fn the_thevenin_of_a_node_with_a_diode_uses_its_small_signal_resistance() {
+    // 5 V por 330 Ω a un LED: la resistencia dinámica es 2·Vt/I
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 330.0 });
+    let d = n.add(Element::led(2, 0, 2.0, 20e-3));
+    let v = n.solve_dc().unwrap();
+    let i = amps(&n, d, &v);
+    let rd = 2.0 * 0.025852 / i;
+    let (veq, req) = n.thevenin(2).unwrap();
+    near(veq, v[1], 1e-9);
+    near(req, 1.0 / (1.0 / rd + 1.0 / 330.0), 0.05);
+}
+
+#[test]
+fn a_diode_between_two_floating_nodes_and_the_current_signs() {
+    // fuente -> 430 Ω -> D -> 100 Ω -> masa: I ≈ (5 - 0,7) / 530
+    let mut n = Net::new(3);
+    let s = n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 430.0 });
+    let d = n.add(Element::diode_through(2, 3, 0.7, 10e-3, 1.0));
+    n.add(Resistor { a: 3, b: 0, ohms: 100.0 });
+    let v = n.solve_dc().unwrap();
+    let i = amps(&n, d, &v);
+    near(v[2], i * 100.0, 1e-9);
+    near(v[1] - v[2], 0.7 + 0.025852 * (i / 10e-3).ln(), 2e-3);
+    assert!((8e-3..9e-3).contains(&i), "{i}");
+    // la fuente entrega esa corriente (positiva hacia el circuito)
+    near(amps(&n, s, &v), i, 1e-9);
+}
+
+#[test]
+fn a_reverse_biased_diode_leaks_a_negative_saturation_current() {
+    let mut n = Net::new(2);
+    n.add(Source { node: 1, volts: 5.0, ohms: 1e-3 });
+    n.add(Resistor { a: 1, b: 2, ohms: 430.0 });
+    let d = n.add(Element::diode_through(0, 2, 0.7, 10e-3, 1.0));
+    let v = n.solve_dc().unwrap();
+    let i = amps(&n, d, &v);
+    assert!(i < 0.0 && i > -1e-9, "{i}");
 }

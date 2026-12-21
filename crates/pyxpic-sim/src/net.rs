@@ -1,6 +1,6 @@
 //! La red de nodos (M3b): resuelve la tensión de cada nodo y los flancos RC sin integrar paso a paso.
 //!
-//! Los nodos son `1..=n`; el nodo `0` es masa. Los elementos son lineales: fuente de tensión con su resistencia serie (un driver de pin, una fuente de alimentación),
+//! Los nodos son `1..=n`; el nodo `0` es masa. Los elementos son lineales (y el diodo, resuelto con Newton): fuente de tensión con su resistencia serie (un driver de pin, una fuente de alimentación),
 //! resistencia entre dos nodos, fuente de corriente y condensador a masa. La tensión de continua sale de un análisis nodal (eliminación de Gauss con pivote parcial);
 //! con los condensadores abiertos.
 //!
@@ -21,6 +21,45 @@ pub enum Element {
     Current { node: usize, amps: f64 },
     /// Condensador del nodo a masa.
     Capacitor { node: usize, farads: f64 },
+    /// Diodo de Shockley `I = is·(e^(V/nvt) - 1)` de `anode` a `cathode` (un LED es un diodo con otra `is` y `nvt`; ver [`Element::led`]).
+    Diode { anode: usize, cathode: usize, is: f64, nvt: f64 },
+}
+
+/// La conductancia mínima en paralelo con cada diodo (ayuda a la convergencia, como GMIN de SPICE).
+const GMIN: f64 = 1e-12;
+/// Tensión térmica a 300 K.
+pub const VT_300K: f64 = 0.025852;
+
+impl Element {
+    /// Un diodo que a `amps` tiene `volts` de caída directa con el factor de idealidad `n`: `is = amps / (e^(volts/nvt) - 1)`.
+    pub fn diode_through(anode: usize, cathode: usize, volts: f64, amps: f64, n: f64) -> Element {
+        let nvt = n * VT_300K;
+        Element::Diode { anode, cathode, is: amps / ((volts / nvt).exp() - 1.0), nvt }
+    }
+
+    /// Un LED con caída `vf` a la corriente `if_a` (n = 2, típico de LED de GaAsP/GaN en el rango de uso).
+    pub fn led(anode: usize, cathode: usize, vf: f64, if_a: f64) -> Element {
+        Element::diode_through(anode, cathode, vf, if_a, 2.0)
+    }
+}
+
+/// Limita el salto de la tensión de una unión entre iteraciones de Newton (`pnjlim` de SPICE) para que `exp` no desborde.
+fn pnjlim(vnew: f64, vold: f64, vt: f64, is: f64) -> f64 {
+    let vcrit = vt * (vt / (std::f64::consts::SQRT_2 * is)).ln();
+    if vnew > vcrit && (vnew - vold).abs() > 2.0 * vt {
+        if vold > 0.0 {
+            let arg = 1.0 + (vnew - vold) / vt;
+            if arg > 0.0 {
+                vold + vt * arg.ln()
+            } else {
+                vcrit
+            }
+        } else {
+            vt * (vnew / vt).ln()
+        }
+    } else {
+        vnew
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -52,11 +91,12 @@ impl Net {
     }
 
     /// La matriz de conductancias (`n`×`n`, sin masa) y el vector de corrientes inyectadas.
-    fn stamp(&self) -> (Vec<Vec<f64>>, Vec<f64>) {
+    fn stamp(&self, vds: &[f64]) -> (Vec<Vec<f64>>, Vec<f64>) {
+        let mut nd = 0;
         let n = self.nodes;
         let mut g = vec![vec![0.0; n]; n];
         let mut i = vec![0.0; n];
-        let mut conduct = |g: &mut Vec<Vec<f64>>, a: usize, b: usize, y: f64| {
+        let conduct = |g: &mut Vec<Vec<f64>>, a: usize, b: usize, y: f64| {
             if a > 0 {
                 g[a - 1][a - 1] += y;
             }
@@ -90,6 +130,22 @@ impl Net {
                     }
                 }
                 Element::Capacitor { node, .. } => self.check(node),
+                Element::Diode { anode, cathode, is, nvt } => {
+                    self.check(anode);
+                    self.check(cathode);
+                    let vd = vds[nd];
+                    nd += 1;
+                    let ex = (vd / nvt).exp();
+                    let gd = is / nvt * ex + GMIN;
+                    let ieq = is * (ex - 1.0) + GMIN * vd - gd * vd;
+                    conduct(&mut g, anode, cathode, gd);
+                    if anode > 0 {
+                        i[anode - 1] -= ieq;
+                    }
+                    if cathode > 0 {
+                        i[cathode - 1] += ieq;
+                    }
+                }
             }
         }
         (g, i)
@@ -97,15 +153,60 @@ impl Net {
 
     /// Las tensiones de los nodos `1..=n` en continua. Error si un nodo queda flotante (sin camino a masa ni a una fuente).
     pub fn solve_dc(&self) -> Result<Vec<f64>, String> {
-        let (g, i) = self.stamp();
-        solve(g, i).map_err(|node| format!("el nodo {} está flotante (sin camino a masa)", node + 1))
+        let mut vds = vec![0.0; self.diodes()];
+        for _ in 0..200 {
+            let (g, i) = self.stamp(&vds);
+            let v = solve(g, i).map_err(|node| format!("el nodo {} está flotante (sin camino a masa)", node + 1))?;
+            if vds.is_empty() {
+                return Ok(v);
+            }
+            let mut done = true;
+            for (k, (vd_old, new)) in vds.iter_mut().zip(self.junction_volts(&v)).enumerate() {
+                let (is, nvt) = self.diode_params(k);
+                let lim = pnjlim(new, *vd_old, nvt, is);
+                done &= (lim - new).abs() < 1e-12 && (new - *vd_old).abs() < 1e-9;
+                *vd_old = lim;
+            }
+            if done {
+                return Ok(v);
+            }
+        }
+        Err("el análisis no convergió (diodos)".to_string())
+    }
+
+    fn diodes(&self) -> usize {
+        self.elements.iter().filter(|e| matches!(e, Element::Diode { .. })).count()
+    }
+
+    fn diode_params(&self, k: usize) -> (f64, f64) {
+        self.elements.iter().filter_map(|e| if let Element::Diode { is, nvt, .. } = *e { Some((is, nvt)) } else { None }).nth(k).unwrap()
+    }
+
+    fn junction_volts(&self, v: &[f64]) -> Vec<f64> {
+        let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
+        self.elements.iter().filter_map(|e| if let Element::Diode { anode, cathode, .. } = *e { Some(at(anode) - at(cathode)) } else { None }).collect()
+    }
+
+    /// La corriente (A) por un elemento con las tensiones de nodo `v` (de [`Net::solve_dc`]): la que va de `a` a `b` en resistencia y diodo (ánodo a cátodo) y la que
+    /// **sale** de la fuente hacia su nodo. Cero para condensadores (continua) y fuentes de corriente: es su valor.
+    pub fn current(&self, idx: usize, v: &[f64]) -> f64 {
+        let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
+        match self.elements[idx] {
+            Element::Source { node, volts, ohms } => (volts - at(node)) / ohms.max(MIN_OHMS),
+            Element::Resistor { a, b, ohms } => (at(a) - at(b)) / ohms.max(MIN_OHMS),
+            Element::Current { amps, .. } => amps,
+            Element::Capacitor { .. } => 0.0,
+            Element::Diode { anode, cathode, is, nvt } => is * (((at(anode) - at(cathode)) / nvt).exp() - 1.0),
+        }
     }
 
     /// El equivalente de Thevenin visto desde `node`: (tensión en vacío, resistencia).
     pub fn thevenin(&self, node: usize) -> Result<(f64, f64), String> {
         assert!(node >= 1 && node <= self.nodes);
-        let (g, i) = self.stamp();
-        let veq = solve(g.clone(), i).map_err(|n| format!("el nodo {} está flotante", n + 1))?[node - 1];
+        let v = self.solve_dc()?;
+        let vds = self.junction_volts(&v);
+        let (g, _) = self.stamp(&vds);
+        let veq = v[node - 1];
         let mut e = vec![0.0; self.nodes];
         e[node - 1] = 1.0;
         let req = solve(g, e).map_err(|n| format!("el nodo {} está flotante", n + 1))?[node - 1];
