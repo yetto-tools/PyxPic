@@ -1,0 +1,315 @@
+//! M3j: el bus I²C sobre la red física: pull-ups a varias tensiones y en paralelo, VOL, corriente de sumidero, cortocircuitos, módulos apagados y dispositivos de 3,3 V.
+use std::path::PathBuf;
+
+use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
+use pyxpic_sim::circuit::{CircuitBuilder, CircuitSim, DiagKind, NetId, Part, GND};
+use pyxpic_sim::lines::{Drive, I2cDevice};
+use pyxpic_sim::stress::StressKind;
+use pyxpic_sim::time::SimTime;
+
+const US: u64 = 1_000_000;
+const MS: u64 = 1_000_000_000;
+
+struct Chip {
+    pack: DevicePack,
+    sim: SimRegisters,
+    el: ElectricalSpec,
+}
+
+fn chip() -> Chip {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../devices/pic16f887");
+    Chip { pack: DevicePack::load(&dir).unwrap(), sim: SimRegisters::load(&dir).unwrap(), el: ElectricalSpec::load(&dir).unwrap() }
+}
+
+fn words(p: &[u16]) -> Vec<(u32, u16)> {
+    p.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, 0x3FD4), (0x2008, 0x3FFF)]).collect()
+}
+
+/// Un dispositivo que contesta ACK a cualquier byte tras un Start.
+struct AckAll {
+    prev: (bool, bool),
+    clocks: u8,
+    active: bool,
+    low: bool,
+}
+
+impl I2cDevice for AckAll {
+    fn on_bus(&mut self, _t: SimTime, sda: bool, scl: bool) -> Drive {
+        let (ps, pc) = self.prev;
+        self.prev = (sda, scl);
+        if pc && scl && ps && !sda {
+            (self.active, self.clocks, self.low) = (true, 0, false);
+        } else if pc && scl && !ps && sda {
+            (self.active, self.low) = (false, false);
+        } else if self.active && !pc && scl {
+            self.clocks += 1;
+        } else if self.active && pc && !scl {
+            if self.clocks == 8 {
+                self.low = true;
+            } else if self.clocks == 9 {
+                self.low = false;
+                self.clocks = 0;
+            }
+        }
+        Drive { sda_low: self.low, scl_low: false }
+    }
+}
+
+/// Start; envía 0xA0; ACKSTAT (SSPCON2<6>) en 0x20, PIR2 (BCLIF) en 0x21 y 0x22 = 1 al terminar.
+fn program() -> Vec<u16> {
+    let wait = |here: u16| [0x1C00 | 3 << 7 | 0x0C, 0x2800 | here, 0x1000 | 3 << 7 | 0x0C];
+    let mut p = vec![0x1683, 0x30FF, 0x0087, 0x3009, 0x0093, 0x1283, 0x3028, 0x0094, 0x1683, 0x1411, 0x1283];
+    p.extend(wait(p.len() as u16));
+    p.extend([0x30A0, 0x0093]);
+    p.extend(wait(p.len() as u16));
+    p.extend([0x1683, 0x0811, 0x1283, 0x3940, 0x00A0, 0x080D, 0x00A1, 0x3001, 0x00A2]);
+    let h = p.len() as u16;
+    p.push(0x2800 | h);
+    p
+}
+
+struct Bus<'a> {
+    b: CircuitBuilder<'a>,
+    vdd: NetId,
+    sda: NetId,
+    scl: NetId,
+}
+
+fn bus<'a>(ch: &'a Chip) -> Bus<'a> {
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let (vdd, sda, scl) = (b.net("VDD"), b.net("SDA"), b.net("SCL"));
+    b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.2, ramp: None });
+    b.pic_power(vdd, 0.003, 1.0e6).pic_pin("RC4", sda).unwrap().pic_pin("RC3", scl).unwrap().i2c_bus(sda, scl);
+    b.i2c_device(AckAll { prev: (true, true), clocks: 0, active: false, low: false });
+    Bus { b, vdd, sda, scl }
+}
+
+fn r(name: &str, a: NetId, b: NetId, ohms: f64) -> Part {
+    Part::Resistor { name: name.into(), a, b, ohms, tol: 0.0 }
+}
+
+fn run(mut bus: Bus) -> CircuitSim {
+    bus.b.program(words(&program()));
+    let mut c = bus.b.build().unwrap();
+    c.run_until(20 * MS);
+    c
+}
+
+fn done(c: &CircuitSim) -> bool {
+    c.sys.bus.peek(0x22) == 1
+}
+
+fn acked(c: &CircuitSim) -> bool {
+    done(c) && c.sys.bus.peek(0x20) == 0 && c.sys.bus.peek(0x21) & 8 == 0
+}
+
+fn kinds(c: &CircuitSim) -> Vec<DiagKind> {
+    c.diagnostics.iter().map(|d| d.kind).collect()
+}
+
+fn standard(ch: &Chip, ohms: f64) -> Bus<'_> {
+    let mut bu = bus(ch);
+    bu.b.add(r("RP_SDA", bu.sda, bu.vdd, ohms)).add(r("RP_SCL", bu.scl, bu.vdd, ohms));
+    bu
+}
+
+/// Cuándo terminó el programa (µs) o `None` si no terminó en 60 ms.
+fn finish(mut bus: Bus) -> (CircuitSim, Option<u64>) {
+    bus.b.program(words(&program()));
+    let mut c = bus.b.build().unwrap();
+    while c.sys.cpu.time.ps() < 60 * MS && !done(&c) {
+        c.step();
+    }
+    let t = done(&c).then(|| c.sys.cpu.time.ps() / US);
+    (c, t)
+}
+
+fn cap(name: &str, a: NetId, farads: f64) -> Part {
+    Part::Capacitor { name: name.into(), a, b: GND, farads, esr: 0.0 }
+}
+
+fn line(c: &CircuitSim, i: usize) -> pyxpic_sim::lines::LineElec {
+    c.i2c_elec.expect("el bus tiene circuito")[i]
+}
+
+#[test]
+fn two_modules_with_4k7_pullups_give_2k35_and_the_bus_works() {
+    let ch = chip();
+    let mut bu = standard(&ch, 4700.0);
+    bu.b.add(r("M2_SDA", bu.sda, bu.vdd, 4700.0)).add(r("M2_SCL", bu.scl, bu.vdd, 4700.0));
+    let (c, t) = finish(bu);
+    for i in 0..2 {
+        let e = line(&c, i);
+        assert!((e.r_up.unwrap() - 2350.0).abs() < 25.0, "{:?}", e.r_up);
+        assert!((e.v_up - 5.0).abs() < 0.01, "{}", e.v_up);
+    }
+    assert!(acked(&c) && t.is_some());
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+}
+
+#[test]
+fn pullups_to_different_voltages_settle_at_their_weighted_average() {
+    let ch = chip();
+    let mut bu = standard(&ch, 4700.0);
+    let v33 = bu.b.net("V33");
+    bu.b.add(Part::Supply { name: "REG33".into(), net: v33, volts: 3.3, ohms: 0.5, ramp: None }).add(r("M2_SDA", bu.sda, v33, 4700.0));
+    let (c, _) = finish(bu);
+    let sda = line(&c, 0);
+    // 4,7 kΩ a 5 V y 4,7 kΩ a 3,3 V: 4,15 V con 2,35 kΩ; SCL, solo a 5 V
+    assert!((sda.v_up - 4.15).abs() < 0.03, "{}", sda.v_up);
+    assert!((sda.r_up.unwrap() - 2350.0).abs() < 30.0);
+    assert!((line(&c, 1).v_up - 5.0).abs() < 0.01);
+    assert!(acked(&c), "4,15 V sigue por encima de VIH = 3,5 V");
+}
+
+#[test]
+fn a_weak_sda_pullup_gives_slow_edges_then_errors_then_a_hung_bus() {
+    let ch = chip();
+    let with = |ohms: f64| {
+        let mut bu = bus(&ch);
+        bu.b.add(r("RP_SDA", bu.sda, bu.vdd, ohms)).add(r("RP_SCL", bu.scl, bu.vdd, 4700.0)).add(cap("C_SDA", bu.sda, 100e-12));
+        finish(bu)
+    };
+    let (good, _) = with(4700.0);
+    assert!(acked(&good) && good.diagnostics.is_empty(), "{:?}", good.diagnostics);
+    // 22 kΩ: funciona pero el flanco (≈ 3 µs) incumple el modo estándar
+    let (slow, _) = with(22e3);
+    assert!(acked(&slow));
+    let d = slow.diagnostics.iter().find(|d| d.kind == DiagKind::I2cSlowEdge).expect("flanco lento");
+    assert_eq!((d.component.as_str(), d.net.as_deref()), ("bus I2C SDA", Some("SDA")));
+    // 47 kΩ: el maestro no ve el ACK
+    let (nack, t) = with(47e3);
+    // el condensador del cable no cambia la resistencia equivalente que ve el bus (solo su constante de tiempo)
+    assert!((line(&nack, 0).r_up.unwrap() - 47e3).abs() < 500.0, "{:?}", line(&nack, 0).r_up);
+    assert!((line(&nack, 0).farads - 150e-12).abs() < 1e-15, "100 pF del cable + 50 pF del pin");
+    assert!(t.is_some() && nack.sys.bus.peek(0x20) == 0x40, "NACK");
+    assert!(kinds(&nack).contains(&DiagKind::I2cSlowEdge));
+    // 470 kΩ: el firmware se queda esperando
+    let (hung, t) = with(470e3);
+    assert!(t.is_none());
+    assert!(kinds(&hung).contains(&DiagKind::I2cSlowEdge));
+}
+
+#[test]
+fn too_strong_a_pullup_raises_vol_and_the_sink_current_and_finally_blocks_the_bus() {
+    let ch = chip();
+    let strong = |ohms: f64| finish(standard(&ch, ohms));
+    let (ok, _) = strong(4700.0);
+    assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+    // 1 kΩ: 4,7 mA, por encima de los 3 mA del bus, aunque el nivel bajo es válido
+    let (c1k, _) = strong(1000.0);
+    assert!(acked(&c1k));
+    let d = c1k.diagnostics.iter().find(|d| d.kind == DiagKind::I2cSink).expect("sumidero");
+    assert!(d.cause.contains("mA") && d.component.starts_with("bus I2C"));
+    assert!(!kinds(&c1k).contains(&DiagKind::I2cVol));
+    // 220 Ω: el nivel bajo queda por encima de los 0,4 V del bus
+    let (c220, _) = strong(220.0);
+    let vol = c220.diagnostics.iter().find(|d| d.kind == DiagKind::I2cVol).expect("VOL");
+    assert!(vol.cause.contains("UM10204"), "{}", vol.cause);
+    // 47 Ω: el nivel bajo supera VIL: el chip no consigue bajar la línea y el pin se sobrecarga
+    let (c47, _) = strong(47.0);
+    assert!(!acked(&c47));
+    assert!(kinds(&c47).contains(&DiagKind::I2cStuckHigh));
+    assert!(c47.diagnostics.iter().any(|d| d.kind == DiagKind::Stress(StressKind::PinSink) && d.component.starts_with("PIC RC")), "{:?}", c47.diagnostics);
+}
+
+#[test]
+fn sda_shorted_to_ground_blocks_the_bus() {
+    let ch = chip();
+    let mut bu = standard(&ch, 4700.0);
+    bu.b.add(r("SHORT", bu.sda, GND, 0.05));
+    let (c, t) = finish(bu);
+    assert!(!acked(&c), "t = {t:?}");
+    let d = c.diagnostics.iter().find(|d| d.kind == DiagKind::I2cNoHigh).expect("la línea no sube");
+    assert_eq!((d.component.as_str(), d.net.as_deref()), ("bus I2C SDA", Some("SDA")));
+    assert!(line(&c, 0).v_up < 0.05);
+}
+
+#[test]
+fn scl_shorted_to_vdd_is_a_contention_when_the_chip_tries_to_send_a_zero() {
+    let ch = chip();
+    let mut bu = standard(&ch, 4700.0);
+    bu.b.add(r("SHORT", bu.scl, bu.vdd, 0.05));
+    let (c, _) = finish(bu);
+    assert!(!acked(&c));
+    let d = c.diagnostics.iter().find(|d| d.kind == DiagKind::I2cStuckHigh).expect("no baja");
+    assert_eq!((d.component.as_str(), d.net.as_deref()), ("bus I2C SCL", Some("SCL")));
+    // el transistor del chip pelea con el cortocircuito: unos 80 mA contra el máximo del pin
+    let p = c.diagnostics.iter().find(|d| d.kind == DiagKind::Stress(StressKind::PinSink)).expect("sobrecorriente");
+    assert_eq!(p.component, "PIC RC3");
+}
+
+fn powered_off_module(ch: &Chip, protection: bool) -> (CircuitSim, Option<u64>) {
+    let mut bu = standard(ch, 4700.0);
+    let m = bu.b.net("M2_VDD");
+    bu.b.add(Part::Supply { name: "MOD2".into(), net: m, volts: 0.0, ohms: 1.0e6, ramp: None }).add(r("M2_LOAD", m, GND, 2000.0));
+    if protection {
+        bu.b.add(Part::Led { name: "D_M2_SDA".into(), anode: bu.sda, cathode: m, vf: 0.7, if_a: 1e-3, max_a: 20e-3 });
+        bu.b.add(Part::Led { name: "D_M2_SCL".into(), anode: bu.scl, cathode: m, vf: 0.7, if_a: 1e-3, max_a: 20e-3 });
+    }
+    finish(bu)
+}
+
+#[test]
+fn a_module_that_is_off_is_powered_backwards_through_its_protection_diodes() {
+    let ch = chip();
+    let (c, _) = powered_off_module(&ch, true);
+    let d = c.diagnostics.iter().find(|d| d.kind == DiagKind::ReversePower).expect("alimentación inversa");
+    assert_eq!((d.component.as_str(), d.net.as_deref()), ("MOD2", Some("M2_VDD")));
+    let v = c.net_volts("M2_VDD").unwrap();
+    assert!((1.5..3.0).contains(&v), "el módulo apagado se alimenta a {v} V");
+    // y arrastra el bus: SDA ya no sube a VIH
+    assert!(line(&c, 0).v_up < 3.5, "{}", line(&c, 0).v_up);
+    assert!(kinds(&c).contains(&DiagKind::I2cNoHigh));
+    assert!(!acked(&c));
+    // sin diodos de protección el módulo no recibe nada ni molesta
+    let (clean, _) = powered_off_module(&ch, false);
+    assert!(!kinds(&clean).contains(&DiagKind::ReversePower));
+    assert!(clean.net_volts("M2_VDD").unwrap() < 0.05);
+    assert!(acked(&clean));
+}
+
+#[test]
+fn a_3v3_pullup_cannot_be_read_by_a_5v_chip_and_5v_pullups_exceed_a_3v3_devices_maximum() {
+    let ch = chip();
+    // los pull-ups a 3,3 V: 3,3 V < 0,7·5 V = 3,5 V
+    let mut bu = bus(&ch);
+    let v33 = bu.b.net("V33");
+    bu.b.add(Part::Supply { name: "REG33".into(), net: v33, volts: 3.3, ohms: 0.5, ramp: None }).add(r("RP_SDA", bu.sda, v33, 4700.0)).add(r("RP_SCL", bu.scl, v33, 4700.0));
+    let (c, _) = finish(bu);
+    assert!(!acked(&c));
+    assert!(c.diagnostics.iter().any(|d| d.kind == DiagKind::I2cNoHigh && d.cause.contains("VIH")), "{:?}", c.diagnostics);
+    // los pull-ups a 5 V con un dispositivo de 3,3 V cuyos diodos de protección van a su alimentación: el bus funciona (4 V ≥ 3,5 V) pero supera VDD + 0,3 V
+    let mut bu = standard(&ch, 4700.0);
+    let v33 = bu.b.net("V33");
+    bu.b.add(Part::Supply { name: "REG33".into(), net: v33, volts: 3.3, ohms: 0.5, ramp: None });
+    for (n, net) in [("SDA", bu.sda), ("SCL", bu.scl)] {
+        bu.b.add(Part::Led { name: format!("D_U2_{n}"), anode: net, cathode: v33, vf: 0.7, if_a: 1e-3, max_a: 20e-3 });
+        bu.b.add(Part::RailLimit { name: format!("U2 {n}"), net, rail: v33, margin: 0.3 });
+    }
+    let (c, _) = finish(bu);
+    let d = c.diagnostics.iter().find(|d| d.kind == DiagKind::AbsMax).expect("máximo absoluto");
+    assert!(d.component.starts_with("U2"), "{}", d.component);
+    assert!(acked(&c), "con el diodo la línea queda a 4 V y el chip aún la lee");
+}
+
+#[test]
+fn a_pullup_that_is_strong_but_still_lets_the_transistor_reach_a_valid_low_works_with_a_vol_warning() {
+    // 5 V · rol / (R + rol) < VIL: el nivel bajo es válido aunque incumple el VOL de 0,4 V
+    let ch = chip();
+    let (c, _) = finish(standard(&ch, 170.0));
+    assert!(acked(&c), "{:?}", c.diagnostics);
+    assert!(kinds(&c).contains(&DiagKind::I2cVol) && !kinds(&c).contains(&DiagKind::I2cStuckHigh), "{:?}", kinds(&c));
+}
+
+#[test]
+fn a_resistor_to_ground_is_not_a_pullup() {
+    let ch = chip();
+    let mut bu = bus(&ch);
+    bu.b.add(r("R_SCL", bu.scl, bu.vdd, 4700.0)).add(r("R_DOWN", bu.sda, GND, 10_000.0));
+    let (c, _) = finish(bu);
+    let m: Vec<_> = c.diagnostics.iter().filter(|d| d.kind == DiagKind::MissingPullup).collect();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].net.as_deref(), Some("SDA"));
+    assert!(c.i2c_pullups.unwrap().ohms[0].is_none() && c.i2c_pullups.unwrap().ohms[1].is_some());
+}

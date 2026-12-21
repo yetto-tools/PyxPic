@@ -727,3 +727,46 @@ fn declaring_the_pullups_removes_the_warning_and_the_bus_works() {
         assert_eq!(st.lock().unwrap().got_addr == vec![0xA0], declare);
     }
 }
+
+// ------------------------------------------------------------------ modelo físico de las líneas (LineElec)
+mod physical {
+    use super::*;
+    use pyxpic_sim::lines::LineElec;
+
+    fn elec(r_up: Option<f64>, v_up: f64) -> [LineElec; 2] {
+        [LineElec { v_up, r_up, r_low_mcu: 100.0, r_low_dev: 300.0, farads: 1e-9, v_ih: 3.5, v_il: 1.5 }; 2]
+    }
+
+    #[test]
+    fn the_first_circuit_starts_the_lines_at_their_open_circuit_voltage() {
+        let mut bus = I2cBus::default();
+        bus.set_electrical(SimTime::ZERO, elec(Some(2000.0), 4.2));
+        assert!((bus.v_at(0, SimTime::ZERO) - 4.2).abs() < 1e-9);
+        assert!(bus.sda() && bus.scl(), "arranca en alto");
+        let mut open = I2cBus::default();
+        open.set_electrical(SimTime::ZERO, elec(None, 4.2));
+        assert!(open.v_at(0, SimTime::ZERO).abs() < 1e-9 && !open.sda(), "sin resistencia de subida la línea arranca baja");
+    }
+
+    #[test]
+    fn a_line_pulled_by_the_chip_and_a_device_goes_to_the_divider_of_their_parallel_transistors() {
+        let mut bus = I2cBus::default();
+        bus.set_electrical(SimTime::ZERO, elec(Some(2000.0), 5.0));
+        // el chip y un guion externo (resistencia de dispositivo) tiran de SDA a la vez: 100 Ω || 300 Ω = 75 Ω
+        bus.drive_ext(I2cPin::Sda, [(SimTime::ZERO, true)]);
+        bus.apply_ext(SimTime::ZERO);
+        bus.set_mcu(SimTime::ZERO, true, false);
+        let v = bus.v_at(0, SimTime(1_000_000_000)); // 1 ms: régimen permanente
+        let expected = 5.0 * 75.0 / (2000.0 + 75.0);
+        assert!((v - expected).abs() < 1e-3, "{v} contra {expected}");
+        bus.settle(SimTime(1_000_000_000));
+        assert!(!bus.sda());
+        // solo el dispositivo: 300 Ω
+        let mut dev = I2cBus::default();
+        dev.set_electrical(SimTime::ZERO, elec(Some(2000.0), 5.0));
+        dev.drive_ext(I2cPin::Sda, [(SimTime::ZERO, true)]);
+        dev.apply_ext(SimTime::ZERO);
+        let v = dev.v_at(0, SimTime(1_000_000_000));
+        assert!((v - 5.0 * 300.0 / 2300.0).abs() < 1e-3, "{v}");
+    }
+}

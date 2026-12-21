@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 
 use crate::bus::Fill;
-use crate::lines::{pin_index, port_letter, I2cDevice, I2cPullups};
+use crate::lines::{pin_index, port_letter, I2cDevice, I2cPullups, LineElec};
 use crate::net::{Element, Net};
 use crate::pin::{Buffer, PinSpec};
 use crate::power::PowerEvent;
@@ -31,6 +31,14 @@ use crate::System;
 
 /// La resistencia de fuga que se supone entre cada pin y masa (el datasheet da solo una corriente de fuga de ±1 µA sin signo; 100 MΩ = 50 nA a 5 V).
 const PIN_LEAK_OHMS: f64 = 100e6;
+
+/// La resistencia de los transistores de salida de los dispositivos I²C en nivel bajo (supuesto, L48: ≈ 0,4 V a 6 mA).
+const DEVICE_ROL_OHMS: f64 = 60.0;
+
+/// La especificación del bus I²C modo estándar (UM10204): VOL máximo con 3 mA.
+const I2C_VOL_MAX: f64 = 0.4;
+const I2C_IOL_MAX: f64 = 3e-3;
+const I2C_TR_MAX: f64 = 1e-6;
 
 /// Cuánto tiene que flotar un pin para avisar (20 µs): el programa tarda unas instrucciones en configurarlo.
 const FLOATING_REPORT_PS: u64 = 20_000_000;
@@ -52,6 +60,8 @@ pub enum Part {
     /// Una carga de corriente constante que se conecta y se desconecta (un motor, un relé, un regulador conmutado): `steps` son `(hora, amperios)` desde la red a masa; antes del primero,
     /// no consume. Por debajo de 1 V se comporta como una resistencia (`1 V / amperios`): una carga real no lleva su red por debajo de masa.
     Load { name: String, net: NetId, steps: Vec<(SimTime, f64)> },
+    /// El máximo absoluto de un dispositivo: la red no debe superar su alimentación `rail` más `margin` (típicamente VDD + 0,3 V).
+    RailLimit { name: String, net: NetId, rail: NetId, margin: f64 },
     /// Un LED (o un diodo) con su caída a una corriente; `max_a` es la corriente máxima continua que aguanta.
     Led { name: String, anode: NetId, cathode: NetId, vf: f64, if_a: f64, max_a: f64 },
     /// Un pulsador: cerrado conduce `on_ohms`, abierto no hay nada.
@@ -71,6 +81,20 @@ pub enum DiagKind {
     MissingPullup,
     /// El chip se alimenta por un pin (diodo de protección) y no por VDD.
     ParasiticPower,
+    /// Una línea I2C que un transistor baja no llega a nivel bajo (VIL del chip): una resistencia de subida demasiado fuerte o un cortocircuito a una tensión alta.
+    I2cStuckHigh,
+    /// Una línea I2C en bajo supera el VOL de la especificación del bus (0,4 V).
+    I2cVol,
+    /// Una línea I2C en bajo hunde más de los 3 mA de la especificación del bus.
+    I2cSink,
+    /// Una línea I2C suelta no llega a nivel alto (VIH del chip): pull-up demasiado débil, a una tensión menor o cortocircuitada a masa.
+    I2cNoHigh,
+    /// El flanco de subida de una línea I2C tarda más de 1 µs (30 % a 70 %, modo estándar de UM10204): resistencia de subida demasiado grande o demasiada capacidad.
+    I2cSlowEdge,
+    /// Una red de un módulo apagado recibe tensión por un diodo de protección de otro pin.
+    ReversePower,
+    /// Una red supera el máximo absoluto de un dispositivo respecto a su alimentación.
+    AbsMax,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -193,8 +217,9 @@ impl<'a> CircuitBuilder<'a> {
                 let mut g = 0.0;
                 for p in &self.parts {
                     match p {
-                        Part::Resistor { name, a, b, ohms: r, tol } if (*a == line && *b == vdd) || (*b == line && *a == vdd) => g += 1.0 / (r * tolerance_factor(self.seed, name, *tol)),
-                        Part::Capacitor { a, b, farads: c, .. } if (*a == line && *b == GND) || (*b == line && *a == GND) => farads[i] += c,
+                        // una resistencia hacia cualquier red que no sea masa es una resistencia de subida (a VDD o a otra tensión)
+                        Part::Resistor { name, a, b, ohms: r, tol } if (*a == line && *b != GND && *b != sda && *b != scl) || (*b == line && *a != GND && *a != sda && *a != scl) => g += 1.0 / (r * tolerance_factor(self.seed, name, *tol)),
+                        Part::Capacitor { a, b, farads: c, .. } if *a == line || *b == line => farads[i] += c,
                         _ => {}
                     }
                 }
@@ -206,7 +231,7 @@ impl<'a> CircuitBuilder<'a> {
                         kind: DiagKind::MissingPullup,
                         component: format!("bus I2C ({})", if i == 0 { "SDA" } else { "SCL" }),
                         net: Some(name_of(line)),
-                        cause: format!("ninguna resistencia entre la red {} y {}: la línea no sube", name_of(line), name_of(vdd)),
+                        cause: format!("ninguna resistencia de la red {} a una tensión: la línea no sube", name_of(line)),
                     });
                 }
             }
@@ -247,6 +272,8 @@ impl<'a> CircuitBuilder<'a> {
             pin_cap_v: Vec::new(),
             volts: Vec::new(),
             i2c_pullups,
+            i2c_farads: i2c_pullups.map_or([0.0; 2], |p| p.farads),
+            i2c_elec: None,
         })
     }
 }
@@ -279,6 +306,9 @@ pub struct CircuitSim {
     volts: Vec<f64>,
     /// Las resistencias de subida y la capacidad que el montaje le dio al bus I2C (de sus resistencias y condensadores físicos).
     pub i2c_pullups: Option<I2cPullups>,
+    i2c_farads: [f64; 2],
+    /// Lo que la red física dice de SDA y SCL en el último paso.
+    pub i2c_elec: Option<[LineElec; 2]>,
 }
 
 fn elem_ohms(seed: u64, name: &str, ohms: f64, tol: f64) -> f64 {
@@ -340,6 +370,8 @@ impl CircuitSim {
                         net.add(Element::Resistor { a: a.0, b: b.0, ohms: *on_ohms });
                     }
                 }
+                // la capacidad de una línea I2C la lleva el bus (su RC), no la red
+                Part::Capacitor { a, b, .. } if self.is_i2c_net(*a) || self.is_i2c_net(*b) => {}
                 Part::Capacitor { a, b, farads, esr, .. } => {
                     let x = if *esr > 0.0 {
                         let x = next_internal;
@@ -357,6 +389,7 @@ impl CircuitSim {
                     net.add(Element::Current { node: b.0, amps: -g * vc });
                     caps.push((x, b.0));
                 }
+                Part::RailLimit { .. } => {}
                 Part::Load { net: n, steps, .. } => {
                     let amps = steps.iter().take_while(|s| s.0 <= t).last().map_or(0.0, |s| s.1);
                     if amps > 0.0 {
@@ -383,7 +416,7 @@ impl CircuitSim {
         for p in &self.pins {
             let n = p.net.0;
             // la capacidad del pin a masa (Euler implícito, como los condensadores)
-            if let Some(&vc) = self.pin_cap_v.get(elems.len()) {
+            if let (Some(&vc), false) = (self.pin_cap_v.get(elems.len()), self.is_i2c_net(p.net)) {
                 let g = self.pin.cap_f() / dt;
                 net.add(Element::Resistor { a: n, b: 0, ohms: 1.0 / g });
                 net.add(Element::Current { node: n, amps: g * vc });
@@ -496,6 +529,67 @@ impl CircuitSim {
             }
             self.last_level[k] = level;
         }
+        // el bus I2C sobre la red física: lo que hay conectado a cada línea (sin los transistores del bus) es su equivalente de Thevenin
+        let mut chip_sink = [0.0f64; 2];
+        if let Some((sda, scl)) = self.i2c {
+            let vref = vdd_v.max(1.0);
+            let r_mcu = self.pin.driver_ohms(false, vref.max(1.8));
+            let mut e = [LineElec { v_up: 0.0, r_up: None, r_low_mcu: r_mcu, r_low_dev: DEVICE_ROL_OHMS, farads: 0.0, v_ih: 0.7 * vref, v_il: 0.3 * vref }; 2];
+            for (i, n) in [sda, scl].into_iter().enumerate() {
+                let (voc, rth) = net.thevenin(n.0).unwrap_or((at(n.0), 1e12));
+                e[i].v_up = voc;
+                e[i].r_up = (rth < 1e6).then_some(rth);
+                e[i].farads = self.i2c_farads[i];
+            }
+            self.sys.lines.i2c.set_electrical(t, e);
+            self.i2c_elec = Some(e);
+            if running {
+                for (i, n) in [sda, scl].into_iter().enumerate() {
+                    let (mcu, dev) = self.sys.lines.i2c.pulled_by(i);
+                    let comp = format!("bus I2C {}", if i == 0 { "SDA" } else { "SCL" });
+                    let Some(r) = e[i].r_up else { continue };
+                    if mcu || dev {
+                        let rl = match (mcu, dev) {
+                            (true, true) => r_mcu * DEVICE_ROL_OHMS / (r_mcu + DEVICE_ROL_OHMS),
+                            (true, false) => r_mcu,
+                            _ => DEVICE_ROL_OHMS,
+                        };
+                        let (v_low, i_sink) = (e[i].v_up * rl / (r + rl), e[i].v_up / (r + rl));
+                        if mcu {
+                            chip_sink[i] = i_sink;
+                        }
+                        if v_low > e[i].v_il {
+                            self.report(t, DiagKind::I2cStuckHigh, comp.clone(), Some(n), format!("al bajar la línea queda a {v_low:.2} V (resistencia de subida equivalente {r:.0} Ω a {:.2} V, transistor de {rl:.0} Ω), por encima de VIL = {:.2} V: nunca lee un cero", e[i].v_up, e[i].v_il));
+                        } else if v_low > I2C_VOL_MAX {
+                            self.report(t, DiagKind::I2cVol, comp.clone(), Some(n), format!("VOL = {v_low:.2} V contra un máximo de {I2C_VOL_MAX} V (UM10204): la resistencia de subida ({r:.0} Ω) es demasiado fuerte"));
+                        }
+                        if i_sink > I2C_IOL_MAX {
+                            self.report(t, DiagKind::I2cSink, comp, Some(n), format!("la línea hunde {:.1} mA contra un máximo de {:.0} mA (UM10204)", i_sink * 1e3, I2C_IOL_MAX * 1e3));
+                        }
+                    } else if e[i].v_up < e[i].v_ih {
+                        self.report(t, DiagKind::I2cNoHigh, comp, Some(n), format!("la línea suelta queda a {:.2} V, por debajo de VIH = {:.2} V (0,7·VDD): nunca lee un uno", e[i].v_up, e[i].v_ih));
+                    } else {
+                        // el flanco de subida del 30 % al 70 % de la tensión final: 0,847·R·C
+                        let tr = 0.847 * r * e[i].farads;
+                        if tr > I2C_TR_MAX {
+                            self.report(t, DiagKind::I2cSlowEdge, comp, Some(n), format!("el flanco de subida tarda {:.2} µs contra un máximo de {:.0} µs (UM10204, modo estándar): {r:.0} Ω con {:.0} pF", tr * 1e6, I2C_TR_MAX * 1e6, e[i].farads * 1e12));
+                        }
+                    }
+                }
+            }
+        }
+        // las redes de módulos que deberían estar apagadas y reciben tensión por otro camino, y los máximos absolutos de los dispositivos
+        for p in &self.parts.clone() {
+            match p {
+                Part::Supply { name, net: n, volts, ramp: None, .. } if *volts < 0.2 && at(n.0) > 1.0 => {
+                    self.report(t, DiagKind::ReversePower, name.clone(), Some(*n), format!("{name} está apagada (0 V) y su red {} está a {:.2} V: le llega tensión por un diodo de protección de otro pin", self.net_name(*n), at(n.0)));
+                }
+                Part::RailLimit { name, net: n, rail, margin } if at(n.0) > at(rail.0) + margin => {
+                    self.report(t, DiagKind::AbsMax, name.clone(), Some(*n), format!("la red {} está a {:.2} V y la alimentación del dispositivo ({}) a {:.2} V: supera VDD + {margin:.1} V (máximo absoluto)", self.net_name(*n), at(n.0), self.net_name(*rail), at(rail.0)));
+                }
+                _ => {}
+            }
+        }
         // corrientes y esfuerzo
         let mut snap = Snapshot { vdd: vdd_v, ..Snapshot::default() };
         let (mut i_out, mut i_in) = (0.0, 0.0);
@@ -520,6 +614,11 @@ impl CircuitSim {
             } else {
                 i_in -= amps;
             }
+            // el chip que baja SDA o SCL hunde la corriente de la red de subida
+            let amps = match self.i2c {
+                Some((sda, scl)) if p.net == sda || p.net == scl => amps - chip_sink[usize::from(p.net == scl)],
+                _ => amps,
+            };
             snap.pins.push(PinSample { name: p.name.clone(), volts: at(p.net.0), amps, clamp_amps: if clamp > 1e-5 { clamp } else { 0.0 } });
         }
         // dos fuentes (pines o partes) en la misma red con tensiones distintas
@@ -610,7 +709,7 @@ impl CircuitSim {
             Part::Resistor { a, b, .. } => *a == n || *b == n,
             Part::Led { anode, cathode, .. } => *anode == n || *cathode == n,
             Part::Button { a, b, name, .. } => (*a == n || *b == n) && self.button_closed(name),
-            Part::Capacitor { .. } | Part::Load { .. } => false,
+            Part::Capacitor { .. } | Part::Load { .. } | Part::RailLimit { .. } => false,
         })
     }
 

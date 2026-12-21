@@ -51,15 +51,71 @@ pub struct I2cBus {
     pullup: Pullups,
     /// ¿Alguien declaró las resistencias de subida (reales o ideales)?
     declared: bool,
-    /// La hora en que cada línea (SDA, SCL) cruza el umbral de subida si nadie vuelve a tirar de ella.
-    rise_at: [Option<SimTime>; 2],
+    /// La hora en que cada línea (SDA, SCL) cruza el umbral de su nivel lógico (de subida o de bajada) si nadie cambia lo que la maneja.
+    cross_at: [Option<SimTime>; 2],
+    /// La tensión analítica de cada línea: parte de `v0` a la hora `t0` con el estado de manejo `low` y va hacia el régimen de ese estado con su constante RC.
+    vstate: [VState; 2],
+    /// ¿Ya llegó el primer circuito físico (`set_electrical`)? Hasta entonces la tensión de las líneas está normalizada.
+    phys_init: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct VState {
+    v0: f64,
+    t0: SimTime,
+    low: bool,
+}
+
+impl Default for VState {
+    fn default() -> Self {
+        VState { v0: 0.0, t0: SimTime::ZERO, low: false }
+    }
+}
+
+/// El tiempo que SDA espera tras el flanco de bajada de SCL cuando el mismo maestro cambia las dos (100 ns).
+const DATA_HOLD_PS: u64 = 100_000;
+
+/// El circuito físico de una línea del bus I2C tal como lo ve el bus: el equivalente de Thevenin de todo lo que hay conectado (resistencias de subida a una o varias tensiones,
+/// módulos, cortocircuitos, diodos de protección), la resistencia de los transistores que la bajan y su capacidad. Lo calcula el constructor de circuitos en cada paso.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineElec {
+    /// La tensión en vacío (nadie baja la línea).
+    pub v_up: f64,
+    /// La resistencia de Thevenin hacia esa tensión; `None` = ninguna (la línea flota y conserva su tensión).
+    pub r_up: Option<f64>,
+    /// La resistencia del transistor de salida en nivel bajo del chip y de los dispositivos (en paralelo si bajan los dos).
+    pub r_low_mcu: f64,
+    pub r_low_dev: f64,
+    /// Capacidad total de la línea (F).
+    pub farads: f64,
+    /// Umbrales absolutos del receptor del chip (V): sube a 1 por encima de `v_ih` y baja a 0 por debajo de `v_il`.
+    pub v_ih: f64,
+    pub v_il: f64,
+}
+
+impl LineElec {
+    /// El modelo normalizado de las resistencias de subida a VDD = 1 (transistores ideales, umbrales 0,7 y 0,3).
+    fn from_pullup(p: &I2cPullups, line: usize) -> LineElec {
+        LineElec { v_up: 1.0, r_up: p.ohms[line], r_low_mcu: 0.0, r_low_dev: 0.0, farads: p.farads[line], v_ih: p.vih_frac, v_il: 0.3 }
+    }
+
+    /// El régimen al que va la línea y su constante de tiempo: (tensión, segundos); `hold` es la tensión actual si la línea flota.
+    fn target(&self, low: bool, r_low: f64, hold: f64) -> (f64, f64) {
+        match (low, self.r_up) {
+            (true, Some(r)) if r_low <= 0.0 => (0.0, 0.0 * r),
+            (true, Some(r)) => (self.v_up * r_low / (r + r_low), r * r_low / (r + r_low) * self.farads),
+            (true, None) => (0.0, r_low * self.farads),
+            (false, Some(r)) => (self.v_up, r * self.farads),
+            (false, None) => (hold, f64::INFINITY),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pullups {
     /// La línea suelta vuelve a 1 al instante, sin resistencia ni capacidad: solo para pruebas que lo piden de forma explícita.
     Ideal,
-    Real(I2cPullups),
+    Real([LineElec; 2]),
 }
 
 /// Las resistencias de subida y la capacidad de cada línea del bus I2C (la del pin, la del cable y la de los dispositivos).
@@ -78,17 +134,11 @@ impl I2cPullups {
     pub fn both(ohms: f64, farads: f64) -> I2cPullups {
         I2cPullups { ohms: [Some(ohms); 2], farads: [farads; 2], vih_frac: 0.7 }
     }
-
-    /// Cuánto tarda la línea, soltada a 0 V, en llegar a `vih_frac · VDD`: `R·C·ln(1/(1 - vih))` (no depende de VDD).
-    fn rise_ps(&self, line: usize) -> Option<u64> {
-        let r = self.ohms[line]?;
-        Some((r * self.farads[line] * (1.0 / (1.0 - self.vih_frac)).ln() * 1e12).round() as u64)
-    }
 }
 
 impl Default for I2cBus {
     fn default() -> Self {
-        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real(I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }), declared: false, rise_at: [None, None] }
+        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real([LineElec::from_pullup(&I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }, 0); 2]), declared: false, cross_at: [None, None], vstate: [VState::default(); 2], phys_init: false }
     }
 }
 
@@ -104,7 +154,7 @@ impl I2cBus {
     fn idle(&self, line: usize) -> bool {
         match self.pullup {
             Pullups::Ideal => true,
-            Pullups::Real(p) => p.ohms[line].is_some(),
+            Pullups::Real(e) => e[line].r_up.is_some() && e[line].v_up >= e[line].v_ih,
         }
     }
 
@@ -176,21 +226,100 @@ impl I2cBus {
 
     /// Pone (o quita) el modelo eléctrico de las resistencias de subida. Sin él la línea suelta vuelve a 1 al instante.
     pub fn set_pullups(&mut self, p: I2cPullups) {
-        self.pullup = Pullups::Real(p);
+        let e = [LineElec::from_pullup(&p, 0), LineElec::from_pullup(&p, 1)];
+        self.pullup = Pullups::Real(e);
         self.declared = true;
-        self.rise_at = [None, None];
+        self.cross_at = [None, None];
+        self.vstate = [0, 1].map(|i| VState { v0: if e[i].r_up.is_some() { e[i].v_up } else { 0.0 }, t0: SimTime::ZERO, low: false });
+    }
+
+    /// El constructor de circuitos pone en cada paso lo que la red física dice de cada línea. La tensión de las líneas se conserva (la capacidad la carga) y los cruces de umbral
+    /// se recalculan con el circuito nuevo; un cruce que ya toca cae un picosegundo después de `t` para que el MSSP lo vea en el paso siguiente.
+    pub fn set_electrical(&mut self, t: SimTime, e: [LineElec; 2]) {
+        let first = !self.phys_init;
+        self.phys_init = true;
+        for i in 0..2 {
+            let v = if first { if e[i].r_up.is_some() { e[i].v_up } else { 0.0 } } else { self.v_at(i, t) };
+            self.vstate[i] = VState { v0: v, t0: t, low: self.vstate[i].low };
+        }
+        self.pullup = Pullups::Real(e);
+        self.declared = true;
+        for i in 0..2 {
+            self.cross_at[i] = self.cross_time(i).map(|c| c.max(t.plus_ps(1)));
+        }
     }
 
     /// Resistencias de subida **ideales** (la línea suelta sube al instante): solo para pruebas que no estudian el bus eléctrico. Un circuito real nunca debe usarlo.
     pub fn set_ideal_pullups(&mut self) {
         self.pullup = Pullups::Ideal;
         self.declared = true;
-        self.rise_at = [None, None];
+        self.cross_at = [None, None];
     }
 
-    /// La hora del próximo cruce del umbral de subida en `(after, upto]`.
+    /// ¿Tira el chip de la línea (0 = SDA, 1 = SCL)? ¿Tira algún dispositivo o guion externo?
+    pub fn pulled_by(&self, line: usize) -> (bool, bool) {
+        if line == 0 {
+            (self.mcu.sda_low, self.ext_now.sda_low || self.devs.iter().any(|d| d.1.sda_low))
+        } else {
+            (self.mcu.scl_low, self.ext_now.scl_low || self.devs.iter().any(|d| d.1.scl_low))
+        }
+    }
+
+    fn r_low(&self, e: &LineElec, line: usize) -> f64 {
+        match self.pulled_by(line) {
+            (true, true) => e.r_low_mcu * e.r_low_dev / (e.r_low_mcu + e.r_low_dev).max(1e-12),
+            (true, false) => e.r_low_mcu,
+            _ => e.r_low_dev,
+        }
+    }
+
+    /// La tensión de la línea a la hora `t` (solo con el modelo físico; con pull-ups ideales vale 0 o 1).
+    pub fn v_at(&self, line: usize, t: SimTime) -> f64 {
+        let Pullups::Real(e) = &self.pullup else { return if [self.sda(), self.scl()][line] { 1.0 } else { 0.0 } };
+        let st = self.vstate[line];
+        let rl = self.r_low(&e[line], line);
+        let (tgt, tau) = e[line].target(st.low, rl, st.v0);
+        let dt = t.ps().saturating_sub(st.t0.ps()) as f64 * 1e-12;
+        if tau <= 0.0 {
+            tgt
+        } else if tau.is_infinite() {
+            st.v0
+        } else {
+            tgt + (st.v0 - tgt) * (-dt / tau).exp()
+        }
+    }
+
+    /// La hora del cruce de umbral que cambiará el nivel lógico de la línea si nadie cambia lo que la maneja (`None` = nunca).
+    fn cross_time(&self, line: usize) -> Option<SimTime> {
+        let Pullups::Real(e) = &self.pullup else { return None };
+        let e = &e[line];
+        let st = self.vstate[line];
+        let high = [self.sda(), self.scl()][line];
+        let rl = self.r_low(e, line);
+        let (tgt, tau) = e.target(st.low, rl, st.v0);
+        let (thr, ok) = if high { (e.v_il, tgt < e.v_il) } else { (e.v_ih, tgt > e.v_ih) };
+        if !ok {
+            return None;
+        }
+        let there = if high { st.v0 <= thr } else { st.v0 >= thr };
+        if there || tau <= 0.0 {
+            return Some(st.t0);
+        }
+        let dt = -tau * ((thr - tgt) / (st.v0 - tgt)).ln();
+        let mut at = st.t0.plus_ps((dt * 1e12).round().max(0.0) as u64);
+        // un maestro cambia SDA con SCL ya baja (tiempo de retención de datos): con transistores reales los dos flancos de un mismo instante tardan distinto, y SDA no debe
+        // adelantarse a SCL (un dispositivo lo vería como un Start o un Stop)
+        if line == 0 && e.r_low_mcu > 0.0 && self.scl() && self.pulled_by(1) != (false, false) {
+            if let Some(sc) = self.cross_time(1) {
+                at = at.max(sc.plus_ps(DATA_HOLD_PS));
+            }
+        }
+        Some(at)
+    }
+
+    /// La hora del próximo cruce de umbral en `(after, upto]`.
     pub fn next_rise(&self, after: SimTime, upto: SimTime) -> Option<SimTime> {
-        [(self.rise_at[0], self.sda()), (self.rise_at[1], self.scl())].into_iter().filter(|(_, high)| !high).filter_map(|(t, _)| t).filter(|&t| t > after && t <= upto).min()
+        self.cross_at.iter().flatten().copied().filter(|&t| t > after && t <= upto).min()
     }
 
     /// Aplica los cruces de umbral que ya ocurrieron a la hora `t`. Devuelve los niveles nuevos si algo cambió.
@@ -201,27 +330,22 @@ impl I2cBus {
     fn level_now(&mut self, t: SimTime) -> (bool, bool) {
         let sda_low = self.mcu.sda_low || self.ext_now.sda_low || self.devs.iter().any(|d| d.1.sda_low);
         let scl_low = self.mcu.scl_low || self.ext_now.scl_low || self.devs.iter().any(|d| d.1.scl_low);
-        let Pullups::Real(pu) = self.pullup else { return (!sda_low, !scl_low) };
-        let mut out = [true; 2];
-        for (i, (low, now)) in [(sda_low, self.sda()), (scl_low, self.scl())].into_iter().enumerate() {
-            out[i] = if low {
-                self.rise_at[i] = None;
-                false
-            } else if now {
-                self.rise_at[i] = None;
-                true
-            } else {
-                // suelta y todavía baja: sube con R·C si hay pull-up; sin él se queda baja
-                if self.rise_at[i].is_none() {
-                    self.rise_at[i] = pu.rise_ps(i).map(|d| t.plus_ps(d));
+        if matches!(self.pullup, Pullups::Ideal) {
+            return (!sda_low, !scl_low);
+        }
+        let mut out = [self.sda(), self.scl()];
+        for (i, low) in [sda_low, scl_low].into_iter().enumerate() {
+            if low != self.vstate[i].low {
+                let v = self.v_at(i, t);
+                self.vstate[i] = VState { v0: v, t0: t, low };
+            }
+            match self.cross_time(i) {
+                Some(c) if c <= t => {
+                    out[i] = !out[i];
+                    self.cross_at[i] = None;
                 }
-                // el cruce ya ocurrió: la línea sube (la marca se borra cuando el historial la registra como alta)
-                if self.rise_at[i].is_some_and(|r| r <= t) {
-                    true
-                } else {
-                    false
-                }
-            };
+                other => self.cross_at[i] = other,
+            }
         }
         (out[0], out[1])
     }
