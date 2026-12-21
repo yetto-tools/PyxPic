@@ -678,6 +678,10 @@ impl I2c {
                 *d = SimTime(d.0 + cx.tcy_ps);
             }
         }
+        // sin resistencias de subida declaradas el bus no sube solo: SDA y SCL flotan (el modelo los toma en 0 hasta que algo los tire y los suelte)
+        if !cx.lines.i2c.pullups_declared() {
+            self.warn_once(cx, "bus I2C sin resistencias de subida declaradas: las líneas sueltas no suben (I2cBus::set_pullups, o set_ideal_pullups solo en pruebas)".into());
+        }
         // dos tirones al TRIS: los pines deben ser entradas
         if self.tris.iter().flatten().any(|&t| !Self::bit(cx.bus, t)) {
             self.warn_once(cx, "MSSP en modo I2C con SCL (RC3) o SDA (RC4) como salida: deben ser entradas (colector abierto, 13.4)".into());

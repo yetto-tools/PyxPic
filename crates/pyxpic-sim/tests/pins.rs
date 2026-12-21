@@ -12,6 +12,8 @@ fn system(program: &[u16]) -> System {
     let e = ElectricalSpec::load(&dir).unwrap_or_else(|e| panic!("{e}"));
     let mut sys = System::new_with(&pack, &sim, Some(&e), Fill::Zero).unwrap_or_else(|e| panic!("{e}"));
     sys.realistic_startup = false;
+    // estas pruebas estudian los pines y no el bus eléctrico: piden las resistencias de subida ideales de forma explícita
+    sys.lines.i2c.set_ideal_pullups();
     sys.load_words(program.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, ((0x3FFF & !0x7) | 0x4) & !0x8)]));
     sys.bus.poke(0x189, 0);
     sys.bus.poke(0x188, 0);

@@ -14,6 +14,8 @@ fn system(program: &[u16]) -> System {
     let electrical = ElectricalSpec::load(&dir).unwrap_or_else(|e| panic!("{e}"));
     let mut sys = System::new_with(&pack, &sim, Some(&electrical), Fill::Zero).unwrap_or_else(|e| panic!("{e}"));
     sys.realistic_startup = false;
+    // estas pruebas estudian el MSSP y no el bus eléctrico: piden las resistencias de subida ideales de forma explícita (el montaje por omisión no las tiene)
+    sys.lines.i2c.set_ideal_pullups();
     sys.load_words(program.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, ((0x3FFF & !0x7) | 0x4) & !0x8)]));
     sys
 }
@@ -553,7 +555,10 @@ fn scl_rise_period(pullups: Option<I2cPullups>) -> u64 {
     let mut sys = system(&p.end());
     let (dev, _st) = slave(0xA0, &[]);
     sys.lines.i2c.add_device(dev);
-    sys.lines.i2c.set_pullups(pullups);
+    match pullups {
+        Some(p) => sys.lines.i2c.set_pullups(p),
+        None => sys.lines.i2c.set_ideal_pullups(),
+    }
     setup_master(&mut sys, 9);
     run_us(&mut sys, 5000.0);
     let rises: Vec<u64> = sys.lines.i2c.scl_hist.iter().filter(|e| e.1).map(|e| e.0 .0).collect();
@@ -579,7 +584,7 @@ fn the_transfer_still_completes_with_the_real_pullups() {
     let mut sys = system(&p.end());
     let (dev, st) = slave(0xA0, &[]);
     sys.lines.i2c.add_device(dev);
-    sys.lines.i2c.set_pullups(Some(I2cPullups::both(4700.0, 100e-12)));
+    sys.lines.i2c.set_pullups(I2cPullups::both(4700.0, 100e-12));
     setup_master(&mut sys, 9);
     run_us(&mut sys, 3000.0);
     let s = st.lock().unwrap();
@@ -596,7 +601,7 @@ fn without_a_pullup_on_scl_the_master_never_sees_the_clock_rise_and_the_firmware
         let mut sys = system(&p.clone().end());
         let (dev, st) = slave(0xA0, &[]);
         sys.lines.i2c.add_device(dev);
-        sys.lines.i2c.set_pullups(Some(pu));
+        sys.lines.i2c.set_pullups(pu);
         setup_master(&mut sys, 9);
         run_us(&mut sys, 3000.0);
         let got = st.lock().unwrap().got_addr.clone();
@@ -614,7 +619,7 @@ fn without_a_pullup_on_sda_a_one_reads_back_as_zero_and_arbitration_is_lost() {
     let mut sys = system(&p.end());
     let (dev, _st) = slave(0xA0, &[]);
     sys.lines.i2c.add_device(dev);
-    sys.lines.i2c.set_pullups(Some(I2cPullups { ohms: [None, Some(4700.0)], farads: [100e-12; 2], vih_frac: 0.7 }));
+    sys.lines.i2c.set_pullups(I2cPullups { ohms: [None, Some(4700.0)], farads: [100e-12; 2], vih_frac: 0.7 });
     setup_master(&mut sys, 9);
     run_us(&mut sys, 3000.0);
     assert_eq!(sys.bus.peek(PIR2) & 0x08, 0x08, "BCLIF: el primer bit de 0xA0 es un 1 y SDA no sube");
@@ -624,7 +629,7 @@ fn without_a_pullup_on_sda_a_one_reads_back_as_zero_and_arbitration_is_lost() {
 fn a_released_line_crosses_vih_after_rc_and_a_new_pull_cancels_the_rise() {
     let d = rise_ps(4700.0, 100e-12);
     let mut b = I2cBus::default();
-    b.set_pullups(Some(I2cPullups::both(4700.0, 100e-12)));
+    b.set_pullups(I2cPullups::both(4700.0, 100e-12));
     assert_eq!(b.set_mcu(SimTime(0), true, false), Some((false, true)), "tirar a masa es instantáneo");
     assert_eq!(b.set_mcu(SimTime(1000), false, false), None, "soltada: todavía baja");
     assert!(!b.sda());
@@ -645,16 +650,19 @@ fn a_released_line_crosses_vih_after_rc_and_a_new_pull_cancels_the_rise() {
 }
 
 #[test]
-fn a_line_without_a_pullup_stays_low_when_released_and_stays_high_if_it_was_high() {
+fn a_line_without_a_pullup_starts_low_and_stays_low_when_released() {
     let mut b = I2cBus::default();
-    b.set_pullups(Some(I2cPullups { ohms: [None, None], farads: [100e-12; 2], vih_frac: 0.7 }));
-    assert!(b.sda() && b.scl(), "al principio se supone en reposo (alta)");
+    b.set_pullups(I2cPullups { ohms: [None, None], farads: [100e-12; 2], vih_frac: 0.7 });
+    assert!(!b.sda() && !b.scl(), "sin resistencia las líneas flotan: el modelo las toma en 0");
     b.set_mcu(SimTime(0), true, true);
-    assert!(!b.sda() && !b.scl());
     b.set_mcu(SimTime(1000), false, false);
     assert_eq!(b.next_rise(SimTime(0), SimTime(u64::MAX)), None);
     assert_eq!(b.settle(SimTime(1_000_000_000)), None);
     assert!(!b.sda() && !b.scl(), "sin resistencia nadie la sube");
+    // con resistencia solo en SCL, SDA sigue baja y SCL empieza alta
+    let mut b = I2cBus::default();
+    b.set_pullups(I2cPullups { ohms: [None, Some(4700.0)], farads: [100e-12; 2], vih_frac: 0.7 });
+    assert!(!b.sda() && b.scl());
 }
 
 #[test]
@@ -663,4 +671,59 @@ fn each_line_uses_its_own_capacitance() {
     let ideal = scl_rise_period(None);
     let pu = I2cPullups { ohms: [Some(4700.0); 2], farads: [100e-12, 400e-12], vih_frac: 0.7 };
     assert_eq!(scl_rise_period(Some(pu)) - ideal, rise_ps(4700.0, 400e-12));
+}
+
+// ------------------------------------------------------------------ sin resistencias declaradas: nada implícito
+fn undeclared_system(p: &[u16]) -> System {
+    let mut sys = system(p);
+    // `system` pide el modo ideal para las pruebas del MSSP: aquí se vuelve al bus tal como lo deja un montaje sin declarar nada
+    sys.lines.i2c = I2cBus::default();
+    sys
+}
+
+#[test]
+fn a_bus_with_nothing_declared_has_no_implicit_pullups() {
+    let b = I2cBus::default();
+    assert!(!b.sda() && !b.scl(), "sin resistencias las líneas flotan: el modelo las toma en 0");
+    assert!(!b.sda_at(SimTime(5)) && !b.scl_at(SimTime(5)));
+    assert!(!b.pullups_declared());
+    let mut ideal = I2cBus::default();
+    ideal.set_ideal_pullups();
+    assert!(ideal.sda() && ideal.scl() && ideal.pullups_declared());
+    // una sola línea con resistencia: solo esa empieza en alto
+    let mut b = I2cBus::default();
+    b.set_pullups(I2cPullups { ohms: [None, Some(4700.0)], farads: [100e-12; 2], vih_frac: 0.7 });
+    assert!(!b.sda() && b.scl() && b.pullups_declared());
+}
+
+#[test]
+fn the_master_cannot_start_on_a_bus_without_pullups_and_the_model_says_so() {
+    let mut p = Prog::default();
+    p.start().send(0xA0).push(movlw(0x55)).push(movwf(0x20)).stop();
+    let mut sys = undeclared_system(&p.end());
+    let (dev, st) = slave(0xA0, &[]);
+    sys.lines.i2c.add_device(dev);
+    setup_master(&mut sys, 9);
+    run_us(&mut sys, 2000.0);
+    assert_eq!(sys.bus.peek(PIR2) & 0x08, 0x08, "BCLIF: el bus no está libre al empezar el Start");
+    assert!(st.lock().unwrap().got_addr.is_empty(), "el esclavo no vio ninguna dirección");
+    assert!(sys.warnings.iter().any(|w| w.contains("sin resistencias de subida")), "{:?}", sys.warnings);
+}
+
+#[test]
+fn declaring_the_pullups_removes_the_warning_and_the_bus_works() {
+    let mut p = Prog::default();
+    p.start().send(0xA0).stop();
+    for declare in [false, true] {
+        let mut sys = undeclared_system(&p.clone().end());
+        let (dev, st) = slave(0xA0, &[]);
+        sys.lines.i2c.add_device(dev);
+        if declare {
+            sys.lines.i2c.set_pullups(I2cPullups::both(4700.0, 100e-12));
+        }
+        setup_master(&mut sys, 9);
+        run_us(&mut sys, 2000.0);
+        assert_eq!(sys.warnings.iter().any(|w| w.contains("sin resistencias de subida")), !declare);
+        assert_eq!(st.lock().unwrap().got_addr == vec![0xA0], declare);
+    }
 }

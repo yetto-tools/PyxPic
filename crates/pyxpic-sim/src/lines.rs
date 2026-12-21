@@ -46,10 +46,20 @@ pub struct I2cBus {
     /// Historial de niveles de cada línea tras cada cambio: (hora, nivel). Antes del primero valen 1.
     pub sda_hist: Vec<(SimTime, bool)>,
     pub scl_hist: Vec<(SimTime, bool)>,
-    /// El modelo eléctrico de las resistencias de subida (`None` = pull-up ideal: la línea suelta vuelve a 1 al instante).
-    pullup: Option<I2cPullups>,
+    /// Las resistencias de subida. **Por omisión no hay ninguna** (un montaje sin declarar nada no recibe pull-ups implícitos): el modo ideal hay que pedirlo con
+    /// [`I2cBus::set_ideal_pullups`].
+    pullup: Pullups,
+    /// ¿Alguien declaró las resistencias de subida (reales o ideales)?
+    declared: bool,
     /// La hora en que cada línea (SDA, SCL) cruza el umbral de subida si nadie vuelve a tirar de ella.
     rise_at: [Option<SimTime>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pullups {
+    /// La línea suelta vuelve a 1 al instante, sin resistencia ni capacidad: solo para pruebas que lo piden de forma explícita.
+    Ideal,
+    Real(I2cPullups),
 }
 
 /// Las resistencias de subida y la capacidad de cada línea del bus I2C (la del pin, la del cable y la de los dispositivos).
@@ -78,7 +88,7 @@ impl I2cPullups {
 
 impl Default for I2cBus {
     fn default() -> Self {
-        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: None, rise_at: [None, None] }
+        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real(I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }), declared: false, rise_at: [None, None] }
     }
 }
 
@@ -89,21 +99,35 @@ impl std::fmt::Debug for I2cBus {
 }
 
 impl I2cBus {
+    /// El nivel de una línea antes de que nadie la toque: alta si tiene resistencia de subida (o el modo ideal), baja si no la tiene (una entrada flotante no está
+    /// definida en el chip real; el modelo la toma en 0 y avisa, laguna L44).
+    fn idle(&self, line: usize) -> bool {
+        match self.pullup {
+            Pullups::Ideal => true,
+            Pullups::Real(p) => p.ohms[line].is_some(),
+        }
+    }
+
     pub fn sda(&self) -> bool {
-        self.sda_hist.last().is_none_or(|e| e.1)
+        self.sda_hist.last().map_or_else(|| self.idle(0), |e| e.1)
     }
 
     pub fn scl(&self) -> bool {
-        self.scl_hist.last().is_none_or(|e| e.1)
+        self.scl_hist.last().map_or_else(|| self.idle(1), |e| e.1)
+    }
+
+    /// ¿Se declararon las resistencias de subida del bus (con `set_pullups` o `set_ideal_pullups`)?
+    pub fn pullups_declared(&self) -> bool {
+        self.declared
     }
 
     /// El nivel de SDA a la hora `t`.
     pub fn sda_at(&self, t: SimTime) -> bool {
-        level_at(&self.sda_hist, t)
+        level_at(&self.sda_hist, t, self.idle(0))
     }
 
     pub fn scl_at(&self, t: SimTime) -> bool {
-        level_at(&self.scl_hist, t)
+        level_at(&self.scl_hist, t, self.idle(1))
     }
 
     /// Lo que un dispositivo de prueba o un maestro externo manda: `(hora, true = tira de la línea a masa)`, en orden de hora.
@@ -151,8 +175,16 @@ impl I2cBus {
     }
 
     /// Pone (o quita) el modelo eléctrico de las resistencias de subida. Sin él la línea suelta vuelve a 1 al instante.
-    pub fn set_pullups(&mut self, p: Option<I2cPullups>) {
-        self.pullup = p;
+    pub fn set_pullups(&mut self, p: I2cPullups) {
+        self.pullup = Pullups::Real(p);
+        self.declared = true;
+        self.rise_at = [None, None];
+    }
+
+    /// Resistencias de subida **ideales** (la línea suelta sube al instante): solo para pruebas que no estudian el bus eléctrico. Un circuito real nunca debe usarlo.
+    pub fn set_ideal_pullups(&mut self) {
+        self.pullup = Pullups::Ideal;
+        self.declared = true;
         self.rise_at = [None, None];
     }
 
@@ -169,7 +201,7 @@ impl I2cBus {
     fn level_now(&mut self, t: SimTime) -> (bool, bool) {
         let sda_low = self.mcu.sda_low || self.ext_now.sda_low || self.devs.iter().any(|d| d.1.sda_low);
         let scl_low = self.mcu.scl_low || self.ext_now.scl_low || self.devs.iter().any(|d| d.1.scl_low);
-        let Some(pu) = self.pullup else { return (!sda_low, !scl_low) };
+        let Pullups::Real(pu) = self.pullup else { return (!sda_low, !scl_low) };
         let mut out = [true; 2];
         for (i, (low, now)) in [(sda_low, self.sda()), (scl_low, self.scl())].into_iter().enumerate() {
             out[i] = if low {
@@ -299,10 +331,10 @@ fn wave_level(w: &[(SimTime, Option<bool>)], t: SimTime, idle: bool) -> bool {
     }
 }
 
-fn level_at(edges: &[(SimTime, bool)], t: SimTime) -> bool {
-    // el último flanco con hora <= t; sin ninguno, la línea está en reposo (1)
+fn level_at(edges: &[(SimTime, bool)], t: SimTime, idle: bool) -> bool {
+    // el último flanco con hora <= t; sin ninguno, el nivel de reposo de la línea
     match edges.partition_point(|e| e.0 <= t) {
-        0 => true,
+        0 => idle,
         n => edges[n - 1].1,
     }
 }
@@ -324,7 +356,7 @@ impl Lines {
         if let Some(w) = self.wave_of("RX") {
             return wave_level(w, t, true);
         }
-        level_at(&self.rx_edges, t)
+        level_at(&self.rx_edges, t, true)
     }
 
     /// Lo que un dispositivo externo manda al pin de captura del módulo `k` (flancos en orden de hora; en reposo 0).
@@ -515,7 +547,7 @@ impl Lines {
     }
 
     pub fn tx_level(&self, t: SimTime) -> bool {
-        level_at(&self.tx_edges, t)
+        level_at(&self.tx_edges, t, true)
     }
 
     /// El primer flanco de bajada de RX con hora estrictamente mayor que `after`.
