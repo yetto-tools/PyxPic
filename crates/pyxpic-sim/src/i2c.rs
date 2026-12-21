@@ -689,12 +689,13 @@ impl I2c {
                 continue;
             }
             let next_w = writes.front().map(|w| w.0);
-            let next_e = cx.lines.i2c.next_ext_edge(self.last, t_end);
+            let next_e = [cx.lines.i2c.next_ext_edge(self.last, t_end), cx.lines.i2c.next_rise(self.last, t_end)].into_iter().flatten().min();
             let next_d = self.deadline.filter(|&d| d <= t_end && !(asleep && kind == Kind::Master));
             let t = [next_w, next_e, next_d].into_iter().flatten().min();
             let Some(t) = t else { break };
             self.last = self.last.max(t);
             if next_e == Some(t) {
+                // `apply_ext` también aplica los cruces de umbral de subida que caen a esa hora
                 if let Some((a, b)) = cx.lines.i2c.apply_ext(t) {
                     self.changes.push_back((t, a, b));
                 }

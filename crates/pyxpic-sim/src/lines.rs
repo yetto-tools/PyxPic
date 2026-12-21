@@ -46,11 +46,39 @@ pub struct I2cBus {
     /// Historial de niveles de cada línea tras cada cambio: (hora, nivel). Antes del primero valen 1.
     pub sda_hist: Vec<(SimTime, bool)>,
     pub scl_hist: Vec<(SimTime, bool)>,
+    /// El modelo eléctrico de las resistencias de subida (`None` = pull-up ideal: la línea suelta vuelve a 1 al instante).
+    pullup: Option<I2cPullups>,
+    /// La hora en que cada línea (SDA, SCL) cruza el umbral de subida si nadie vuelve a tirar de ella.
+    rise_at: [Option<SimTime>; 2],
+}
+
+/// Las resistencias de subida y la capacidad de cada línea del bus I2C (la del pin, la del cable y la de los dispositivos).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct I2cPullups {
+    /// Resistencia a VDD de SDA y de SCL; `None` = sin pull-up en esa línea (suelta, se queda donde estaba).
+    pub ohms: [Option<f64>; 2],
+    /// Capacidad total de SDA y de SCL (F).
+    pub farads: [f64; 2],
+    /// La fracción de VDD a partir de la que el chip ve un 1 (0,7 en I2C).
+    pub vih_frac: f64,
+}
+
+impl I2cPullups {
+    /// La misma resistencia y capacidad en SDA y en SCL.
+    pub fn both(ohms: f64, farads: f64) -> I2cPullups {
+        I2cPullups { ohms: [Some(ohms); 2], farads: [farads; 2], vih_frac: 0.7 }
+    }
+
+    /// Cuánto tarda la línea, soltada a 0 V, en llegar a `vih_frac · VDD`: `R·C·ln(1/(1 - vih))` (no depende de VDD).
+    fn rise_ps(&self, line: usize) -> Option<u64> {
+        let r = self.ohms[line]?;
+        Some((r * self.farads[line] * (1.0 / (1.0 - self.vih_frac)).ln() * 1e12).round() as u64)
+    }
 }
 
 impl Default for I2cBus {
     fn default() -> Self {
-        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new() }
+        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: None, rise_at: [None, None] }
     }
 }
 
@@ -122,15 +150,53 @@ impl I2cBus {
         self.recompute(t)
     }
 
-    fn level_now(&self) -> (bool, bool) {
+    /// Pone (o quita) el modelo eléctrico de las resistencias de subida. Sin él la línea suelta vuelve a 1 al instante.
+    pub fn set_pullups(&mut self, p: Option<I2cPullups>) {
+        self.pullup = p;
+        self.rise_at = [None, None];
+    }
+
+    /// La hora del próximo cruce del umbral de subida en `(after, upto]`.
+    pub fn next_rise(&self, after: SimTime, upto: SimTime) -> Option<SimTime> {
+        [(self.rise_at[0], self.sda()), (self.rise_at[1], self.scl())].into_iter().filter(|(_, high)| !high).filter_map(|(t, _)| t).filter(|&t| t > after && t <= upto).min()
+    }
+
+    /// Aplica los cruces de umbral que ya ocurrieron a la hora `t`. Devuelve los niveles nuevos si algo cambió.
+    pub fn settle(&mut self, t: SimTime) -> Option<(bool, bool)> {
+        self.recompute(t)
+    }
+
+    fn level_now(&mut self, t: SimTime) -> (bool, bool) {
         let sda_low = self.mcu.sda_low || self.ext_now.sda_low || self.devs.iter().any(|d| d.1.sda_low);
         let scl_low = self.mcu.scl_low || self.ext_now.scl_low || self.devs.iter().any(|d| d.1.scl_low);
-        (!sda_low, !scl_low)
+        let Some(pu) = self.pullup else { return (!sda_low, !scl_low) };
+        let mut out = [true; 2];
+        for (i, (low, now)) in [(sda_low, self.sda()), (scl_low, self.scl())].into_iter().enumerate() {
+            out[i] = if low {
+                self.rise_at[i] = None;
+                false
+            } else if now {
+                self.rise_at[i] = None;
+                true
+            } else {
+                // suelta y todavía baja: sube con R·C si hay pull-up; sin él se queda baja
+                if self.rise_at[i].is_none() {
+                    self.rise_at[i] = pu.rise_ps(i).map(|d| t.plus_ps(d));
+                }
+                // el cruce ya ocurrió: la línea sube (la marca se borra cuando el historial la registra como alta)
+                if self.rise_at[i].is_some_and(|r| r <= t) {
+                    true
+                } else {
+                    false
+                }
+            };
+        }
+        (out[0], out[1])
     }
 
     fn recompute(&mut self, t: SimTime) -> Option<(bool, bool)> {
         let before = (self.sda(), self.scl());
-        let mut cur = self.level_now();
+        let mut cur = self.level_now(t);
         // si el nivel cambió, los dispositivos reaccionan (y su reacción puede volver a cambiarlo)
         for _ in 0..4 {
             if cur == (self.sda(), self.scl()) {
@@ -144,7 +210,7 @@ impl I2cBus {
                     changed = true;
                 }
             }
-            let next = self.level_now();
+            let next = self.level_now(t);
             // se anota el nivel con que los dispositivos fueron avisados para no avisarles dos veces del mismo
             if cur.0 != self.sda() {
                 self.sda_hist.push((t, cur.0));

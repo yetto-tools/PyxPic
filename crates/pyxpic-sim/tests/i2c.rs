@@ -539,3 +539,128 @@ fn start_and_stop_interrupts_in_mode_1110_raise_sspif() {
     assert_eq!(sys.bus.peek(PIR1) & 0x08, 0x08, "SSPIF por el Start");
     assert_eq!(sys.bus.peek(SSPSTAT) & 0x08, 0x08, "S");
 }
+
+// ------------------------------------------------------------------ resistencias de subida (laguna L44)
+use pyxpic_sim::lines::{I2cBus, I2cPullups};
+
+fn rise_ps(r: f64, c: f64) -> u64 {
+    (r * c * (1.0f64 / 0.3).ln() * 1e12).round() as u64
+}
+
+fn scl_rise_period(pullups: Option<I2cPullups>) -> u64 {
+    let mut p = Prog::default();
+    p.start().send(0xA0).stop();
+    let mut sys = system(&p.end());
+    let (dev, _st) = slave(0xA0, &[]);
+    sys.lines.i2c.add_device(dev);
+    sys.lines.i2c.set_pullups(pullups);
+    setup_master(&mut sys, 9);
+    run_us(&mut sys, 5000.0);
+    let rises: Vec<u64> = sys.lines.i2c.scl_hist.iter().filter(|e| e.1).map(|e| e.0 .0).collect();
+    rises[2] - rises[1]
+}
+
+#[test]
+fn a_real_pullup_stretches_every_scl_period_by_its_rc_rise_time() {
+    let ideal = scl_rise_period(None);
+    for (r, c) in [(4700.0, 100e-12), (4700.0, 400e-12), (10_000.0, 100e-12)] {
+        let d = scl_rise_period(Some(I2cPullups::both(r, c)));
+        assert_eq!(d - ideal, rise_ps(r, c), "R = {r}, C = {c}");
+    }
+    // 4,7 kΩ y 100 pF: ln(1/0,3) = 1,204: unos 566 ns; con 400 pF, cuatro veces más
+    assert!((565_000..567_000).contains(&rise_ps(4700.0, 100e-12)));
+    assert_eq!(rise_ps(4700.0, 400e-12) / rise_ps(4700.0, 100e-12), 4);
+}
+
+#[test]
+fn the_transfer_still_completes_with_the_real_pullups() {
+    let mut p = Prog::default();
+    p.start().send(0xA0).save_ackstat(0x20).send(0x3C).stop();
+    let mut sys = system(&p.end());
+    let (dev, st) = slave(0xA0, &[]);
+    sys.lines.i2c.add_device(dev);
+    sys.lines.i2c.set_pullups(Some(I2cPullups::both(4700.0, 100e-12)));
+    setup_master(&mut sys, 9);
+    run_us(&mut sys, 3000.0);
+    let s = st.lock().unwrap();
+    assert_eq!((s.got_addr.clone(), s.rx.clone()), (vec![0xA0], vec![0x3C]));
+    assert_eq!(sys.bus.peek(0x20), 0, "ACK");
+    assert!(sys.lines.i2c.sda() && sys.lines.i2c.scl());
+}
+
+#[test]
+fn without_a_pullup_on_scl_the_master_never_sees_the_clock_rise_and_the_firmware_hangs() {
+    let mut p = Prog::default();
+    p.start().send(0xA0).push(movlw(0x55)).push(movwf(0x20)).stop();
+    let run = |pu: I2cPullups| {
+        let mut sys = system(&p.clone().end());
+        let (dev, st) = slave(0xA0, &[]);
+        sys.lines.i2c.add_device(dev);
+        sys.lines.i2c.set_pullups(Some(pu));
+        setup_master(&mut sys, 9);
+        run_us(&mut sys, 3000.0);
+        let got = st.lock().unwrap().got_addr.clone();
+        (sys.bus.peek(0x20), got)
+    };
+    assert_eq!(run(I2cPullups::both(4700.0, 100e-12)), (0x55, vec![0xA0]), "con pull-ups el programa avanza");
+    let no_scl = I2cPullups { ohms: [Some(4700.0), None], farads: [100e-12; 2], vih_frac: 0.7 };
+    assert_eq!(run(no_scl), (0, vec![]), "sin pull-up en SCL el firmware se queda esperando la dirección");
+}
+
+#[test]
+fn without_a_pullup_on_sda_a_one_reads_back_as_zero_and_arbitration_is_lost() {
+    let mut p = Prog::default();
+    p.start().send(0xA0).push(movlw(0x55)).push(movwf(0x20)).stop();
+    let mut sys = system(&p.end());
+    let (dev, _st) = slave(0xA0, &[]);
+    sys.lines.i2c.add_device(dev);
+    sys.lines.i2c.set_pullups(Some(I2cPullups { ohms: [None, Some(4700.0)], farads: [100e-12; 2], vih_frac: 0.7 }));
+    setup_master(&mut sys, 9);
+    run_us(&mut sys, 3000.0);
+    assert_eq!(sys.bus.peek(PIR2) & 0x08, 0x08, "BCLIF: el primer bit de 0xA0 es un 1 y SDA no sube");
+}
+
+#[test]
+fn a_released_line_crosses_vih_after_rc_and_a_new_pull_cancels_the_rise() {
+    let d = rise_ps(4700.0, 100e-12);
+    let mut b = I2cBus::default();
+    b.set_pullups(Some(I2cPullups::both(4700.0, 100e-12)));
+    assert_eq!(b.set_mcu(SimTime(0), true, false), Some((false, true)), "tirar a masa es instantáneo");
+    assert_eq!(b.set_mcu(SimTime(1000), false, false), None, "soltada: todavía baja");
+    assert!(!b.sda());
+    assert_eq!(b.next_rise(SimTime(1000), SimTime(u64::MAX)), Some(SimTime(1000 + d)));
+    assert_eq!(b.next_rise(SimTime(1000 + d), SimTime(u64::MAX)), None, "solo cuenta lo posterior a `after`");
+    assert_eq!(b.settle(SimTime(1000 + d - 1)), None, "un ps antes no ha cruzado");
+    assert_eq!(b.settle(SimTime(1000 + d)), Some((true, true)));
+    assert!(b.sda_at(SimTime(1000 + d)) && !b.sda_at(SimTime(1000 + d - 1)));
+    assert_eq!(b.next_rise(SimTime(0), SimTime(u64::MAX)), None);
+    // se vuelve a tirar de ella a medio subir: la subida se cancela y empieza de nuevo al soltar
+    b.set_mcu(SimTime(10_000_000), true, false);
+    b.set_mcu(SimTime(10_001_000), false, false);
+    b.set_mcu(SimTime(10_001_000 + d / 2), true, false);
+    assert_eq!(b.settle(SimTime(10_001_000 + d)), None);
+    assert!(!b.sda());
+    b.set_mcu(SimTime(20_000_000), false, false);
+    assert_eq!(b.next_rise(SimTime(20_000_000), SimTime(u64::MAX)), Some(SimTime(20_000_000 + d)));
+}
+
+#[test]
+fn a_line_without_a_pullup_stays_low_when_released_and_stays_high_if_it_was_high() {
+    let mut b = I2cBus::default();
+    b.set_pullups(Some(I2cPullups { ohms: [None, None], farads: [100e-12; 2], vih_frac: 0.7 }));
+    assert!(b.sda() && b.scl(), "al principio se supone en reposo (alta)");
+    b.set_mcu(SimTime(0), true, true);
+    assert!(!b.sda() && !b.scl());
+    b.set_mcu(SimTime(1000), false, false);
+    assert_eq!(b.next_rise(SimTime(0), SimTime(u64::MAX)), None);
+    assert_eq!(b.settle(SimTime(1_000_000_000)), None);
+    assert!(!b.sda() && !b.scl(), "sin resistencia nadie la sube");
+}
+
+#[test]
+fn each_line_uses_its_own_capacitance() {
+    // SDA con 100 pF y SCL con 400 pF: el periodo de SCL crece con la capacidad de SCL
+    let ideal = scl_rise_period(None);
+    let pu = I2cPullups { ohms: [Some(4700.0); 2], farads: [100e-12, 400e-12], vih_frac: 0.7 };
+    assert_eq!(scl_rise_period(Some(pu)) - ideal, rise_ps(4700.0, 400e-12));
+}
