@@ -20,10 +20,11 @@ use crate::analog::AnalogEnv;
 use crate::bus::{Bus, Fill, Path, Peripherals, ResetKind};
 use crate::ccp::Ccp;
 use crate::comparator::Comparators;
+use crate::core::baseline12;
 use crate::core::midrange14::{decode, Cpu, Op, INTCON, PD, STATUS, TO};
 use crate::eeprom::Eeprom;
 use crate::eusart::Eusart;
-use crate::lines::Lines;
+use crate::lines::{port_letter, Lines};
 use crate::mssp::Mssp;
 use crate::periph::{Oscillator, Peripheral, Requests, TickCx, Timer0, Timer1, Timer2, Unmodeled, Watchdog};
 use crate::ports::Ports;
@@ -98,8 +99,11 @@ pub struct System {
     pub lines: Lines,
     periph: Vec<Box<dyn Peripheral>>,
     sources: Vec<Source>,
-    gie: (u16, u8),
-    peie: (u16, u8),
+    /// Sin GIE ni PEIE (baseline): no hay interrupciones.
+    gie: Option<(u16, u8)>,
+    peie: Option<(u16, u8)>,
+    /// Núcleo baseline: despertar de SLEEP es un reset.
+    baseline: bool,
     irq_since: Option<u64>,
     interrupt_vector: u16,
     fill: Fill,
@@ -131,11 +135,14 @@ impl System {
     /// `electrical` da la base de tiempo del perro guardián (`osc.lfintosc_khz`, `reset.twdt_ms`); sin él se usa el nominal del datasheet y se avisa.
     pub fn new_with(pack: &DevicePack, sim: &SimRegisters, electrical: Option<&ElectricalSpec>, fill: Fill) -> Result<System, String> {
         let mut bus = Bus::build(pack, sim)?;
-        let mut cpu = Cpu::new(pack.memory.program.words as usize);
+        let baseline = pack.device.cpu.core == "baseline12";
+        let mut cpu = if baseline { Cpu::new_baseline(pack.memory.program.words as usize) } else { Cpu::new(pack.memory.program.words as usize) };
         cpu.reset(&mut bus, ResetKind::Por, fill);
         let mut warnings = Vec::new();
         let mut periph: Vec<Box<dyn Peripheral>> = Vec::new();
-        if let Some(t) = Timer0::new(&bus) {
+        // el pin de T0CKI (RA4 en la gama media, GP2 en el baseline)
+        let t0cki = pack.pins.packages.first().and_then(|pk| pk.pins.iter().find(|p| p.functions.iter().any(|f| f == "T0CKI"))).and_then(|p| Some((port_letter(p.port.as_deref()?)?, p.bit? as u8))).unwrap_or(('A', 4));
+        if let Some(t) = Timer0::new(&bus, t0cki) {
             periph.push(Box::new(t));
         }
         if let Some(t) = Timer1::new(&bus) {
@@ -248,8 +255,7 @@ impl System {
                 }
             }
         }
-        let gie = bus.bit_of("GIE").ok_or("el chip no tiene GIE")?;
-        let peie = bus.bit_of("PEIE").ok_or("el chip no tiene PEIE")?;
+        let (gie, peie) = if baseline { (None, None) } else { (Some(bus.bit_of("GIE").ok_or("el chip no tiene GIE")?), Some(bus.bit_of("PEIE").ok_or("el chip no tiene PEIE")?)) };
         let mut sys = System {
             cpu,
             bus,
@@ -265,6 +271,7 @@ impl System {
             sources,
             gie,
             peie,
+            baseline,
             irq_since: None,
             interrupt_vector: pack.memory.program.interrupt_vector.0 as u16,
             fill,
@@ -421,13 +428,13 @@ impl System {
 
     /// Hay una bandera con su habilitación (y PEIE si hace falta), sin mirar GIE: es lo que despierta de SLEEP.
     pub fn wake_pending(&self) -> bool {
-        let peie = self.bit(self.peie);
+        let peie = self.peie.is_some_and(|b| self.bit(b));
         self.sources.iter().any(|s| (!s.needs_peie || peie) && self.bit(s.flag) && self.bit(s.enable))
     }
 
     /// ¿Hay una interrupción que atender ahora?
     pub fn interrupt_pending(&self) -> bool {
-        self.bit(self.gie) && self.wake_pending()
+        self.gie.is_some_and(|b| self.bit(b)) && self.wake_pending()
     }
 
     fn note_interrupt(&mut self, now: u64) {
@@ -491,7 +498,8 @@ impl System {
         }
         let start = self.cpu.cycles;
         let t_start = self.cpu.time;
-        let is_sleep = decode(self.cpu.fetch_word(self.cpu.pc)) == Op::Sleep;
+        let word = self.cpu.fetch_word(self.cpu.pc);
+        let is_sleep = if self.baseline { baseline12::decode(word) } else { decode(word) } == Op::Sleep;
         let cyc = self.cpu.step(&mut self.bus, &mut Dispatch(&mut self.periph));
         let mut req = Requests::default();
         let mut t_end = t_start;
@@ -551,6 +559,10 @@ impl System {
                 log: &mut self.events,
             });
         }
+        if self.baseline && (req.wdt_overflow || req.pin_wake) {
+            self.baseline_wake_reset(req.wdt_overflow);
+            return 1;
+        }
         if req.wdt_overflow {
             self.bus.hw_set(STATUS, TO, 0);
             self.wake_trigger();
@@ -566,6 +578,23 @@ impl System {
             }
         }
         1
+    }
+
+    /// Baseline: el perro guardián o un cambio de pin despiertan con un **reset** (DS40001239 4.6/4.7): la RAM se conserva y STATUS dice por qué.
+    /// WDT: TO = 0, PD = 0; cambio de pin: GPWUF = 1, TO = 1, PD = 0.
+    fn baseline_wake_reset(&mut self, wdt: bool) {
+        if wdt {
+            self.wdt_resets += 1;
+        }
+        self.reset(ResetKind::Wdt, self.fill);
+        if wdt {
+            self.bus.hw_set(STATUS, TO | PD, 0);
+        } else {
+            self.bus.hw_set(STATUS, TO | PD, TO);
+            if let Some((a, b)) = self.bus.bit_of("GPWUF") {
+                self.bus.hw_set(a, 1 << b, 1 << b);
+            }
+        }
     }
 
     /// Llegó una causa de despertar: si el oscilador tiene que arrancar, se anota cuándo estará listo; si no, despierta ya.

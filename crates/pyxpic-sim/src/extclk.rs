@@ -21,7 +21,10 @@ pub struct EdgeCounter {
 
 impl EdgeCounter {
     pub fn new(bus: &Bus, port: char, bit: u8) -> EdgeCounter {
-        EdgeCounter { port, bit, tris: bus.bit_of(&format!("TRIS{port}{bit}")), latch: bus.bit_of(&format!("R{port}{bit}")), prev: false, last_t: SimTime::ZERO, primed: false }
+        // el baseline (GPIO/TRISIO) llama a sus bits TRISIO<n> y GP<n>
+        let tris = bus.bit_of(&format!("TRIS{port}{bit}")).or_else(|| bus.bit_of(&format!("TRISIO{bit}")));
+        let latch = bus.bit_of(&format!("R{port}{bit}")).or_else(|| bus.bit_of(&format!("GP{bit}")));
+        EdgeCounter { port, bit, tris, latch, prev: false, last_t: SimTime::ZERO, primed: false }
     }
 
     fn level(&self, cx: &TickCx, t: SimTime) -> bool {

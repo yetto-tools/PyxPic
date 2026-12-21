@@ -19,6 +19,8 @@ pub struct Requests {
     pub t2_period_start: Option<SimTime>,
     /// Un módulo CCP pide empezar una conversión del ADC (evento especial).
     pub adc_trigger: Option<SimTime>,
+    /// Baseline: cambió un pin vigilado por el despertar por cambio de pin (`GPWU` = 0): despierta con un reset.
+    pub pin_wake: bool,
 }
 
 pub struct TickCx<'a> {
@@ -108,9 +110,10 @@ impl Timer0 {
     /// escritura, que también cuenta).
     const INHIBIT_AFTER_WRITE: u32 = 3;
 
-    pub fn new(bus: &Bus) -> Option<Timer0> {
+    /// `t0cki` es el pin (puerto y bit) de la función T0CKI: RA4 en la gama media, GP2 en el baseline.
+    pub fn new(bus: &Bus, t0cki: (char, u8)) -> Option<Timer0> {
         bus.bit_of("T0CS")?;
-        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0, t0cki: crate::extclk::EdgeCounter::new(bus, 'A', 4) })
+        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0, t0cki: crate::extclk::EdgeCounter::new(bus, t0cki.0, t0cki.1) })
     }
 }
 

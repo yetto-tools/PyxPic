@@ -216,6 +216,15 @@ pub fn pin_index(port: char, bit: u8) -> usize {
     usize::from((port.to_ascii_uppercase() as u8 - b'A').min(4)) * 8 + usize::from(bit & 7)
 }
 
+/// La letra con que el motor numera un puerto: `A`.. para PORTA.., y el GPIO del baseline (PIC10F2xx) es el puerto `A`.
+pub fn port_letter(name: &str) -> Option<char> {
+    if name == "GP" {
+        Some('A')
+    } else {
+        name.chars().next()
+    }
+}
+
 /// El nivel de un guion de pin a la hora `t`; suelto o antes del primer flanco vale `idle`.
 fn wave_level(w: &[(SimTime, Option<bool>)], t: SimTime, idle: bool) -> bool {
     match w.partition_point(|e| e.0 <= t) {
@@ -279,7 +288,7 @@ impl Lines {
     pub fn set_pin_map(&mut self, pins: &[pyxpic_device::Pin]) {
         self.fn_pin.clear();
         for p in pins {
-            let (Some(port), Some(bit)) = (p.port.as_deref().and_then(|s| s.chars().next()), p.bit) else { continue };
+            let (Some(port), Some(bit)) = (p.port.as_deref().and_then(port_letter), p.bit) else { continue };
             for f in &p.functions {
                 if !self.fn_pin.iter().any(|(n, _)| n == f) {
                     self.fn_pin.push((f.clone(), (port, bit as u8)));

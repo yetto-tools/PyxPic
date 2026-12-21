@@ -14,7 +14,7 @@
 use pyxpic_device::DevicePack;
 
 use crate::bus::{Bus, Path, ResetKind};
-use crate::lines::{pin_index, Lines};
+use crate::lines::{pin_index, port_letter, Lines};
 use crate::periph::{raise, Peripheral, TickCx};
 use crate::time::SimTime;
 
@@ -35,6 +35,12 @@ pub struct Ports {
     tris_addr: [Option<u16>; 5],
     pins: Vec<PinDef>,
     rbpu: Option<BitRef>,
+    /// Baseline (PIC10F2xx): el GPIO es el puerto 0; `GPPU` (activo en 0) pone los pull-ups de GP0, GP1 y GP3 y `GPWU` (activo en 0) despierta del sueño con un cambio en ellos.
+    baseline: bool,
+    gppu: Option<BitRef>,
+    gpwu: Option<BitRef>,
+    /// El puerto con cambio de nivel: PORTB (1) o el GPIO del baseline (0).
+    ioc_port: usize,
     intedg: Option<BitRef>,
     /// Hay registro `WPUB` (si no, el pull-up de PORTB lo decide solo `RBPU`, como en el PIC16F628A).
     has_wpub: bool,
@@ -70,14 +76,19 @@ pub struct Ports {
 impl Ports {
     pub fn new(bus: &Bus, pack: &DevicePack) -> Option<Ports> {
         let letters = ['A', 'B', 'C', 'D', 'E'];
-        let port_addr = letters.map(|l| bus.addr_of(&format!("PORT{l}")));
-        let tris_addr = letters.map(|l| bus.addr_of(&format!("TRIS{l}")));
+        let mut port_addr = letters.map(|l| bus.addr_of(&format!("PORT{l}")));
+        let mut tris_addr = letters.map(|l| bus.addr_of(&format!("TRIS{l}")));
+        let baseline = port_addr[0].is_none() && bus.addr_of("GPIO").is_some();
+        if baseline {
+            port_addr[0] = bus.addr_of("GPIO");
+            tris_addr[0] = bus.addr_of("TRISIO");
+        }
         port_addr[0]?;
         let package = pack.pins.packages.first()?;
         let mut pins = Vec::new();
         for p in &package.pins {
             let (Some(port), Some(bit)) = (p.port.as_deref(), p.bit) else { continue };
-            let idx = (port.chars().next()? as u8).checked_sub(b'A')? as usize;
+            let idx = (port_letter(port)? as u8).checked_sub(b'A')? as usize;
             if idx > 4 || port_addr[idx].is_none() {
                 continue;
             }
@@ -87,6 +98,8 @@ impl Ports {
         let mut watch: Vec<u16> = port_addr.iter().chain(tris_addr.iter()).flatten().copied().collect();
         watch.extend(bus.addr_of("IOCB"));
         watch.extend(bus.bit_of("RBPU").map(|b| b.0));
+        watch.extend(bus.bit_of("GPPU").map(|b| b.0));
+        watch.extend(bus.bit_of("GPWU").map(|b| b.0));
         watch.extend(bus.bit_of("INTEDG").map(|b| b.0));
         for p in &pins {
             watch.extend(p.an.map(|b| b.0));
@@ -104,6 +117,10 @@ impl Ports {
             tris_addr,
             pins,
             rbpu: bus.bit_of("RBPU"),
+            baseline,
+            gppu: bus.bit_of("GPPU"),
+            gpwu: bus.bit_of("GPWU"),
+            ioc_port: if baseline { 0 } else { 1 },
             intedg: bus.bit_of("INTEDG"),
             has_wpub: bus.addr_of("WPUB").is_some(),
             iocb_addr: bus.addr_of("IOCB"),
@@ -156,6 +173,10 @@ impl Ports {
     }
 
     fn pullup(&self, p: &PinDef) -> bool {
+        if self.baseline {
+            // GP2 no tiene pull-up débil (DS40001239 tabla 4-1)
+            return p.port == 0 && p.bit != 2 && self.gppu.is_some_and(|g| !self.bitv(g));
+        }
         if p.port != 1 || self.rbpu.is_none_or(|r| self.bitv(r)) {
             return false;
         }
@@ -214,6 +235,17 @@ impl Ports {
             Some(a) => self.snap[usize::from(a)],
             None => 0xF0,
         };
+        if self.baseline {
+            // GP0, GP1 y GP3 como entradas, con GPWU = 0
+            let on = self.gpwu.is_some_and(|g| !self.bitv(g));
+            let mut m = 0u8;
+            for p in self.pins.iter().filter(|p| p.port == 0 && p.bit != 2) {
+                if self.tris(p) {
+                    m |= 1 << p.bit;
+                }
+            }
+            return if on { m } else { 0 };
+        }
         let mut inputs = 0u8;
         for p in self.pins.iter().filter(|p| p.port == 1) {
             if self.tris(p) {
@@ -249,6 +281,9 @@ impl Ports {
         if quiet {
             if self.mismatch {
                 raise(cx, "RBIF");
+                if self.baseline {
+                    cx.req.pin_wake = true;
+                }
             }
             self.last_t = t;
             return;
@@ -279,7 +314,7 @@ impl Ports {
             cx.lines.pin_now[p.port][usize::from(p.bit)] = self.resolve(p, t).unwrap_or(false);
         }
         // INT: flancos de RB0 dentro del ciclo
-        if let Some(rb0) = self.pins.iter().position(|p| p.port == 1 && p.bit == 0) {
+        if let Some(rb0) = self.pins.iter().position(|p| p.port == 1 && p.bit == 0).filter(|_| !self.baseline) {
             let rising = self.intedg.is_some_and(|b| self.bitv(b));
             let p = &self.pins[rb0];
             let from = self.last_t;
@@ -296,11 +331,14 @@ impl Ports {
         }
         // cambio de nivel de PORTB
         let mut fl = Vec::new();
-        let (now_b, _) = self.compose(1, t, &mut fl);
+        let (now_b, _) = self.compose(self.ioc_port, t, &mut fl);
         let last = *self.last_b.get_or_insert(now_b);
         self.mismatch = (now_b ^ last) & self.ioc_mask() != 0;
         if self.mismatch {
             raise(cx, "RBIF");
+            if self.baseline {
+                cx.req.pin_wake = true;
+            }
         }
         self.last_t = t;
     }
@@ -318,7 +356,7 @@ impl Peripheral for Ports {
         let (v, mask) = self.compose(port, t, &mut floating);
         if path != Path::Debugger {
             self.float_reads.extend(floating);
-            if port == 1 {
+            if port == self.ioc_port {
                 self.last_b = Some(v);
                 self.primed = false;
             }
@@ -328,9 +366,9 @@ impl Peripheral for Ports {
 
     fn on_write(&mut self, addr: u16, _old: u8, _new: u8, _path: Path, t: SimTime) {
         // escribir PORTB lee los pines (lectura-modificación-escritura) y termina la diferencia pendiente
-        if self.port_addr[1] == Some(addr) {
+        if self.port_addr[self.ioc_port] == Some(addr) {
             let mut fl = Vec::new();
-            self.last_b = Some(self.compose(1, t, &mut fl).0);
+            self.last_b = Some(self.compose(self.ioc_port, t, &mut fl).0);
             self.primed = false;
         }
     }
