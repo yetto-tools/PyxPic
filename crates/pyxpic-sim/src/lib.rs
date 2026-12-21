@@ -27,6 +27,7 @@ pub mod eusart;
 pub mod extclk;
 pub mod i2c;
 pub mod lines;
+pub mod net;
 pub mod mssp;
 pub mod periph;
 pub mod pin;
