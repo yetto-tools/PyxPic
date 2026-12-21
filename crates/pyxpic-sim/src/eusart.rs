@@ -676,7 +676,10 @@ impl Eusart {
             self.rx_busy = None;
             self.rx_scan_from = cx.t_end;
         }
-        while enabled {
+        loop {
+            if !enabled {
+                break;
+            }
             match self.rx_busy {
                 Some(f) if f.complete_at <= cx.t_end => {
                     self.rx_busy = None;
