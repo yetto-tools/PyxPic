@@ -297,6 +297,9 @@ pub struct Lines {
     pub pin_now: [[bool; 8]; 5],
     /// Los pines con su pull-up débil interno habilitado ahora (`RBPU`/`WPUB`/`GPPU`): el constructor de circuitos lo lleva a la red como una resistencia a VDD.
     pub weak_pullup: [[bool; 8]; 5],
+    /// La tensión física de un pin que el chip maneja como salida de puerto, vista como nivel lógico: si el circuito la publica (`Some`), `PORTx` la lee en lugar del latch (una salida
+    /// sobrecargada o enfrentada a otra lee lo que la red le deja, y `BSF` copia ese valor al latch). `None` = el latch, como antes.
+    pub sense: [[Option<bool>; 8]; 5],
     /// Los pines que un periférico maneja ahora (TX, CCP, SCK, SDO, CxOUT...): `Some(nivel)` manda sobre el latch y el TRIS; `None` = lo maneja el puerto.
     pub owner: [[Option<bool>; 8]; 5],
     /// Pines que un periférico deja en alta impedancia aunque su TRIS sea salida (el apagado automático del PWM con estado de alta impedancia).

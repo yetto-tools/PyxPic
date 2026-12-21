@@ -64,6 +64,7 @@ pub struct Ports {
     owner_seen: [[Option<bool>; 8]; 5],
     hiz_seen: [[bool; 8]; 5],
     bus_seen: [[Option<bool>; 8]; 5],
+    sense: [[Option<bool>; 8]; 5],
     ver: u64,
     last_b: Option<u8>,
     last_t: SimTime,
@@ -132,6 +133,7 @@ impl Ports {
             owner_seen: [[None; 8]; 5],
             hiz_seen: [[false; 8]; 5],
             bus_seen: [[None; 8]; 5],
+            sense: [[None; 8]; 5],
             ver: u64::MAX,
             last_b: None,
             last_t: SimTime::ZERO,
@@ -196,7 +198,7 @@ impl Ports {
             return Some(l); // un periférico maneja el pin
         }
         if !hiz && !self.tris(p) {
-            return Some(self.latch(p));
+            return Some(self.sense[p.port][usize::from(p.bit)].unwrap_or_else(|| self.latch(p)));
         }
         match Lines::ext_at(&self.ext, p.port * 8 + usize::from(p.bit), t) {
             Some(l) => Some(l),
@@ -257,10 +259,11 @@ impl Ports {
 
     fn run(&mut self, cx: &mut TickCx) {
         self.refresh(cx.bus);
-        let owner_changed = self.owner_seen != cx.lines.owner || self.hiz_seen != cx.lines.hiz || self.bus_seen != cx.lines.bus_level;
+        let owner_changed = self.owner_seen != cx.lines.owner || self.hiz_seen != cx.lines.hiz || self.bus_seen != cx.lines.bus_level || self.sense != cx.lines.sense;
         self.owner_seen = cx.lines.owner;
         self.hiz_seen = cx.lines.hiz;
         self.bus_seen = cx.lines.bus_level;
+        self.sense = cx.lines.sense;
         self.sync_wave(cx.lines);
         let t = cx.t_end;
         for n in std::mem::take(&mut self.notes) {
@@ -348,6 +351,7 @@ impl Ports {
 impl Peripheral for Ports {
     fn sync(&mut self, bus: &Bus, lines: &Lines) {
         self.refresh(bus);
+        self.sense = lines.sense;
         self.sync_wave(lines);
     }
 

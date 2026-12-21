@@ -46,7 +46,12 @@ pub enum Part {
     /// Una fuente de tensión con su resistencia de salida (una pila, un regulador, la salida de otro módulo). Con `ramp`, su tensión sigue los puntos `(hora, voltios)`.
     Supply { name: String, net: NetId, volts: f64, ohms: f64, ramp: Option<Vec<(SimTime, f64)>> },
     Resistor { name: String, a: NetId, b: NetId, ohms: f64, tol: f64 },
-    Capacitor { name: String, a: NetId, farads: f64 },
+    /// Un condensador entre dos redes (`b` = GND para un desacoplo o una capacidad a masa) con su resistencia serie (ESR). Entra en la red como un modelo transitorio (Euler
+    /// implícito): se carga y se descarga con la resistencia que lo rodea, y a VDD hace de desacoplo.
+    Capacitor { name: String, a: NetId, b: NetId, farads: f64, esr: f64 },
+    /// Una carga de corriente constante que se conecta y se desconecta (un motor, un relé, un regulador conmutado): `steps` son `(hora, amperios)` desde la red a masa; antes del primero,
+    /// no consume. Por debajo de 1 V se comporta como una resistencia (`1 V / amperios`): una carga real no lleva su red por debajo de masa.
+    Load { name: String, net: NetId, steps: Vec<(SimTime, f64)> },
     /// Un LED (o un diodo) con su caída a una corriente; `max_a` es la corriente máxima continua que aguanta.
     Led { name: String, anode: NetId, cathode: NetId, vf: f64, if_a: f64, max_a: f64 },
     /// Un pulsador: cerrado conduce `on_ohms`, abierto no hay nada.
@@ -189,7 +194,7 @@ impl<'a> CircuitBuilder<'a> {
                 for p in &self.parts {
                     match p {
                         Part::Resistor { name, a, b, ohms: r, tol } if (*a == line && *b == vdd) || (*b == line && *a == vdd) => g += 1.0 / (r * tolerance_factor(self.seed, name, *tol)),
-                        Part::Capacitor { a, farads: c, .. } if *a == line => farads[i] += c,
+                        Part::Capacitor { a, b, farads: c, .. } if (*a == line && *b == GND) || (*b == line && *a == GND) => farads[i] += c,
                         _ => {}
                     }
                 }
@@ -237,6 +242,9 @@ impl<'a> CircuitBuilder<'a> {
             events_seen: 0,
             vdd_volts: 0.0,
             pressed: HashSet::new(),
+            last_t: None,
+            cap_v: Vec::new(),
+            pin_cap_v: Vec::new(),
             volts: Vec::new(),
             i2c_pullups,
         })
@@ -265,6 +273,9 @@ pub struct CircuitSim {
     /// La tensión de VDD que salió de la red en el último paso.
     pub vdd_volts: f64,
     pressed: HashSet<String>,
+    last_t: Option<SimTime>,
+    cap_v: Vec<f64>,
+    pin_cap_v: Vec<f64>,
     volts: Vec<f64>,
     /// Las resistencias de subida y la capacidad que el montaje le dio al bus I2C (de sus resistencias y condensadores físicos).
     pub i2c_pullups: Option<I2cPullups>,
@@ -300,7 +311,14 @@ impl CircuitSim {
         let t = self.sys.cpu.time;
         let running = !self.sys.in_reset();
         let vdd_node = self.vdd.0;
-        let mut net = Net::new(self.nets.len() - 1);
+        let dt = self.last_t.map_or(1e-6, |l| (t.ps().saturating_sub(l.ps()) as f64 * 1e-12).max(1e-9));
+        self.last_t = Some(t);
+        let n_esr = self.parts.iter().filter(|p| matches!(p, Part::Capacitor { esr, .. } if *esr > 0.0)).count();
+        let mut net = Net::new(self.nets.len() - 1 + n_esr);
+        // los condensadores: Euler implícito (conductancia C/dt en paralelo con una fuente de corriente que recuerda la tensión anterior)
+        let mut caps: Vec<(usize, usize)> = Vec::new();
+        let mut loads: Vec<(usize, usize, f64)> = Vec::new();
+        let mut next_internal = self.nets.len();
         let mut idx_supply: Vec<(usize, String, NetId)> = Vec::new();
         let mut idx_led: Vec<(usize, String, f64)> = Vec::new();
         for p in &self.parts {
@@ -322,12 +340,35 @@ impl CircuitSim {
                         net.add(Element::Resistor { a: a.0, b: b.0, ohms: *on_ohms });
                     }
                 }
-                Part::Capacitor { .. } => {}
+                Part::Capacitor { a, b, farads, esr, .. } => {
+                    let x = if *esr > 0.0 {
+                        let x = next_internal;
+                        next_internal += 1;
+                        net.add(Element::Resistor { a: a.0, b: x, ohms: *esr });
+                        x
+                    } else {
+                        a.0
+                    };
+                    let g = farads / dt;
+                    let k = caps.len();
+                    let vc = self.cap_v.get(k).copied().unwrap_or(0.0);
+                    net.add(Element::Resistor { a: x, b: b.0, ohms: 1.0 / g });
+                    net.add(Element::Current { node: x, amps: g * vc });
+                    net.add(Element::Current { node: b.0, amps: -g * vc });
+                    caps.push((x, b.0));
+                }
+                Part::Load { net: n, steps, .. } => {
+                    let amps = steps.iter().take_while(|s| s.0 <= t).last().map_or(0.0, |s| s.1);
+                    if amps > 0.0 {
+                        loads.push((net.add(Element::Current { node: n.0, amps: -amps }), n.0, amps));
+                    }
+                }
             }
         }
         // el chip: consumo en VDD y, según esté, drivers o alta impedancia
         if running {
-            net.add(Element::Current { node: vdd_node, amps: -self.idd_run });
+            // el consumo cae linealmente por debajo de 2 V (supuesto, L46): sin VDD no hay corriente
+            net.add(Element::Current { node: vdd_node, amps: -self.idd_run * (self.vdd_volts / 2.0).clamp(0.0, 1.0) });
         } else {
             net.add(Element::Resistor { a: vdd_node, b: 0, ohms: self.off_ohms });
         }
@@ -341,6 +382,12 @@ impl CircuitSim {
         let mut elems: Vec<PinElems> = Vec::new();
         for p in &self.pins {
             let n = p.net.0;
+            // la capacidad del pin a masa (Euler implícito, como los condensadores)
+            if let Some(&vc) = self.pin_cap_v.get(elems.len()) {
+                let g = self.pin.cap_f() / dt;
+                net.add(Element::Resistor { a: n, b: 0, ohms: 1.0 / g });
+                net.add(Element::Current { node: n, amps: g * vc });
+            }
             let skip_driver = self.is_i2c_net(p.net);
             let mut driver = None;
             if running && !skip_driver {
@@ -365,7 +412,21 @@ impl CircuitSim {
             let clamp_lo = net.add(clamp(0, n));
             elems.push(PinElems { driver, clamp_hi, clamp_lo });
         }
-        let v = match net.solve_dc() {
+        let mut solved = net.solve_dc();
+        // una carga de corriente constante que hundiría su red por debajo de 1 V pasa a ser una resistencia (se resuelve otra vez)
+        if let Ok(v0) = &solved {
+            let mut changed = false;
+            for &(i, node, amps) in &loads {
+                if node > 0 && v0[node - 1] < 1.0 {
+                    net.set(i, Element::Resistor { a: node, b: 0, ohms: 1.0 / amps });
+                    changed = true;
+                }
+            }
+            if changed {
+                solved = net.solve_dc();
+            }
+        }
+        let v = match solved {
             Ok(v) => v,
             Err(e) => {
                 self.report(t, DiagKind::FloatingInput, "montaje".into(), None, format!("la red no se pudo resolver: {e}"));
@@ -375,6 +436,13 @@ impl CircuitSim {
         let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
         let vdd_v = at(vdd_node);
         self.volts = v.clone();
+        for (k, &(x, b)) in caps.iter().enumerate() {
+            if self.cap_v.len() <= k {
+                self.cap_v.resize(k + 1, 0.0);
+            }
+            self.cap_v[k] = at(x) - at(b);
+        }
+        self.pin_cap_v = self.pins.iter().map(|p| at(p.net.0)).collect();
         self.vdd_volts = vdd_v;
         self.sys.feed_vdd(vdd_v);
         // los niveles que lee el chip en sus entradas
@@ -389,13 +457,19 @@ impl CircuitSim {
                 continue;
             }
             let drives = running && self.driven(p.port, p.bit).is_some();
+            let (pi, bi) = (usize::from(p.port as u8 - b'A').min(4), usize::from(p.bit & 7));
             if drives {
                 if self.driven_ext[k] {
                     self.sys.lines.drive_pin(p.port, p.bit, t, None);
                     self.driven_ext[k] = false;
                 }
+                // una salida lee la tensión que tiene de verdad (cargada o enfrentada a otra, no el latch)
+                let lvl = PinSpec::read(Buffer::Ttl, vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool();
+                self.sys.lines.sense[pi][bi] = Some(lvl);
+                self.last_level[k] = lvl;
                 continue;
             }
+            self.sys.lines.sense[pi][bi] = None;
             // ¿hay algo conectado a la red, aparte de este pin? si no, flota
             let weak = self.sys.lines.weak_pullup[usize::from(p.port as u8 - b'A').min(4)][usize::from(p.bit & 7)];
             let attached = !weak && !self.net_has_dc_path(p.net);
@@ -536,7 +610,7 @@ impl CircuitSim {
             Part::Resistor { a, b, .. } => *a == n || *b == n,
             Part::Led { anode, cathode, .. } => *anode == n || *cathode == n,
             Part::Button { a, b, name, .. } => (*a == n || *b == n) && self.button_closed(name),
-            Part::Capacitor { .. } => false,
+            Part::Capacitor { .. } | Part::Load { .. } => false,
         })
     }
 

@@ -211,7 +211,7 @@ fn an_i2c_bus_without_pullups_cannot_start_and_with_them_it_can() {
         b.add(supply("V1", vdd, 5.0, 0.2)).pic_power(vdd, 0.003, 1.0e6).pic_pin("RC4", sda).unwrap().pic_pin("RC3", scl).unwrap().i2c_bus(sda, scl);
         if pullups {
             b.add(r("R_SDA", sda, vdd, 4700.0)).add(r("R_SCL", scl, vdd, 4700.0));
-            b.add(Part::Capacitor { name: "C_SDA".into(), a: sda, farads: 100e-12 });
+            b.add(Part::Capacitor { name: "C_SDA".into(), a: sda, b: GND, farads: 100e-12, esr: 0.0 });
         }
         b.program(words(&I2C_START));
         b.build().unwrap()
