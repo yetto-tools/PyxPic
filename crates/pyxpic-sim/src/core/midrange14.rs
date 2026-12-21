@@ -73,6 +73,9 @@ pub enum Op {
     Sleep,
     Sublw(u8),
     Xorlw(u8),
+    /// Solo baseline: `OPTION` (carga W en OPTION_REG) y `TRIS f` (carga W en el TRIS de `f`).
+    Option,
+    Tris(u8),
     Invalid,
 }
 
@@ -140,7 +143,7 @@ pub fn decode(w: u16) -> Op {
 }
 
 /// Lo que una instrucción hace a las banderas C, DC y Z (para saber si escribe esos bits de STATUS cuando es el destino).
-fn affects_flags(op: Op) -> bool {
+pub(super) fn affects_flags(op: Op) -> bool {
     use Op::*;
     matches!(op, Addwf(..) | Andwf(..) | Clrf(_) | Comf(..) | Decf(..) | Incf(..) | Iorwf(..) | Movf(..) | Rlf(..) | Rrf(..) | Subwf(..) | Xorwf(..))
 }
@@ -149,25 +152,27 @@ pub struct Cpu {
     pub w: u8,
     /// Dirección de la instrucción en curso (al leer PCL el programa ve la siguiente, como en el silicio).
     pub pc: u16,
-    stack: [u16; 8],
-    sp: u8,
-    flash: Vec<u16>,
-    pc_mask: u16,
+    pub(super) stack: [u16; 8],
+    pub(super) sp: u8,
+    pub(super) flash: Vec<u16>,
+    pub(super) pc_mask: u16,
+    /// Núcleo baseline (palabra de 12 bits, pila de 2, sin interrupciones): `step` ejecuta `core::baseline12`.
+    pub(super) baseline: bool,
     pub cycles: u64,
     /// Hora al comenzar la próxima instrucción.
     pub time: SimTime,
     /// Periodo del reloj del oscilador en picosegundos (Tcy = 4 · tosc).
     pub tosc_ps: u64,
     pub halted: bool,
-    pcl_write: Option<u16>,
+    pub(super) pcl_write: Option<u16>,
 }
 
-struct Cx<'a> {
-    bus: &'a mut Bus,
-    per: &'a mut dyn Peripherals,
+pub(super) struct Cx<'a> {
+    pub(super) bus: &'a mut Bus,
+    pub(super) per: &'a mut dyn Peripherals,
     /// Hora del Q2 y del Q4 del ciclo en curso.
-    t_read: SimTime,
-    t_write: SimTime,
+    pub(super) t_read: SimTime,
+    pub(super) t_write: SimTime,
 }
 
 impl Cpu {
@@ -181,12 +186,21 @@ impl Cpu {
             sp: 0,
             flash: vec![0x3FFF; size], // la flash borrada lee 0x3FFF (ADDLW 0xFF)
             pc_mask: (size - 1) as u16,
+            baseline: false,
             cycles: 0,
             time: SimTime::ZERO,
             tosc_ps: 250_000, // 4 MHz
             halted: false,
             pcl_write: None,
         }
+    }
+
+    /// Un núcleo baseline (PIC10F2xx, PIC12F5xx): el reset empieza en la última palabra y la memoria borrada lee 0xFFF.
+    pub fn new_baseline(program_words: usize) -> Cpu {
+        let mut c = Cpu::new(program_words);
+        c.baseline = true;
+        c.flash.iter_mut().for_each(|w| *w = 0xFFF);
+        c
     }
 
     pub fn set_fosc_hz(&mut self, hz: u64) {
@@ -197,7 +211,7 @@ impl Cpu {
         for (i, w) in words.iter().enumerate() {
             let a = addr + i;
             if a < self.flash.len() {
-                self.flash[a] = *w & 0x3FFF;
+                self.flash[a] = *w & if self.baseline { 0xFFF } else { 0x3FFF };
             }
         }
     }
@@ -214,7 +228,7 @@ impl Cpu {
     /// Reinicia el núcleo y el bus. El PC y la pila vuelven a cero; W y el contenido de la pila quedan desconocidos tras el encendido.
     pub fn reset(&mut self, bus: &mut Bus, kind: ResetKind, fill: Fill) {
         bus.reset(kind, fill);
-        self.pc = 0;
+        self.pc = if self.baseline { self.pc_mask } else { 0 };
         self.sp = 0;
         self.halted = false;
         self.pcl_write = None;
@@ -309,22 +323,22 @@ impl Cpu {
         }
     }
 
-    fn flags(cx: &mut Cx, mask: u8, v: u8) {
+    pub(super) fn flags(cx: &mut Cx, mask: u8, v: u8) {
         cx.bus.hw_set(STATUS, mask, v);
     }
 
-    fn zflag(cx: &mut Cx, r: u8) {
+    pub(super) fn zflag(cx: &mut Cx, r: u8) {
         Self::flags(cx, Z, if r == 0 { Z } else { 0 });
     }
 
-    fn store(&mut self, cx: &mut Cx, f: u8, d: Dest, r: u8, alu: bool) {
+    pub(super) fn store(&mut self, cx: &mut Cx, f: u8, d: Dest, r: u8, alu: bool) {
         match d {
             Dest::W => self.w = r,
             Dest::F => self.write_f(cx, f, r, alu),
         }
     }
 
-    fn add_flags(cx: &mut Cx, a: u8, b: u8) {
+    pub(super) fn add_flags(cx: &mut Cx, a: u8, b: u8) {
         let sum = a as u16 + b as u16;
         let carry = if sum > 0xFF { C } else { 0 };
         let dc = if (a & 0xF) + (b & 0xF) > 0xF { DC } else { 0 };
@@ -332,7 +346,7 @@ impl Cpu {
     }
 
     /// `a - b`: C = 1 si no hay préstamo (a >= b); DC igual en el nibble bajo.
-    fn sub_flags(cx: &mut Cx, a: u8, b: u8) {
+    pub(super) fn sub_flags(cx: &mut Cx, a: u8, b: u8) {
         let c = if a >= b { C } else { 0 };
         let dc = if (a & 0xF) >= (b & 0xF) { DC } else { 0 };
         Self::flags(cx, C | DC | Z, c | dc | if a == b { Z } else { 0 });
@@ -342,6 +356,9 @@ impl Cpu {
     pub fn step(&mut self, bus: &mut Bus, per: &mut dyn Peripherals) -> u32 {
         if self.halted {
             return 0;
+        }
+        if self.baseline {
+            return self.step_baseline(bus, per);
         }
         let tosc = self.tosc_ps;
         let word = self.flash[(self.pc & self.pc_mask) as usize];
@@ -412,7 +429,7 @@ impl Cpu {
                 let w = self.w;
                 self.write_f(&mut cx, f, w, alu);
             }
-            Nop | Invalid => {}
+            Nop | Invalid | Option | Tris(_) => {}
             Rlf(f, d) => {
                 let v = self.read_f(&mut cx, f);
                 let carry_in = cx.bus.peek(STATUS) & C;
