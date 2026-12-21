@@ -312,6 +312,7 @@ impl Ports {
             }
             self.out_last[idx] = driven;
             cx.lines.pin_now[p.port][usize::from(p.bit)] = self.resolve(p, t).unwrap_or(false);
+            cx.lines.weak_pullup[p.port][usize::from(p.bit)] = self.pullup(p);
         }
         // INT: flancos de RB0 dentro del ciclo
         if let Some(rb0) = self.pins.iter().position(|p| p.port == 1 && p.bit == 0).filter(|_| !self.baseline) {

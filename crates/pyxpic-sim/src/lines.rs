@@ -295,6 +295,8 @@ pub struct Lines {
     pub pin_out: Vec<Vec<(SimTime, Option<bool>)>>,
     /// El nivel resuelto de cada pin al terminar el último ciclo (lo que lee el programa, sin contar ANSEL): el chip, el exterior o el pull-up.
     pub pin_now: [[bool; 8]; 5],
+    /// Los pines con su pull-up débil interno habilitado ahora (`RBPU`/`WPUB`/`GPPU`): el constructor de circuitos lo lleva a la red como una resistencia a VDD.
+    pub weak_pullup: [[bool; 8]; 5],
     /// Los pines que un periférico maneja ahora (TX, CCP, SCK, SDO, CxOUT...): `Some(nivel)` manda sobre el latch y el TRIS; `None` = lo maneja el puerto.
     pub owner: [[Option<bool>; 8]; 5],
     /// Pines que un periférico deja en alta impedancia aunque su TRIS sea salida (el apagado automático del PWM con estado de alta impedancia).

@@ -22,6 +22,12 @@ fn stream_of(key: &str) -> u64 {
     key.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
+/// El factor `1 + tol·u` de un componente con tolerancia `tol` (por ejemplo 0,05 = ±5 %): `u` es uniforme en [-1, 1] y reproducible con la semilla y el nombre del componente.
+/// (La distribución dentro de la tolerancia es un supuesto: los fabricantes dan el límite, no la forma.)
+pub fn tolerance_factor(seed: u64, name: &str, tol: f64) -> f64 {
+    1.0 + tol * (Rng::stream(seed, stream_of(&format!("part:{name}"))).next_f64() * 2.0 - 1.0)
+}
+
 /// Una normal estándar (Box-Muller).
 fn normal(r: &mut Rng) -> f64 {
     let u1 = 1.0 - r.next_f64();

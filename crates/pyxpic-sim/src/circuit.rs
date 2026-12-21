@@ -1,0 +1,558 @@
+//! El constructor de circuitos (M3h): une el chip con lo que hay a su alrededor y deja que las fallas del **montaje** afecten al firmware.
+//!
+//! Principio: nada de lo que un circuito real necesita se da por supuesto. VDD solo existe si el montaje trae una [`Part::Supply`] conectada; un pin solo sube con una resistencia
+//! física o con su pull-up interno habilitado; el bus I2C solo sube con las resistencias que el montaje pone; un pin sin nada conectado flota y lee ruido reproducible.
+//!
+//! En cada paso se resuelve una red de continua ([`crate::net`]) con las partes, el consumo del chip y cada pin como lo que es en ese instante:
+//! - **chip ejecutando**: un pin de salida es una resistencia a VDD (nivel alto) o a masa (bajo) de `PinSpec`, con la variación del chip; una entrada no carga la red, salvo su
+//!   pull-up débil si está habilitado; el chip consume `idd_run` de la red de VDD;
+//! - **chip en reset (sin alimentación, brown-out, PWRT)**: los pines están en alta impedancia y solo quedan los diodos de protección a VDD y VSS, que pueden **alimentar el chip
+//!   por el pin** desde un módulo que sigue vivo; el chip consume `off_ohms` en VDD;
+//! y la tensión de VDD que sale de la red es la que ve el supervisor de alimentación ([`crate::power`]) y el ADC. Cada aviso del monitor de esfuerzo ([`crate::stress`]) y
+//! cada brown-out sale como [`Diagnostic`] con el componente, la red y la causa.
+//!
+//! Lo que **no** sabe (laguna L46): los condensadores no entran en la continua (el desacoplo no filtra todavía; sí cuentan como capacidad del bus I2C); el consumo del chip
+//! no está en `electrical.json` y lo da el que arma el circuito; los diodos de protección usan una curva supuesta; sin tiempos de subida en los pines de E/S.
+
+use std::collections::HashSet;
+
+use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
+
+use crate::bus::Fill;
+use crate::lines::{pin_index, port_letter, I2cDevice, I2cPullups};
+use crate::net::{Element, Net};
+use crate::pin::{Buffer, PinSpec};
+use crate::power::PowerEvent;
+use crate::rng::Rng;
+use crate::stress::{PinSample, Snapshot, StressKind, StressMonitor};
+use crate::time::SimTime;
+use crate::variation::{tolerance_factor, ChipVariation};
+use crate::System;
+
+/// La resistencia de fuga que se supone entre cada pin y masa (el datasheet da solo una corriente de fuga de ±1 µA sin signo; 100 MΩ = 50 nA a 5 V).
+const PIN_LEAK_OHMS: f64 = 100e6;
+
+/// Cuánto tiene que flotar un pin para avisar (20 µs): el programa tarda unas instrucciones en configurarlo.
+const FLOATING_REPORT_PS: u64 = 20_000_000;
+
+/// Una red del montaje (el índice 0 es masa).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NetId(usize);
+
+pub const GND: NetId = NetId(0);
+
+#[derive(Clone, Debug)]
+pub enum Part {
+    /// Una fuente de tensión con su resistencia de salida (una pila, un regulador, la salida de otro módulo). Con `ramp`, su tensión sigue los puntos `(hora, voltios)`.
+    Supply { name: String, net: NetId, volts: f64, ohms: f64, ramp: Option<Vec<(SimTime, f64)>> },
+    Resistor { name: String, a: NetId, b: NetId, ohms: f64, tol: f64 },
+    Capacitor { name: String, a: NetId, farads: f64 },
+    /// Un LED (o un diodo) con su caída a una corriente; `max_a` es la corriente máxima continua que aguanta.
+    Led { name: String, anode: NetId, cathode: NetId, vf: f64, if_a: f64, max_a: f64 },
+    /// Un pulsador: cerrado conduce `on_ohms`, abierto no hay nada.
+    Button { name: String, a: NetId, b: NetId, on_ohms: f64 },
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DiagKind {
+    /// Algún máximo absoluto del datasheet (corriente de pin, diodos de protección, tensión fuera de rail).
+    Stress(StressKind),
+    BrownOut,
+    PowerLost,
+    LedOverCurrent,
+    /// Un pin de entrada sin nada conectado.
+    FloatingInput,
+    /// El bus I2C no tiene resistencia de subida en una de sus líneas.
+    MissingPullup,
+    /// El chip se alimenta por un pin (diodo de protección) y no por VDD.
+    ParasiticPower,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Diagnostic {
+    pub at: SimTime,
+    pub kind: DiagKind,
+    /// El componente (`D1`, `V1`, `PIC RB0`...).
+    pub component: String,
+    /// La red o conexión implicada, si hay.
+    pub net: Option<String>,
+    /// Qué pasó, con las cifras y la cita del límite.
+    pub cause: String,
+}
+
+#[derive(Clone)]
+struct PicPin {
+    port: char,
+    bit: u8,
+    net: NetId,
+    name: String,
+}
+
+pub struct CircuitBuilder<'a> {
+    pack: &'a DevicePack,
+    sim: &'a SimRegisters,
+    electrical: &'a ElectricalSpec,
+    seed: u64,
+    nets: Vec<String>,
+    parts: Vec<Part>,
+    pins: Vec<PicPin>,
+    power: Option<(NetId, f64, f64)>,
+    i2c: Option<(NetId, NetId)>,
+    devices: Vec<Box<dyn FnOnce(&mut System)>>,
+    program: Vec<(u32, u16)>,
+}
+
+impl<'a> CircuitBuilder<'a> {
+    pub fn new(pack: &'a DevicePack, sim: &'a SimRegisters, electrical: &'a ElectricalSpec, seed: u64) -> Self {
+        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, i2c: None, devices: Vec::new(), program: Vec::new() }
+    }
+
+    /// Una red con nombre (la misma llamada con el mismo nombre da la misma red).
+    pub fn net(&mut self, name: &str) -> NetId {
+        if name.eq_ignore_ascii_case("GND") {
+            return GND;
+        }
+        match self.nets.iter().position(|n| n == name) {
+            Some(i) => NetId(i),
+            None => {
+                self.nets.push(name.to_string());
+                NetId(self.nets.len() - 1)
+            }
+        }
+    }
+
+    pub fn add(&mut self, p: Part) -> &mut Self {
+        self.parts.push(p);
+        self
+    }
+
+    /// Conecta un pin del chip (`"RB0"`, `"RC3"`, `"GP2"`) a una red.
+    pub fn pic_pin(&mut self, name: &str, net: NetId) -> Result<&mut Self, String> {
+        let up = name.to_ascii_uppercase();
+        let (port, bit) = if let Some(rest) = up.strip_prefix("GP") {
+            (port_letter("GP").unwrap(), rest.parse::<u8>().map_err(|_| format!("pin '{name}' no válido"))?)
+        } else if let Some(rest) = up.strip_prefix('R') {
+            let mut c = rest.chars();
+            let (Some(l), r) = (c.next(), c.as_str()) else { return Err(format!("pin '{name}' no válido")) };
+            (l, r.parse::<u8>().map_err(|_| format!("pin '{name}' no válido"))?)
+        } else {
+            return Err(format!("pin '{name}' no válido (se espera RB0, GP2...)"));
+        };
+        self.pins.push(PicPin { port, bit, net, name: up });
+        Ok(self)
+    }
+
+    /// El pin VDD del chip va a `vdd` (VSS a masa). `idd_run_a` es lo que consume ejecutando y `off_ohms` la resistencia que presenta en reset: **el datasheet no los da** (L46),
+    /// los pone quien arma el circuito.
+    pub fn pic_power(&mut self, vdd: NetId, idd_run_a: f64, off_ohms: f64) -> &mut Self {
+        self.power = Some((vdd, idd_run_a, off_ohms));
+        self
+    }
+
+    /// Declara que `sda` y `scl` forman el bus I2C del chip: sus resistencias de subida son las resistencias físicas de esas redes a VDD y su capacidad la de los condensadores
+    /// y el pin.
+    pub fn i2c_bus(&mut self, sda: NetId, scl: NetId) -> &mut Self {
+        self.i2c = Some((sda, scl));
+        self
+    }
+
+    pub fn i2c_device(&mut self, d: impl I2cDevice + Send + 'static) -> &mut Self {
+        self.devices.push(Box::new(move |sys: &mut System| sys.lines.i2c.add_device(d)));
+        self
+    }
+
+    /// El programa (palabras de flash y de configuración) con que arranca el chip.
+    pub fn program(&mut self, words: impl IntoIterator<Item = (u32, u16)>) -> &mut Self {
+        self.program.extend(words);
+        self
+    }
+
+    pub fn build(self) -> Result<CircuitSim, String> {
+        let (vdd, idd_run, off_ohms) = self.power.ok_or("el montaje no conecta el pin VDD del chip: use pic_power")?;
+        let mut sys = System::new_with(self.pack, self.sim, Some(self.electrical), Fill::Zero)?;
+        sys.realistic_startup = false;
+        sys.load_words(self.program.iter().copied());
+        sys.set_supply_external()?;
+        let base = PinSpec::from_spec(self.electrical)?;
+        let var = ChipVariation::draw(self.electrical, self.seed);
+        let pin = var.pin_spec(&base, self.electrical);
+        let monitor = StressMonitor::from_spec(self.electrical)?;
+        let mut diags = Vec::new();
+        let name_of = |n: NetId| self.nets[n.0].clone();
+        // el bus I2C: las resistencias de subida son las físicas entre la red de la línea y VDD
+        let mut i2c_pullups = None;
+        if let Some((sda, scl)) = self.i2c {
+            let mut ohms = [None, None];
+            let mut farads = [pin.cap_f(); 2];
+            for (i, line) in [sda, scl].into_iter().enumerate() {
+                let mut g = 0.0;
+                for p in &self.parts {
+                    match p {
+                        Part::Resistor { name, a, b, ohms: r, tol } if (*a == line && *b == vdd) || (*b == line && *a == vdd) => g += 1.0 / (r * tolerance_factor(self.seed, name, *tol)),
+                        Part::Capacitor { a, farads: c, .. } if *a == line => farads[i] += c,
+                        _ => {}
+                    }
+                }
+                if g > 0.0 {
+                    ohms[i] = Some(1.0 / g);
+                } else {
+                    diags.push(Diagnostic {
+                        at: SimTime::ZERO,
+                        kind: DiagKind::MissingPullup,
+                        component: format!("bus I2C ({})", if i == 0 { "SDA" } else { "SCL" }),
+                        net: Some(name_of(line)),
+                        cause: format!("ninguna resistencia entre la red {} y {}: la línea no sube", name_of(line), name_of(vdd)),
+                    });
+                }
+            }
+            let pu = I2cPullups { ohms, farads, vih_frac: 0.7 };
+            i2c_pullups = Some(pu);
+            sys.lines.i2c.set_pullups(pu);
+            for d in self.devices {
+                d(&mut sys);
+            }
+        }
+        for p in &self.pins {
+            if p.port == 'A' && p.bit > 7 || p.net.0 >= self.nets.len() {
+                return Err(format!("pin {} mal conectado", p.name));
+            }
+        }
+        Ok(CircuitSim {
+            sys,
+            nets: self.nets,
+            parts: self.parts,
+            pins: self.pins,
+            vdd,
+            idd_run,
+            off_ohms,
+            i2c: self.i2c,
+            pin,
+            monitor,
+            seed: self.seed,
+            diagnostics: diags,
+            seen: HashSet::new(),
+            last_level: Vec::new(),
+            driven_ext: Vec::new(),
+            floating_since: Vec::new(),
+            events_seen: 0,
+            vdd_volts: 0.0,
+            pressed: HashSet::new(),
+            volts: Vec::new(),
+            i2c_pullups,
+        })
+    }
+}
+
+pub struct CircuitSim {
+    pub sys: System,
+    nets: Vec<String>,
+    parts: Vec<Part>,
+    pins: Vec<PicPin>,
+    vdd: NetId,
+    idd_run: f64,
+    off_ohms: f64,
+    i2c: Option<(NetId, NetId)>,
+    pin: PinSpec,
+    monitor: StressMonitor,
+    seed: u64,
+    /// Todo lo que el montaje ha hecho mal hasta ahora, en orden.
+    pub diagnostics: Vec<Diagnostic>,
+    seen: HashSet<(DiagKind, String)>,
+    last_level: Vec<bool>,
+    driven_ext: Vec<bool>,
+    floating_since: Vec<Option<SimTime>>,
+    events_seen: usize,
+    /// La tensión de VDD que salió de la red en el último paso.
+    pub vdd_volts: f64,
+    pressed: HashSet<String>,
+    volts: Vec<f64>,
+    /// Las resistencias de subida y la capacidad que el montaje le dio al bus I2C (de sus resistencias y condensadores físicos).
+    pub i2c_pullups: Option<I2cPullups>,
+}
+
+fn elem_ohms(seed: u64, name: &str, ohms: f64, tol: f64) -> f64 {
+    ohms * tolerance_factor(seed, name, tol)
+}
+
+impl CircuitSim {
+    fn net_name(&self, n: NetId) -> String {
+        self.nets[n.0].clone()
+    }
+
+    fn report(&mut self, at: SimTime, kind: DiagKind, component: String, net: Option<NetId>, cause: String) {
+        if self.seen.insert((kind, component.clone())) {
+            let net = net.map(|n| self.net_name(n));
+            self.diagnostics.push(Diagnostic { at, kind, component, net, cause });
+        }
+    }
+
+    fn is_i2c_net(&self, n: NetId) -> bool {
+        self.i2c.is_some_and(|(a, b)| n == a || n == b)
+    }
+
+    /// El nivel que el chip dice que saca en ese pin ahora (`None` = lo suelta).
+    fn driven(&self, port: char, bit: u8) -> Option<bool> {
+        self.sys.lines.pin_out.get(pin_index(port, bit)).and_then(|v| v.last()).and_then(|e| e.1)
+    }
+
+    /// Avanza el chip un paso resolviendo antes el circuito. Devuelve los ciclos que pasaron.
+    pub fn step(&mut self) -> u32 {
+        let t = self.sys.cpu.time;
+        let running = !self.sys.in_reset();
+        let vdd_node = self.vdd.0;
+        let mut net = Net::new(self.nets.len() - 1);
+        let mut idx_supply: Vec<(usize, String, NetId)> = Vec::new();
+        let mut idx_led: Vec<(usize, String, f64)> = Vec::new();
+        for p in &self.parts {
+            match p {
+                Part::Supply { name, net: n, volts, ohms, ramp } => {
+                    let v = ramp.as_ref().map_or(*volts, |r| crate::power::Ramp::new(r.clone()).at(t));
+                    let i = net.add(Element::Source { node: n.0, volts: v, ohms: *ohms });
+                    idx_supply.push((i, name.clone(), *n));
+                }
+                Part::Resistor { name, a, b, ohms, tol } => {
+                    net.add(Element::Resistor { a: a.0, b: b.0, ohms: elem_ohms(self.seed, name, *ohms, *tol) });
+                }
+                Part::Led { name, anode, cathode, vf, if_a, max_a } => {
+                    let i = net.add(Element::led(anode.0, cathode.0, *vf, *if_a));
+                    idx_led.push((i, name.clone(), *max_a));
+                }
+                Part::Button { a, b, on_ohms, name } => {
+                    if self.button_closed(name) {
+                        net.add(Element::Resistor { a: a.0, b: b.0, ohms: *on_ohms });
+                    }
+                }
+                Part::Capacitor { .. } => {}
+            }
+        }
+        // el chip: consumo en VDD y, según esté, drivers o alta impedancia
+        if running {
+            net.add(Element::Current { node: vdd_node, amps: -self.idd_run });
+        } else {
+            net.add(Element::Resistor { a: vdd_node, b: 0, ohms: self.off_ohms });
+        }
+        let vdd_guess = self.vdd_volts.max(0.0);
+        let clamp = |anode: usize, cathode: usize| Element::diode_through(anode, cathode, 0.7, 1e-3, 1.0);
+        struct PinElems {
+            driver: Option<(usize, bool)>,
+            clamp_hi: usize,
+            clamp_lo: usize,
+        }
+        let mut elems: Vec<PinElems> = Vec::new();
+        for p in &self.pins {
+            let n = p.net.0;
+            let skip_driver = self.is_i2c_net(p.net);
+            let mut driver = None;
+            if running && !skip_driver {
+                match self.driven(p.port, p.bit) {
+                    Some(hi) => {
+                        let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8));
+                        let (a, b) = if hi { (vdd_node, n) } else { (n, 0) };
+                        driver = Some((net.add(Element::Resistor { a, b, ohms: r }), hi));
+                    }
+                    None => {
+                        if self.sys.lines.weak_pullup[usize::from(p.port as u8 - b'A').min(4)][usize::from(p.bit & 7)] {
+                            if let Some(r) = self.pin.pullup_ohms() {
+                                net.add(Element::Resistor { a: vdd_node, b: n, ohms: r });
+                            }
+                        }
+                    }
+                }
+            }
+            // la entrada de un pin CMOS tiene una resistencia enorme a masa (supuesto, L46): sin ella un nodo sin nada más queda numéricamente indeterminado
+            net.add(Element::Resistor { a: n, b: 0, ohms: PIN_LEAK_OHMS });
+            let clamp_hi = net.add(clamp(n, vdd_node));
+            let clamp_lo = net.add(clamp(0, n));
+            elems.push(PinElems { driver, clamp_hi, clamp_lo });
+        }
+        let v = match net.solve_dc() {
+            Ok(v) => v,
+            Err(e) => {
+                self.report(t, DiagKind::FloatingInput, "montaje".into(), None, format!("la red no se pudo resolver: {e}"));
+                vec![0.0; self.nets.len() - 1]
+            }
+        };
+        let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
+        let vdd_v = at(vdd_node);
+        self.volts = v.clone();
+        self.vdd_volts = vdd_v;
+        self.sys.feed_vdd(vdd_v);
+        // los niveles que lee el chip en sus entradas
+        if self.last_level.len() != self.pins.len() {
+            self.last_level = vec![false; self.pins.len()];
+            self.driven_ext = vec![false; self.pins.len()];
+            self.floating_since = vec![None; self.pins.len()];
+        }
+        let pins = self.pins.clone();
+        for (k, p) in pins.iter().enumerate() {
+            if self.is_i2c_net(p.net) {
+                continue;
+            }
+            let drives = running && self.driven(p.port, p.bit).is_some();
+            if drives {
+                if self.driven_ext[k] {
+                    self.sys.lines.drive_pin(p.port, p.bit, t, None);
+                    self.driven_ext[k] = false;
+                }
+                continue;
+            }
+            // ¿hay algo conectado a la red, aparte de este pin? si no, flota
+            let weak = self.sys.lines.weak_pullup[usize::from(p.port as u8 - b'A').min(4)][usize::from(p.bit & 7)];
+            let attached = !weak && !self.net_has_dc_path(p.net);
+            let level = if attached {
+                // una entrada flotante lee ruido reproducible: un bit nuevo cada 100 µs
+                let mut r = Rng::stream(self.seed, 0xF10A7 ^ (k as u64) << 32 ^ (t.ps() / 100_000_000));
+                r.next_bit()
+            } else {
+                PinSpec::read(Buffer::Ttl, vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool()
+            };
+            if !attached {
+                self.floating_since[k] = None;
+            }
+            let since = if attached { *self.floating_since[k].get_or_insert(t) } else { t };
+            // el firmware tarda unas instrucciones en configurar un pin: solo es un fallo del montaje si flota de forma sostenida
+            if attached && t.ps() - since.ps() >= FLOATING_REPORT_PS {
+                let comp = format!("PIC {}", p.name);
+                let net_id = p.net;
+                self.report(t, DiagKind::FloatingInput, comp, Some(net_id), format!("la red {} no tiene resistencia, fuente ni pull-up: el pin flota y lee ruido", self.net_name(net_id)));
+            }
+            if !self.driven_ext[k] || level != self.last_level[k] {
+                self.sys.lines.drive_pin(p.port, p.bit, t, Some(level));
+                self.driven_ext[k] = true;
+            }
+            self.last_level[k] = level;
+        }
+        // corrientes y esfuerzo
+        let mut snap = Snapshot { vdd: vdd_v, ..Snapshot::default() };
+        let (mut i_out, mut i_in) = (0.0, 0.0);
+        let mut sources: Vec<(NetId, f64)> = Vec::new();
+        for (k, p) in self.pins.iter().enumerate() {
+            let e = &elems[k];
+            let amps = match e.driver {
+                Some((i, true)) => net.current(i, &v),
+                Some((i, false)) => -net.current(i, &v),
+                None => 0.0,
+            };
+            let clamp = net.current(e.clamp_hi, &v).max(net.current(e.clamp_lo, &v)).max(0.0);
+            // la corriente que sale del pin por los diodos de protección (hacia VDD o desde VSS) cuenta como corriente del pin
+            // (hacia VDD = entra al pin desde fuera = corriente de pin negativa)
+            let diode_in = net.current(e.clamp_hi, &v) - net.current(e.clamp_lo, &v);
+            let amps = amps - diode_in;
+            if let Some((_, hi)) = e.driver {
+                sources.push((p.net, if hi { vdd_v } else { 0.0 }));
+            }
+            if amps > 0.0 {
+                i_out += amps;
+            } else {
+                i_in -= amps;
+            }
+            snap.pins.push(PinSample { name: p.name.clone(), volts: at(p.net.0), amps, clamp_amps: if clamp > 1e-5 { clamp } else { 0.0 } });
+        }
+        // dos fuentes (pines o partes) en la misma red con tensiones distintas
+        for (i, s, n) in &idx_supply {
+            let _ = (i, s);
+            if self.pins.iter().any(|p| p.net == *n) {
+                let volts = net.current(*i, &v);
+                let _ = volts;
+            }
+        }
+        for (_, name, n) in &idx_supply {
+            if self.pins.iter().any(|p| p.net == *n && !self.is_i2c_net(*n)) {
+                let volts = self.parts.iter().find_map(|p| if let Part::Supply { name: nm, volts, ramp, .. } = p { (nm == name).then(|| ramp.as_ref().map_or(*volts, |r| crate::power::Ramp::new(r.clone()).at(t))) } else { None }).unwrap_or(0.0);
+                sources.push((*n, volts));
+            }
+        }
+        let mut nets_seen: Vec<NetId> = sources.iter().map(|s| s.0).collect();
+        nets_seen.sort_by_key(|n| n.0);
+        nets_seen.dedup();
+        for n in nets_seen {
+            let vs: Vec<f64> = sources.iter().filter(|s| s.0 == n).map(|s| s.1).collect();
+            if vs.len() >= 2 && vs.iter().cloned().fold(f64::MIN, f64::max) - vs.iter().cloned().fold(f64::MAX, f64::min) > 0.5 {
+                snap.contention.push(self.net_name(n));
+            }
+        }
+        snap.i_vdd = if running { self.idd_run + i_out } else { 0.0 };
+        snap.i_vss = if running { self.idd_run + i_in } else { 0.0 };
+        for ev in self.monitor.check(t, &snap) {
+            let (component, net_id) = match &ev.subject {
+                Some(s) if ev.kind == StressKind::Contention => (format!("red {s}"), None),
+                Some(s) => (format!("PIC {s}"), self.pins.iter().find(|p| &p.name == s).map(|p| p.net)),
+                None => ("alimentación".to_string(), Some(self.vdd)),
+            };
+            let cause = if ev.kind == StressKind::Contention {
+                "dos salidas enfrentadas en la misma red (una en alto y otra en bajo)".to_string()
+            } else {
+                format!("{:?}: {:.4} contra el límite {:.4} ({})", ev.kind, ev.value, ev.limit, ev.cite)
+            };
+            self.report(ev.at, DiagKind::Stress(ev.kind), component, net_id, cause);
+        }
+        for (i, name, max) in idx_led {
+            let amps = net.current(i, &v);
+            if amps > max {
+                self.report(t, DiagKind::LedOverCurrent, name.clone(), None, format!("{name}: {:.1} mA contra un máximo de {:.1} mA (sin resistencia limitadora suficiente)", amps * 1e3, max * 1e3));
+            }
+        }
+        let cyc = self.sys.step();
+        // alimentación: lo que pasó este paso
+        while self.events_seen < self.sys.supply_events.len() {
+            let (et, e) = self.sys.supply_events[self.events_seen];
+            self.events_seen += 1;
+            let supply = self.parts.iter().find_map(|p| if let Part::Supply { name, net, .. } = p { (*net == self.vdd).then(|| name.clone()) } else { None });
+            let who = supply.clone().unwrap_or_else(|| "alimentación".to_string());
+            match e {
+                PowerEvent::BrownOut => {
+                    let key = format!("{who}@{}", self.sys.supply_events.iter().take(self.events_seen).filter(|x| x.1 == PowerEvent::BrownOut).count());
+                    self.report(et, DiagKind::BrownOut, key, Some(self.vdd), format!("VDD cayó a {vdd_v:.2} V, por debajo de VBOR, mientras el chip consume {:.1} mA desde {who}", self.idd_run * 1e3));
+                }
+                PowerEvent::Lost => self.report(et, DiagKind::PowerLost, who.clone(), Some(self.vdd), format!("VDD cayó a {vdd_v:.2} V, por debajo de VPOR")),
+                PowerEvent::Release(_) => {
+                    let fed_by_pin = supply.is_none() && vdd_v > 1.0;
+                    if fed_by_pin {
+                        self.report(et, DiagKind::ParasiticPower, "chip".into(), Some(self.vdd), format!("el chip arrancó con VDD = {vdd_v:.2} V sin fuente en la red {}: se alimenta por los diodos de protección de un pin", self.net_name(self.vdd)));
+                    }
+                }
+            }
+        }
+        cyc
+    }
+
+    /// La tensión que tenía una red en el último paso.
+    pub fn net_volts(&self, name: &str) -> Option<f64> {
+        if name.eq_ignore_ascii_case("GND") {
+            return Some(0.0);
+        }
+        let i = self.nets.iter().position(|n| n == name)?;
+        self.volts.get(i - 1).copied()
+    }
+
+    fn button_closed(&self, name: &str) -> bool {
+        self.pressed.contains(name)
+    }
+
+    /// ¿Hay algo en la red (resistencia, fuente, LED, pulsador cerrado) que la ate a un nivel?
+    fn net_has_dc_path(&self, n: NetId) -> bool {
+        self.parts.iter().any(|p| match p {
+            Part::Supply { net, .. } => *net == n,
+            Part::Resistor { a, b, .. } => *a == n || *b == n,
+            Part::Led { anode, cathode, .. } => *anode == n || *cathode == n,
+            Part::Button { a, b, name, .. } => (*a == n || *b == n) && self.button_closed(name),
+            Part::Capacitor { .. } => false,
+        })
+    }
+
+    /// Aprieta o suelta un pulsador por su nombre.
+    pub fn press(&mut self, name: &str, down: bool) {
+        if down {
+            self.pressed.insert(name.to_string());
+        } else {
+            self.pressed.remove(name);
+        }
+    }
+
+    /// Avanza hasta la hora `t_ps` del reloj del chip.
+    pub fn run_until(&mut self, t_ps: u64) {
+        while self.sys.cpu.time.ps() < t_ps {
+            self.step();
+        }
+    }
+}

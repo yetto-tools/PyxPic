@@ -143,6 +143,11 @@ impl Supervisor {
     /// Mira la tensión a la hora `now` (llamar en cada paso, con las horas crecientes) y dice si algo cambió.
     pub fn evaluate(&mut self, now: SimTime, cfg: &SupplyConfig, asleep: bool) -> Option<PowerEvent> {
         let v = self.ramp.at(now);
+        self.evaluate_v(now, v, cfg, asleep)
+    }
+
+    /// Lo mismo con la tensión que da quien arma el circuito (la rampa no se usa): VDD sale de resolver la red.
+    pub fn evaluate_v(&mut self, now: SimTime, v: f64, cfg: &SupplyConfig, asleep: bool) -> Option<PowerEvent> {
         let vbor = self.spec.vbor(cfg);
         match self.state {
             State::Run { below_since } => {

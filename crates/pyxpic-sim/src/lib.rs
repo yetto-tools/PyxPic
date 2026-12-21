@@ -19,6 +19,7 @@ pub mod adapter;
 pub mod adc;
 pub mod analog;
 pub mod bus;
+pub mod circuit;
 pub mod ccp;
 pub mod comparator;
 pub mod core;

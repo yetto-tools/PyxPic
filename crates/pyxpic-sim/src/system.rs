@@ -116,6 +116,11 @@ pub struct System {
     supply_spec: Option<SupplySpec>,
     /// El supervisor de alimentación (rampa de VDD, POR, BOR, PWRT); `None` = alimentación ideal desde el instante 0.
     supply: Option<Supervisor>,
+    /// VDD la da quien arma el circuito en cada paso (`feed_vdd`) y no una rampa.
+    supply_external: bool,
+    ext_vdd: f64,
+    /// Los eventos de alimentación (pérdida, brown-out, salida del reset) con su hora, para los diagnósticos.
+    pub supply_events: Vec<(SimTime, PowerEvent)>,
     fosc: Option<FoscField>,
     fosc_name: String,
     startup: Startup,
@@ -290,6 +295,9 @@ impl System {
             bor4v,
             supply_spec: electrical.and_then(|e| SupplySpec::from_spec(e).ok()),
             supply: None,
+            supply_external: false,
+            ext_vdd: 0.0,
+            supply_events: Vec::new(),
             fosc,
             fosc_name: String::new(),
             startup: Startup {
@@ -446,6 +454,19 @@ impl System {
         Ok(())
     }
 
+    /// Como `set_supply`, pero VDD no sigue una rampa: la fija en cada paso quien arma el circuito con [`System::feed_vdd`] (el chip arranca sin alimentar).
+    pub fn set_supply_external(&mut self) -> Result<(), String> {
+        self.set_supply(vec![(SimTime::ZERO, 0.0)])?;
+        self.supply_external = true;
+        self.ext_vdd = 0.0;
+        Ok(())
+    }
+
+    /// La tensión que hay ahora entre VDD y VSS (solo con `set_supply_external`).
+    pub fn feed_vdd(&mut self, volts: f64) {
+        self.ext_vdd = volts;
+    }
+
     /// ¿El chip está en reset por la alimentación (sin alimentar, brown-out o esperando el PWRT)?
     pub fn in_reset(&self) -> bool {
         self.supply.as_ref().is_some_and(|s| s.held())
@@ -457,8 +478,12 @@ impl System {
         let now = self.cpu.time;
         let asleep = self.cpu.halted;
         let sup = self.supply.as_mut()?;
-        self.analog.vdd = sup.vdd(now);
-        let ev = sup.evaluate(now, &cfg, asleep);
+        let v = if self.supply_external { self.ext_vdd } else { sup.vdd(now) };
+        self.analog.vdd = v;
+        let ev = sup.evaluate_v(now, v, &cfg, asleep);
+        if let Some(e) = ev {
+            self.supply_events.push((now, e));
+        }
         let held = sup.held();
         match ev {
             Some(PowerEvent::Release(kind)) => {
