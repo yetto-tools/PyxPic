@@ -112,6 +112,16 @@ impl PinSpec {
         })
     }
 
+    /// Una copia con las resistencias del driver multiplicadas (`rol_k` para el 0, `roh_k` para el 1) y la fuga y el pull-up cambiados (si se dan): el modelo de un chip concreto.
+    pub fn scaled(&self, rol_k: f64, roh_k: f64, leak_a: Option<f64>, ipur_a: Option<f64>) -> PinSpec {
+        let mut p = self.clone();
+        p.rol_ref *= rol_k;
+        p.roh_ref *= roh_k;
+        p.leak_a = leak_a.unwrap_or(p.leak_a);
+        p.ipur_a = ipur_a.unwrap_or(p.ipur_a);
+        p
+    }
+
     fn scale(vdd: f64) -> f64 {
         (VDD_TEST - VT) / (vdd - VT).max(0.1)
     }

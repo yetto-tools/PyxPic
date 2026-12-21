@@ -35,6 +35,7 @@ pub mod ports;
 pub mod rng;
 pub mod stress;
 pub mod system;
+pub mod variation;
 pub mod time;
 
 pub use analog::{AnalogEnv, ErrorProfile, TimingProfile};
