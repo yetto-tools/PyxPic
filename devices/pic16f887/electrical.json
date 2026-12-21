@@ -937,6 +937,36 @@
         "page": 88,
         "table": "Figure 8-5 Note 2"
       }
+    },
+    "op.vdd_min_fosc_4mhz_v": {
+      "unit": "V",
+      "min": 2.0,
+      "conditions": "VDD mínima con FOSC ≤ 4 MHz (D001)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 241,
+        "table": "17.1 DC Characteristics D001, D001C, D001D"
+      }
+    },
+    "op.vdd_min_fosc_10mhz_v": {
+      "unit": "V",
+      "min": 3.0,
+      "conditions": "VDD mínima con FOSC ≤ 10 MHz (D001C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 241,
+        "table": "17.1 DC Characteristics D001, D001C, D001D"
+      }
+    },
+    "op.vdd_min_fosc_20mhz_v": {
+      "unit": "V",
+      "min": 4.5,
+      "conditions": "VDD mínima con FOSC ≤ 20 MHz (D001D)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 241,
+        "table": "17.1 DC Characteristics D001, D001C, D001D"
+      }
     }
   }
 }

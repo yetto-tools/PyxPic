@@ -87,6 +87,8 @@ pub enum DiagKind {
     I2cDeviceLevel,
     /// Una entrada digital se queda de forma sostenida entre VIL y VIH (p. ej. una salida de 3,3 V en un pin de 5 V): su lectura no está definida.
     IndeterminateInput,
+    /// El chip corre a una frecuencia que su VDD no permite según el gráfico tensión-frecuencia del datasheet (fuera de las condiciones de funcionamiento).
+    OutOfRangeClock,
     /// La retención de datos de SDA del maestro es menor que la que exige un dispositivo.
     I2cHoldTime,
     /// El bus I2C no tiene resistencia de subida en una de sus líneas.
@@ -296,6 +298,8 @@ impl<'a> CircuitBuilder<'a> {
                 return Err(format!("pin {} mal conectado", p.name));
             }
         }
+        // al encender, la capacidad de cada pin está descargada: una red de resistencia alta tarda en subir de verdad
+        let pin_cap_v = vec![0.0; self.pins.len()];
         Ok(CircuitSim {
             sys,
             nets: self.nets,
@@ -304,6 +308,7 @@ impl<'a> CircuitBuilder<'a> {
             vdd,
             idd_run,
             off_ohms,
+            fosc_limits: [(4.0e6, "op.vdd_min_fosc_4mhz_v"), (10.0e6, "op.vdd_min_fosc_10mhz_v"), (20.0e6, "op.vdd_min_fosc_20mhz_v")].into_iter().filter_map(|(hz, k)| self.electrical.param(k).and_then(|p| p.min).map(|v| (hz, v))).collect(),
             i2c: self.i2c,
             pin,
             monitor,
@@ -321,7 +326,7 @@ impl<'a> CircuitBuilder<'a> {
             bounces: Vec::new(),
             last_t: None,
             cap_v: Vec::new(),
-            pin_cap_v: Vec::new(),
+            pin_cap_v,
             volts: Vec::new(),
             i2c_pullups,
             i2c_farads: i2c_pullups.map_or([0.0; 2], |p| p.farads),
@@ -337,6 +342,8 @@ pub struct CircuitSim {
     pins: Vec<PicPin>,
     vdd: NetId,
     idd_run: f64,
+    /// (frecuencia máxima, VDD mínima) del datasheet; vacío si el chip no trae la tabla.
+    fosc_limits: Vec<(f64, f64)>,
     off_ohms: f64,
     i2c: Option<(NetId, NetId)>,
     pin: PinSpec,
@@ -399,7 +406,7 @@ impl CircuitSim {
         let t = self.sys.cpu.time;
         let running = !self.sys.in_reset();
         let vdd_node = self.vdd.0;
-        let dt = self.last_t.map_or(1e-6, |l| (t.ps().saturating_sub(l.ps()) as f64 * 1e-12).max(1e-9));
+        let dt = self.last_t.map_or(1e-9, |l| (t.ps().saturating_sub(l.ps()) as f64 * 1e-12).max(1e-9));
         self.last_t = Some(t);
         let n_esr = self.parts.iter().filter(|p| matches!(p, Part::Capacitor { esr, .. } if *esr > 0.0)).count();
         let mut net = Net::new(self.nets.len() - 1 + n_esr);
@@ -529,6 +536,18 @@ impl CircuitSim {
         };
         let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
         let vdd_v = at(vdd_node);
+        // condiciones de funcionamiento: la frecuencia que el reloj del chip tiene ahora contra la VDD que la red le da
+        if running && !self.fosc_limits.is_empty() {
+            let hz = 1.0e12 / (self.sys.cpu.tosc_ps.max(1) as f64);
+            let need = self.fosc_limits.iter().find(|l| hz <= l.0 * 1.0001).map(|l| l.1);
+            if need.map_or(true, |v| vdd_v < v) {
+                let cause = match need {
+                    Some(v) => format!("el chip corre a {:.2} MHz con VDD = {vdd_v:.2} V y el datasheet pide al menos {v:.1} V a esa frecuencia (D001, DS40001291H p. 241)", hz / 1e6),
+                    None => format!("el chip corre a {:.2} MHz, por encima de los 20 MHz que admite el datasheet", hz / 1e6),
+                };
+                self.report(t, DiagKind::OutOfRangeClock, format!("PIC {:.1} MHz", hz / 1e6), None, cause);
+            }
+        }
         self.volts = v.clone();
         for (k, &(x, b)) in caps.iter().enumerate() {
             if self.cap_v.len() <= k {
@@ -873,6 +892,11 @@ impl CircuitSim {
             self.pressed.remove(name);
         }
         self.bounces.push((name.to_string(), from, times));
+    }
+
+    /// La capacidad que cada pin de entrada pone en su red (F): la del datasheet con la variación de este chip.
+    pub fn pin_cap_f(&self) -> f64 {
+        self.pin.cap_f()
     }
 
     /// Aprieta o suelta un pulsador por su nombre.
