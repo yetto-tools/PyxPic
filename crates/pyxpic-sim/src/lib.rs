@@ -29,6 +29,7 @@ pub mod i2c;
 pub mod lines;
 pub mod mssp;
 pub mod periph;
+pub mod pin;
 pub mod ports;
 pub mod rng;
 pub mod system;

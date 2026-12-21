@@ -1,0 +1,180 @@
+//! El modelo eléctrico de un pin de E/S (M3): driver, entrada, fuga, diodos de protección y pull-up débil, con los valores de `electrical.json` y su cita.
+//!
+//! - **Driver** (equivalente de Thevenin): un pin que saca 1 es una fuente de VDD con una resistencia `roh`; uno que saca 0, una fuente de 0 V con `rol`. Las resistencias salen de
+//!   los **dos puntos del datasheet** (VOL con IOL y la caída de VOH con IOH, a VDD = 4,5 V, `dc.vol_v` y `dc.voh_drop_v`): `rol = VOL / IOL`, `roh = caída / IOH`. Con otra VDD la
+//!   resistencia de un MOSFET en conducción escala como `1 / (VDD - VT)` (VT = 0,8 V); eso y la temperatura **no están en el datasheet** (laguna L37) hasta que C23 mida la curva.
+//!   Si el chip trae las curvas `dc.vol_vs_iol` / `dc.voh_vs_ioh` (medidas con C23), mandan ellas.
+//! - **Entrada**: el datasheet da el nivel que **garantiza** un 0 (`VIL` máximo) y un 1 (`VIH` mínimo), no el punto de conmutación. Entre los dos el nivel es indeterminado: el modelo
+//!   **conserva el valor anterior** y lo avisa ([`Level::Indeterminate`]). Buffer TTL (`VIL` = 0,8 V y `VIH` = 2,0 V con 4,5 V ≤ VDD ≤ 5,5 V; con menos VDD, 0,15·VDD y 0,25·VDD + 0,8 V) o
+//!   Schmitt Trigger (0,2·VDD y 0,8·VDD).
+//! - **Fuga** (`dc.iil_io_ua`): corriente constante hacia el pin; **pull-up débil** (`dc.ipur_ua`, medida con VPIN = VSS y VDD = 5 V): una resistencia `VDD / IPUR` a VDD.
+//! - **Diodos de protección** a VDD y a VSS: conducen cuando el pin se sale del rango (con la tensión de un diodo de silicio).
+
+use pyxpic_device::{ElectricalSpec, Param};
+
+/// VT del MOSFET de salida para escalar su resistencia con VDD (supuesto, laguna L37).
+const VT: f64 = 0.8;
+/// Corrientes de prueba de VOL y VOH del datasheet (DS40001291H tabla 17-4, D080 y D090): IOL = 8,5 mA y IOH = -3,0 mA, ambas con VDD = 4,5 V.
+const IOL_TEST_A: f64 = 8.5e-3;
+const IOH_TEST_A: f64 = 3.0e-3;
+const VDD_TEST: f64 = 4.5;
+
+/// El tipo de buffer de entrada.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Buffer {
+    Ttl,
+    Schmitt,
+}
+
+/// Lo que ve la lógica digital en el pin.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Level {
+    Low,
+    High,
+    /// Entre VIL y VIH: el modelo conserva el nivel anterior y lo avisa.
+    Indeterminate(bool),
+}
+
+impl Level {
+    pub fn as_bool(self) -> bool {
+        match self {
+            Level::Low => false,
+            Level::High => true,
+            Level::Indeterminate(prev) => prev,
+        }
+    }
+}
+
+/// Los límites absolutos de un pin y su cita (para el monitor de esfuerzo).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limit {
+    pub value: f64,
+    pub cite: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct PinSpec {
+    rol_ref: f64,
+    roh_ref: f64,
+    leak_a: f64,
+    ipur_a: f64,
+    cio_f: f64,
+    curve_vol: Option<Vec<[f64; 2]>>,
+    curve_voh: Option<Vec<[f64; 2]>>,
+    pub sink_max_a: Limit,
+    pub source_max_a: Limit,
+    pub clamp_max_a: Limit,
+    pub over_vdd_v: Limit,
+    pub under_vss_v: Limit,
+}
+
+fn cite_of(spec: &ElectricalSpec, key: &str) -> String {
+    spec.param(key).map(|p| format!("{} p.{}{}", p.cite.doc, p.cite.page, p.cite.table.as_ref().map(|t| format!(" ({t})")).unwrap_or_default())).unwrap_or_else(|| key.to_string())
+}
+
+fn interp(points: &[[f64; 2]], x: f64) -> f64 {
+    if x <= points[0][0] {
+        return points[0][1];
+    }
+    for w in points.windows(2) {
+        if x <= w[1][0] {
+            let t = (x - w[0][0]) / (w[1][0] - w[0][0]);
+            return w[0][1] + t * (w[1][1] - w[0][1]);
+        }
+    }
+    points[points.len() - 1][1]
+}
+
+impl PinSpec {
+    /// Construye el modelo desde `electrical.json`. Falla (con el nombre del parámetro) si falta un dato que el modelo necesita.
+    pub fn from_spec(spec: &ElectricalSpec) -> Result<PinSpec, String> {
+        let get = |key: &str, pick: fn(&Param) -> Option<f64>| spec.param(key).and_then(pick).ok_or_else(|| format!("electrical.json: falta {key}"));
+        let vol = get("dc.vol_v", |p| p.max)?;
+        let drop = get("dc.voh_drop_v", |p| p.max)?;
+        let leak = spec.param("dc.iil_io_ua").and_then(|p| p.typ.or(p.max)).unwrap_or(0.0) * 1e-6;
+        let ipur = spec.param("dc.ipur_ua").and_then(|p| p.typ).unwrap_or(0.0) * 1e-6;
+        let cio = spec.param("dc.cio_pf").and_then(|p| p.max).unwrap_or(0.0) * 1e-12;
+        let limit = |key: &str| -> Result<Limit, String> { Ok(Limit { value: get(key, |p| p.max)?, cite: cite_of(spec, key) }) };
+        let curve = |key: &str| spec.curves.get(key).map(|c| c.points.clone());
+        Ok(PinSpec {
+            rol_ref: vol / IOL_TEST_A,
+            roh_ref: drop / IOH_TEST_A,
+            leak_a: leak,
+            ipur_a: ipur,
+            cio_f: cio,
+            curve_vol: curve("dc.vol_vs_iol"),
+            curve_voh: curve("dc.voh_vs_ioh"),
+            sink_max_a: Limit { value: limit("abs_max.pin_sink_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.pin_sink_ma") },
+            source_max_a: Limit { value: limit("abs_max.pin_source_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.pin_source_ma") },
+            clamp_max_a: Limit { value: limit("abs_max.iik_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.iik_ma") },
+            over_vdd_v: limit("abs_max.vpin_over_vdd_v")?,
+            under_vss_v: Limit { value: 0.3, cite: cite_of(spec, "abs_max.vpin_over_vdd_v") },
+        })
+    }
+
+    fn scale(vdd: f64) -> f64 {
+        (VDD_TEST - VT) / (vdd - VT).max(0.1)
+    }
+
+    /// Resistencia del driver con el pin en 0 (`low`) o en 1, a esa VDD.
+    pub fn driver_ohms(&self, high: bool, vdd: f64) -> f64 {
+        if high {
+            self.roh_ref * Self::scale(vdd)
+        } else {
+            self.rol_ref * Self::scale(vdd)
+        }
+    }
+
+    /// La tensión del pin con el driver en 1 (o 0) entregando (o absorbiendo) `amps`, sacada de la curva medida si el chip la trae y si no del equivalente de Thevenin.
+    pub fn driver_volts(&self, high: bool, vdd: f64, amps: f64) -> f64 {
+        let curve = if high { &self.curve_voh } else { &self.curve_vol };
+        match curve {
+            Some(c) => {
+                let v = interp(c, amps.abs());
+                if high {
+                    vdd - v.abs()
+                } else {
+                    v.abs()
+                }
+            }
+            None if high => vdd - amps * self.driver_ohms(true, vdd),
+            None => amps * self.driver_ohms(false, vdd),
+        }
+    }
+
+    /// Fuga del pin (A): corriente que entra al pin, constante.
+    pub fn leak_a(&self) -> f64 {
+        self.leak_a
+    }
+
+    /// La resistencia del pull-up débil a VDD, si el chip da su corriente: `VDD / IPUR` (IPUR se midió a VDD = 5 V y VPIN = VSS).
+    pub fn pullup_ohms(&self) -> Option<f64> {
+        (self.ipur_a > 0.0).then(|| 5.0 / self.ipur_a)
+    }
+
+    /// Capacidad del pin (F), el máximo del datasheet.
+    pub fn cap_f(&self) -> f64 {
+        self.cio_f
+    }
+
+    /// Los umbrales del buffer a esa VDD: (VIL máximo, VIH mínimo).
+    pub fn thresholds(buffer: Buffer, vdd: f64) -> (f64, f64) {
+        match buffer {
+            Buffer::Schmitt => (0.2 * vdd, 0.8 * vdd),
+            Buffer::Ttl if (4.5..=5.5).contains(&vdd) => (0.8, 2.0),
+            Buffer::Ttl => (0.15 * vdd, 0.25 * vdd + 0.8),
+        }
+    }
+
+    /// Lo que lee la lógica con `v` en el pin; `prev` es el nivel anterior (se conserva en la zona indeterminada).
+    pub fn read(buffer: Buffer, vdd: f64, v: f64, prev: bool) -> Level {
+        let (vil, vih) = Self::thresholds(buffer, vdd);
+        if v >= vih {
+            Level::High
+        } else if v <= vil {
+            Level::Low
+        } else {
+            Level::Indeterminate(prev)
+        }
+    }
+}
