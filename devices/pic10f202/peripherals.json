@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "source": "deducido de los registros y pines del EDC de PIC10F202 (sin paginas del datasheet)",
+  "peripherals": [
+    {
+      "name": "TIMER0",
+      "kind": "timer",
+      "description": "Temporizador/contador de 8 bits con preescalador",
+      "page": 1,
+      "registers": [
+        "TMR0"
+      ],
+      "bits": 8,
+      "pins": [
+        {
+          "function": "T0CKI",
+          "direction": "in",
+          "claimed_by": []
+        }
+      ]
+    },
+    {
+      "name": "OSCILLATOR",
+      "kind": "system",
+      "description": "Oscilador y reloj",
+      "page": 1,
+      "registers": [
+        "OSCCAL"
+      ]
+    },
+    {
+      "name": "EXT_INT",
+      "kind": "interrupt",
+      "description": "Interrupcion externa",
+      "page": 1,
+      "registers": []
+    },
+    {
+      "name": "WDT",
+      "kind": "system",
+      "description": "Temporizador perro guardian",
+      "page": 1,
+      "registers": []
+    },
+    {
+      "name": "PROGRAMMING",
+      "kind": "system",
+      "description": "Programacion serie y reset",
+      "page": 1,
+      "registers": [],
+      "pins": [
+        {
+          "function": "ICSPCLK",
+          "direction": "in"
+        },
+        {
+          "function": "ICSPDAT",
+          "direction": "in"
+        },
+        {
+          "function": "MCLR",
+          "direction": "in"
+        },
+        {
+          "function": "VPP",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "name": "OTHER",
+      "kind": "system",
+      "description": "Funciones de pin sin clasificar (revisar a mano)",
+      "page": 1,
+      "registers": [],
+      "pins": [
+        {
+          "function": "FOSC4",
+          "direction": "io"
+        },
+        {
+          "function": "NC",
+          "direction": "io"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+ "source": "Microchip PIC10-12Fxxx_DFP 1.10.193, edc/PIC10F200.PIC (LegacyAlias y nombres derivados); Copyright (c) Microchip Technology Inc.",
+ "license": "Apache-2.0",
+ "config": {
+  "_CP_OFF": {
+   "word": "CONFIG",
+   "setting": "CP",
+   "value": "OFF"
+  },
+  "_CP_ON": {
+   "word": "CONFIG",
+   "setting": "CP",
+   "value": "ON"
+  },
+  "_IntRC_OSC": {
+   "word": "CONFIG",
+   "setting": "OSC",
+   "value": "IntRC"
+  },
+  "_MCLRE_OFF": {
+   "word": "CONFIG",
+   "setting": "MCLRE",
+   "value": "OFF"
+  },
+  "_MCLRE_ON": {
+   "word": "CONFIG",
+   "setting": "MCLRE",
+   "value": "ON"
+  },
+  "_OSC_IntRC": {
+   "word": "CONFIG",
+   "setting": "OSC",
+   "value": "IntRC"
+  },
+  "_WDTE_OFF": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDTE_ON": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "ON"
+  },
+  "_WDT_OFF": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "OFF"
+  },
+  "_WDT_ON": {
+   "word": "CONFIG",
+   "setting": "WDTE",
+   "value": "ON"
+  }
+ }
+}

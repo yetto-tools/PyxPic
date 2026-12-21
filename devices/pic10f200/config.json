@@ -1,0 +1,92 @@
+{
+  "schema_version": 3,
+  "source": "EDC del DFP (Microchip.PIC10-12Fxxx_DFP.1.10.193.atpack), edc/PIC10F200.PIC",
+  "word_bits": 12,
+  "space": {
+    "start": "0x0100",
+    "end": "0x0FFF",
+    "note": "solo accesible durante la programacion; la palabra de configuracion esta en 0xFFF"
+  },
+  "id_locations": [
+    {
+      "name": "IDLOC0",
+      "address": "0x0100",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC1",
+      "address": "0x0101",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC2",
+      "address": "0x0102",
+      "mask": "0x7F"
+    },
+    {
+      "name": "IDLOC3",
+      "address": "0x0103",
+      "mask": "0x7F"
+    }
+  ],
+  "words": [
+    {
+      "name": "CONFIG",
+      "address": "0x0FFF",
+      "default": "0x0FFF",
+      "fields": [
+        {
+          "name": "OSC",
+          "lsb": 0,
+          "width": 1,
+          "names": {
+            "IntRC": "1"
+          },
+          "values": {
+            "0": "sin descripcion en el EDC",
+            "1": "This is the only option. It is here for backward compatibility"
+          }
+        },
+        {
+          "name": "WDTE",
+          "lsb": 2,
+          "width": 1,
+          "names": {
+            "ON": "1",
+            "OFF": "0"
+          },
+          "values": {
+            "0": "WDT disabled",
+            "1": "WDT enabled"
+          }
+        },
+        {
+          "name": "CP",
+          "lsb": 3,
+          "width": 1,
+          "names": {
+            "OFF": "1",
+            "ON": "0"
+          },
+          "values": {
+            "0": "Code protection on",
+            "1": "Code protection off"
+          }
+        },
+        {
+          "name": "MCLRE",
+          "lsb": 4,
+          "width": 1,
+          "names": {
+            "ON": "1",
+            "OFF": "0"
+          },
+          "values": {
+            "0": "GP3/MCLR pin fuction is digital I/O, MCLR internally tied to VDD",
+            "1": "GP3/MCLR pin function  is MCLR"
+          }
+        }
+      ]
+    }
+  ]
+}

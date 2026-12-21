@@ -67,6 +67,8 @@ pub struct Gpr<'a> {
 
 pub struct Chip<'a> {
     pub name: String,
+    /// Gama baseline (`arch="16c5x"`: PIC10F2xx, PIC12F5xx): palabra de 12 bits, sin interrupciones.
+    pub baseline: bool,
     pub origin: String,
     pub stack: i64,
     pub words: i64,
@@ -81,13 +83,13 @@ pub struct Chip<'a> {
     pub ini: BTreeMap<String, String>,
 }
 
-/// Lee el EDC. Solo se admite la gama media clásica (`arch="16xxxx"`).
+/// Lee el EDC. Se admiten la gama media clásica (`arch="16xxxx"`) y la baseline (`arch="16c5x"`).
 pub fn read<'a>(doc: &'a Document<'a>, origin: &str) -> Result<Chip<'a>, String> {
     let r = doc.root_element();
     let name = attr(r, "name").unwrap_or("").to_string();
     let arch = attr(r, "arch").unwrap_or("None");
-    if arch != "16xxxx" {
-        return Err(format!("{name}: arquitectura '{arch}'; solo se admite la gama media clasica (16xxxx)"));
+    if arch != "16xxxx" && arch != "16c5x" {
+        return Err(format!("{name}: arquitectura '{arch}'; solo se admiten la gama media clasica (16xxxx) y la baseline (16c5x)"));
     }
     let traits = descend(r, "MemTraits");
     let traits = traits.first().ok_or_else(|| format!("{name}: el EDC no trae MemTraits"))?;
@@ -121,7 +123,7 @@ pub fn read<'a>(doc: &'a Document<'a>, origin: &str) -> Result<Chip<'a>, String>
         }
     }
     let userid = descend(r, "UserIDSector").into_iter().map(|u| (num(attr(u, "beginaddr"), 0), num(attr(u, "endaddr"), 0))).collect();
-    Ok(Chip { name, origin: origin.to_string(), stack, words, eeprom, sfrs, gprs, pins, config: descend(r, "DCRDef"), userid, ini: BTreeMap::new() })
+    Ok(Chip { baseline: arch == "16c5x", name, origin: origin.to_string(), stack, words, eeprom, sfrs, gprs, pins, config: descend(r, "DCRDef"), userid, ini: BTreeMap::new() })
 }
 
 /// `[(campo, bit_inicial)]` de un modo del EDC. El EDC no da la posición de un campo: se reparten en orden desde el bit 0 y cada

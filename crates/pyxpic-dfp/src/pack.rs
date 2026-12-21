@@ -296,8 +296,8 @@ fn config_of(chip: &Chip) -> Value {
     json!({
         "schema_version": 3,
         "source": format!("EDC del DFP ({base}), edc/{}.PIC", chip.name),
-        "word_bits": 14,
-        "space": {"start": "0x2000", "end": "0x3FFF", "note": "solo accesible durante la programacion"},
+        "word_bits": if chip.baseline { 12 } else { 14 },
+        "space": if chip.baseline { json!({"start": format!("0x{:04X}", chip.words), "end": "0x0FFF", "note": "solo accesible durante la programacion; la palabra de configuracion esta en 0xFFF"}) } else { json!({"start": "0x2000", "end": "0x3FFF", "note": "solo accesible durante la programacion"}) },
         "id_locations": ids,
         "words": words,
     })
@@ -626,7 +626,7 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
     let doc = Document::parse_with_options(edc_xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| format!("EDC no valido: {e}"))?;
     let mut chip = chip::read(&doc, origin)?;
     chip.ini = ini;
-    let (regs, order, covered) = regs_of(&chip);
+    let (mut regs, mut order, covered) = regs_of(&chip);
     let (banks, size, sfr, own, common) = data_zones(&chip);
     let pins = pins_of(&chip);
     let gpio_port = pins.iter().any(|p| p.get("port").is_some_and(|v| v == "GP"));
@@ -679,14 +679,26 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
     let status = regs.get("STATUS").ok_or_else(|| format!("{}: el EDC no define STATUS", chip.name))?;
     let select: Vec<&str> = ["RP0", "RP1"].into_iter().filter(|b| status.bits.iter().any(|x| x.as_deref() == Some(b))).collect();
     let common_json = match &common {
+        // baseline: un solo banco y sin zona comun; el rango es el de la RAM de usuario
+        None if chip.baseline => {
+            let (a, b) = (gpr_ranges.first().map(|g| hex_of(g, "start")).unwrap_or(0), gpr_ranges.last().map(|g| hex_of(g, "end")).unwrap_or(0));
+            json!({"start": hex3(a), "end": hex3(b), "mirrors": []})
+        }
         Some((b, e, mirrors)) => json!({"start": hex3(*b), "end": hex3(e - 1), "mirrors": mirrors.iter().map(|m| hex3(*m)).collect::<Vec<_>>()}),
         // sin zona comun (PIC16F873A): el compilador pone su bloque en 70h-7Fh del banco 0 y reserva F0h-FFh en el 1
         None => json!({"start": "0x070", "end": "0x07F", "mirrors": []}),
     };
     let src = format!("EDC del DFP ({}.PIC)", chip.name);
+    // baseline: el reset empieza en la ultima palabra (que lleva el MOVLW del OSCCAL) y no hay interrupciones: el vector de interrupcion es el mismo
+    let program_json = if chip.baseline {
+        let last = hex3(chip.words - 1);
+        json!({"words": chip.words, "word_bits": 12, "reset_vector": last, "interrupt_vector": last, "stack_levels": chip.stack, "source": src})
+    } else {
+        json!({"words": chip.words, "word_bits": 14, "reset_vector": "0x0000", "interrupt_vector": "0x0004", "stack_levels": chip.stack, "source": src})
+    };
     let memory = json!({
         "schema_version": 2,
-        "program": {"words": chip.words, "word_bits": 14, "reset_vector": "0x0000", "interrupt_vector": "0x0004", "stack_levels": chip.stack, "source": src},
+        "program": program_json,
         "data": {
             "banks": banks, "bank_size": size, "sfr": sfr, "unimplemented": holes,
             "bank_select": {"register": "STATUS", "bits": select},
@@ -707,6 +719,16 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
         }
     }
     let mut reg_list = Vec::new();
+    if chip.baseline {
+        // TRIS y OPTION no estan en el espacio de datos del baseline (son instrucciones): se ven en direcciones ocultas, 0x40 + f para `TRIS f` y 0x42 para OPTION
+        for (name, addr, bits) in [
+            ("OPTION_REG", 0x42, ["PS0", "PS1", "PS2", "PSA", "T0SE", "T0CS", "GPPU", "GPWU"].map(Some).to_vec()),
+            ("TRISIO", 0x46, vec![Some("TRISIO0"), Some("TRISIO1"), Some("TRISIO2"), Some("TRISIO3"), None, None, None, None]),
+        ] {
+            regs.insert(name.into(), Reg { name: name.into(), addresses: vec![addr], bits: bits.into_iter().map(|b| b.map(String::from)).collect(), por: "1111 1111".into() });
+            order.push(name.into());
+        }
+    }
     // un nombre de bit nombra un solo bit: si el EDC lo repite en otro registro (SEG0 en el LCD, PH0 en el PWM) queda en el primero
     let mut bit_names = HashSet::new();
     for n in &order {
@@ -745,8 +767,8 @@ pub fn build(edc_xml: &str, origin: &str, ini: BTreeMap<String, String>) -> Resu
         "schema_version": 1,
         "name": chip.name,
         "vendor": "Microchip",
-        "family": format!("PIC{group} mid-range (PIC14)"),
-        "cpu": {"core": "pic14", "data_bits": 8, "instruction_bits": 14, "instruction_count": 35, "max_clock_hz": 20000000, "clocks_per_instruction": 4,
+        "family": if chip.baseline { format!("PIC{group} baseline (PIC12)") } else { format!("PIC{group} mid-range (PIC14)") },
+        "cpu": {"core": if chip.baseline { "baseline12" } else { "pic14" }, "data_bits": 8, "instruction_bits": if chip.baseline { 12 } else { 14 }, "instruction_count": if chip.baseline { 33 } else { 35 }, "max_clock_hz": 20000000, "clocks_per_instruction": 4,
                 "default_clock_hz": 4000000, "vdd_min_uv": 2000000, "vdd_max_uv": 5500000},
         "io_pins": io,
         "peripherals": Value::Object(counts_json),

@@ -897,7 +897,8 @@ impl DevicePack {
         if p.reset_vector.0 >= p.words || p.interrupt_vector.0 >= p.words {
             e.push("memory.json: un vector esta fuera de la memoria de programa".into());
         }
-        if p.interrupt_vector.0 <= p.reset_vector.0 {
+        // el baseline no tiene interrupciones: su vector de interrupcion es el de reset
+        if p.interrupt_vector.0 <= p.reset_vector.0 && self.device.cpu.core != "baseline12" {
             e.push("memory.json: el vector de interrupcion debe ser posterior al de reset".into());
         }
         let d = &m.data;
@@ -1013,6 +1014,8 @@ impl DevicePack {
                     }
                     // pines dedicados, fuera de todo puerto (PIC16F876A: MCLR, OSC1 y OSC2)
                     (None, None, false) if matches!(p.name.as_str(), "MCLR" | "OSC1" | "OSC2") => {}
+                    // sin conexion (PIC10F20x en PDIP8)
+                    (None, None, false) if p.name == "NC" => {}
                     _ => e.push(format!("{ctx}: pin {} debe ser de E/S (port+bit), de alimentacion o dedicado (MCLR, OSC1, OSC2)", p.number)),
                 }
             }
@@ -1065,7 +1068,9 @@ impl DevicePack {
                 e.push(format!("{ctx}: sin direcciones"));
             }
             for a in &r.addresses {
-                if !in_sfr(a.0) {
+                // baseline: TRIS y OPTION son instrucciones, no registros; viven en direcciones ocultas (0x40..0x4F) que el nucleo toca solo con TRIS y OPTION
+                let hidden = self.device.cpu.core == "baseline12" && (0x40..0x50).contains(&a.0);
+                if !in_sfr(a.0) && !hidden {
                     e.push(format!("{ctx}: la direccion {:#05x} no esta en la zona SFR de su banco (memory.json)", a.0));
                 }
                 by_addr.entry(a.0).or_default().push(r);

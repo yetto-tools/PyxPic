@@ -104,10 +104,20 @@ fn peripherals_are_deduced_from_registers_and_pins() {
 }
 
 #[test]
-fn only_the_classic_mid_range_is_accepted() {
-    let other = EDC.replace(r#"edc:arch="16xxxx""#, r#"edc:arch="16c5x""#);
+fn only_mid_range_and_baseline_are_accepted() {
+    // PIC18 (y cualquier otra arquitectura) se rechaza
+    let other = EDC.replace(r#"edc:arch="16xxxx""#, r#"edc:arch="18xxxx""#);
     let e = build(&other, "x.atpack", Default::default()).err().expect("debe rechazarse");
-    assert!(e.contains("16c5x") && e.contains("gama media clasica"), "{e}");
+    assert!(e.contains("18xxxx") && e.contains("baseline"), "{e}");
+    // el baseline sale con palabra de 12 bits, el reset en la ultima palabra y TRIS/OPTION en direcciones ocultas
+    let base = EDC.replace(r#"edc:arch="16xxxx""#, r#"edc:arch="16c5x""#);
+    let p = build(&base, "x.atpack", Default::default()).expect("el baseline se admite");
+    let mem = get(&p, "memory.json");
+    assert_eq!(mem["program"]["word_bits"], 12);
+    assert_eq!(get(&p, "device.json")["cpu"]["core"], "baseline12");
+    assert_eq!(get(&p, "config.json")["word_bits"], 12);
+    let regs: Vec<&str> = get(&p, "registers.json")["registers"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert!(regs.contains(&"OPTION_REG") && regs.contains(&"TRISIO"), "{regs:?}");
 }
 
 #[test]

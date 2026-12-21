@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "source": "EDC del DFP (PIC10F202.PIC); `page` no viene en el EDC y vale 1",
+  "unimplemented": [
+    "0x007"
+  ],
+  "registers": [
+    {
+      "name": "INDF",
+      "addresses": [
+        "0x000"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- ----",
+      "page": 1,
+      "physical": false
+    },
+    {
+      "name": "TMR0",
+      "addresses": [
+        "0x001"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "xxxx xxxx",
+      "page": 1
+    },
+    {
+      "name": "PCL",
+      "addresses": [
+        "0x002"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "1111 1111",
+      "page": 1
+    },
+    {
+      "name": "STATUS",
+      "addresses": [
+        "0x003"
+      ],
+      "bits": [
+        "C",
+        "DC",
+        "Z",
+        "PD",
+        "TO",
+        null,
+        null,
+        "GPWUF"
+      ],
+      "por": "0--1 1xxx",
+      "page": 1
+    },
+    {
+      "name": "FSR",
+      "addresses": [
+        "0x004"
+      ],
+      "bits": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "111x xxxx",
+      "page": 1
+    },
+    {
+      "name": "OSCCAL",
+      "addresses": [
+        "0x005"
+      ],
+      "bits": [
+        "FOSC4",
+        "CAL0",
+        "CAL1",
+        "CAL2",
+        "CAL3",
+        "CAL4",
+        "CAL5",
+        "CAL6"
+      ],
+      "por": "1111 1110",
+      "page": 1
+    },
+    {
+      "name": "GPIO",
+      "addresses": [
+        "0x006"
+      ],
+      "bits": [
+        "GP0",
+        "GP1",
+        "GP2",
+        "GP3",
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "---- xxxx",
+      "page": 1
+    },
+    {
+      "name": "OPTION_REG",
+      "addresses": [
+        "0x042"
+      ],
+      "bits": [
+        "PS0",
+        "PS1",
+        "PS2",
+        "PSA",
+        "T0SE",
+        "T0CS",
+        "GPPU",
+        "GPWU"
+      ],
+      "por": "1111 1111",
+      "page": 1
+    },
+    {
+      "name": "TRISIO",
+      "addresses": [
+        "0x046"
+      ],
+      "bits": [
+        "TRISIO0",
+        "TRISIO1",
+        "TRISIO2",
+        "TRISIO3",
+        null,
+        null,
+        null,
+        null
+      ],
+      "por": "1111 1111",
+      "page": 1
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "name": "PDIP8",
+      "pin_count": 8,
+      "source": "EDC del DFP (PIC10F206.PIC, PinList): numeracion en el orden del EDC; comprueba el encapsulado con el datasheet",
+      "pins": [
+        {
+          "number": 1,
+          "name": "NC",
+          "functions": [
+            "NC"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "VDD",
+          "power": true
+        },
+        {
+          "number": 3,
+          "name": "GP2",
+          "port": "GP",
+          "bit": 2,
+          "functions": [
+            "T0CKI",
+            "COUT",
+            "FOSC4"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "GP1",
+          "port": "GP",
+          "bit": 1,
+          "functions": [
+            "ICSPCLK",
+            "CIN-"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "GP0",
+          "port": "GP",
+          "bit": 0,
+          "functions": [
+            "ICSPDAT",
+            "CIN+"
+          ]
+        },
+        {
+          "number": 6,
+          "name": "NC",
+          "functions": [
+            "NC"
+          ]
+        },
+        {
+          "number": 7,
+          "name": "VSS",
+          "power": true
+        },
+        {
+          "number": 8,
+          "name": "GP3",
+          "port": "GP",
+          "bit": 3,
+          "input_only": true,
+          "functions": [
+            "MCLR",
+            "VPP"
+          ]
+        }
+      ]
+    }
+  ]
+}
