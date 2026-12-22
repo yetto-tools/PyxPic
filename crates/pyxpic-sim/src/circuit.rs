@@ -125,6 +125,8 @@ pub enum DiagKind {
     AbsMax,
     /// Un pulso o un periodo en T0CKI/T1CKI por debajo del mínimo del datasheet para la configuración del temporizador: el conteo no está garantizado.
     ClockPulse,
+    /// El ADC convierte sin garantías: adquisición que no llega a ½ LSb o referencia externa sin conectar.
+    AdcValidity,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,11 +176,19 @@ pub struct CircuitBuilder<'a> {
     i2c: Option<(NetId, NetId)>,
     devices: Vec<Box<dyn FnOnce(&mut System)>>,
     program: Vec<(u32, u16)>,
+    /// La carga inicial de cada condensador con nombre (V); sin ella arranca descargado.
+    precharge: Vec<(String, f64)>,
 }
 
 impl<'a> CircuitBuilder<'a> {
     pub fn new(pack: &'a DevicePack, sim: &'a SimRegisters, electrical: &'a ElectricalSpec, seed: u64) -> Self {
-        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, i2c: None, devices: Vec::new(), program: Vec::new() }
+        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new() }
+    }
+
+    /// El condensador `name` parte con `volts` entre sus bornes (un condensador externo que ya estaba cargado cuando el chip arranca).
+    pub fn precharge(&mut self, name: &str, volts: f64) -> &mut Self {
+        self.precharge.push((name.to_string(), volts));
+        self
     }
 
     /// Una red con nombre (la misma llamada con el mismo nombre da la misma red).
@@ -316,7 +326,31 @@ impl<'a> CircuitBuilder<'a> {
         }
         // al encender, la capacidad de cada pin está descargada: una red de resistencia alta tarda en subir de verdad
         let pin_cap_v = vec![0.0; self.pins.len()];
+        // la carga inicial de cada condensador, en el orden en que la red los integra (los de las líneas I2C los lleva el bus)
+        let i2c_nets = self.i2c;
+        let cap_v: Vec<f64> = self
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Capacitor { name, a, b, .. } if !i2c_nets.is_some_and(|(x, y)| *a == x || *a == y || *b == x || *b == y) => Some(self.precharge.iter().rev().find(|c| &c.0 == name).map_or(0.0, |c| c.1)),
+                _ => None,
+            })
+            .collect();
+        // el condensador de muestreo del ADC lo integra la red cuando el interruptor está cerrado sobre un pin del montaje
+        let adc_switch = crate::adc::SamplingSwitch::from_spec(self.electrical);
+        if adc_switch.is_some() {
+            sys.analog.adc_net = true;
+            for p in &self.pins {
+                if let Some(ch) = p.an {
+                    if sys.analog.adc_channels.len() <= ch {
+                        sys.analog.adc_channels.resize(ch + 1, false);
+                    }
+                    sys.analog.adc_channels[ch] = true;
+                }
+            }
+        }
         Ok(CircuitSim {
+            adc_switch,
             sys,
             nets: self.nets,
             parts: self.parts,
@@ -345,7 +379,7 @@ impl<'a> CircuitBuilder<'a> {
             h_event: H_MIN_S,
             substeps: 0,
             warn_seen: 0,
-            cap_v: Vec::new(),
+            cap_v,
             pin_cap_v,
             volts: Vec::new(),
             i2c_pullups,
@@ -383,6 +417,8 @@ pub struct CircuitSim {
     pub vdd_volts: f64,
     pressed: HashSet<String>,
     bounces: Vec<(String, bool, Vec<SimTime>)>,
+    /// CHOLD, RIC y RSS del ADC, si el chip los declara.
+    adc_switch: Option<crate::adc::SamplingSwitch>,
     /// Hasta qué hora está resuelta la red.
     last_t: Option<SimTime>,
     /// El subpaso (s) con el que se sigue integrando: crece mientras la red está tranquila y vuelve al mínimo en cada cambio de estímulo.
@@ -542,7 +578,9 @@ impl CircuitSim {
         while self.warn_seen < self.sys.warnings.len() {
             let w = self.sys.warnings[self.warn_seen].clone();
             self.warn_seen += 1;
-            if let Some(name) = ["T0CKI", "T1CKI"].into_iter().find(|n| w.starts_with(n)) {
+            if let Some(tag) = ["ADC[acq]", "ADC[ref]"].into_iter().find(|n| w.starts_with(n)) {
+                self.report(self.sys.cpu.time, DiagKind::AdcValidity, format!("PIC {tag}"), None, w);
+            } else if let Some(name) = ["T0CKI", "T1CKI"].into_iter().find(|n| w.starts_with(n)) {
                 let net = self.pins.iter().find(|p| p.name.contains(if name == "T0CKI" { "RA4" } else { "RC0" })).map(|p| p.net);
                 let what = if w.contains("periodo") { "periodo" } else { "ancho" };
                 self.report(self.sys.cpu.time, DiagKind::ClockPulse, format!("PIC {name} {what}"), net, w);
@@ -559,12 +597,14 @@ impl CircuitSim {
         let vdd_node = self.vdd.0;
         let dt = (b.ps().saturating_sub(a.ps()) as f64 * 1e-12).max(1e-9);
         let n_esr = self.parts.iter().filter(|p| matches!(p, Part::Capacitor { esr, .. } if *esr > 0.0)).count();
-        let mut net = Net::new(self.nets.len() - 1 + n_esr);
+        let hold_pin = self.sys.analog.adc_sampling.and_then(|ch| self.pins.iter().position(|p| p.an == Some(ch) && !self.is_i2c_net(p.net))).filter(|_| self.adc_switch.is_some());
+        let mut net = Net::new(self.nets.len() - 1 + n_esr + usize::from(hold_pin.is_some()));
         // los condensadores: Euler implícito (conductancia C/dt en paralelo con una fuente de corriente que recuerda la tensión anterior)
         let mut caps: Vec<(usize, usize)> = Vec::new();
         let mut loads: Vec<(usize, usize, f64)> = Vec::new();
         let mut open_caps: Vec<(usize, Element)> = Vec::new();
         let mut next_internal = self.nets.len();
+        let mut hold_node: Option<usize> = None;
         let mut idx_supply: Vec<(usize, String, NetId)> = Vec::new();
         let mut idx_led: Vec<(usize, String, f64)> = Vec::new();
         for p in &self.parts {
@@ -639,6 +679,18 @@ impl CircuitSim {
                 let ic = net.add(Element::Current { node: n, amps: g * vc });
                 open_caps.extend([(ir, Element::Resistor { a: n, b: 0, ohms: 1e15 }), (ic, Element::Current { node: n, amps: 0.0 })]);
             }
+            if let (Some(sw), true) = (&self.adc_switch, hold_pin == Some(elems.len())) {
+                // CHOLD detrás de RIC + RSS: Euler implícito con la tensión que traía (la del canal anterior si acaba de conmutar)
+                let x = next_internal;
+                next_internal += 1;
+                net.add(Element::Resistor { a: n, b: x, ohms: sw.ohms(vdd_guess.max(1.8)) });
+                let g = sw.chold_f() / dt;
+                let vc = self.sys.analog.v_hold;
+                let ir = net.add(Element::Resistor { a: x, b: 0, ohms: 1.0 / g });
+                let ic = net.add(Element::Current { node: x, amps: g * vc });
+                open_caps.extend([(ir, Element::Resistor { a: x, b: 0, ohms: 1e15 }), (ic, Element::Current { node: x, amps: 0.0 })]);
+                hold_node = Some(x);
+            }
             let skip_driver = self.is_i2c_net(p.net);
             let mut driver = None;
             if running && !skip_driver {
@@ -712,6 +764,28 @@ impl CircuitSim {
         for (k, p) in self.pins.iter().enumerate() {
             if !self.is_i2c_net(p.net) {
                 max_dv = max_dv.max((self.pin_cap_v[k] - prev_pin_v.get(k).copied().unwrap_or(0.0)).abs());
+            }
+        }
+        if let Some(x) = hold_node {
+            self.sys.analog.v_hold = at(x);
+            let tr = &mut self.sys.analog.hold_trace;
+            tr.push((b, at(x)));
+            if tr.len() > 512 {
+                tr.drain(..256);
+            }
+        }
+        // los pines de referencia externa del ADC (RA3 = VREF+, RA2 = VREF−): su tensión es la referencia, y sin nada que los ate a un nivel flotan
+        for p in &self.pins {
+            match p.name.as_str() {
+                "RA3" => {
+                    self.sys.analog.vref_plus = at(p.net.0);
+                    self.sys.analog.vref_floating.0 = !self.net_has_dc_path(p.net);
+                }
+                "RA2" => {
+                    self.sys.analog.vref_minus = at(p.net.0);
+                    self.sys.analog.vref_floating.1 = !self.net_has_dc_path(p.net);
+                }
+                _ => {}
             }
         }
         self.vdd_volts = vdd_v;

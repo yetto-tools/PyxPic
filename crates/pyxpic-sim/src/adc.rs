@@ -102,6 +102,26 @@ impl Params {
     }
 }
 
+/// El interruptor de muestreo y el condensador de retención (CHOLD, RIC, RSS) para quien integre la red alrededor del ADC.
+#[derive(Clone, Copy, Debug)]
+pub struct SamplingSwitch(Params);
+
+impl SamplingSwitch {
+    pub fn from_spec(e: &ElectricalSpec) -> Option<SamplingSwitch> {
+        Params::from(e).map(SamplingSwitch)
+    }
+
+    /// El condensador de retención (F).
+    pub fn chold_f(&self) -> f64 {
+        self.0.chold_f
+    }
+
+    /// RIC + RSS a esa VDD (Ω): lo que hay entre el pin y CHOLD con el interruptor cerrado.
+    pub fn ohms(&self, vdd: f64) -> f64 {
+        self.0.ric_ohm + self.0.rss(vdd)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Ev {
     On(SimTime, bool),
@@ -112,6 +132,9 @@ enum Ev {
 
 #[derive(Clone, Copy, Debug)]
 struct Conv {
+    start: SimTime,
+    tad_ps: f64,
+    tgo_ps: f64,
     done_at: SimTime,
     /// Tensión que quedó en CHOLD al cerrarse el interruptor de muestreo.
     sampled: f64,
@@ -140,6 +163,8 @@ pub struct Adc {
     acq: Option<(u8, SimTime)>,
     v_hold: f64,
     conv: Option<Conv>,
+    /// Las referencias que tuvo el convertidor en cada ciclo de la conversión en curso: el SAR decide cada bit contra la que hay en su instante.
+    ref_trace: Vec<(SimTime, f64, f64)>,
     /// El módulo se apagó durante SLEEP (9.2.4): ADON sigue en 1 pero no muestrea; vuelve a adquirir al despertar.
     needs_reacquire: bool,
     /// Pasó al menos un ciclo dormido desde que se apagó el módulo (el ciclo de la propia instrucción SLEEP no cuenta).
@@ -179,6 +204,7 @@ impl Adc {
             acq: None,
             v_hold: 0.0,
             conv: None,
+            ref_trace: Vec::new(),
             needs_reacquire: false,
             slept: false,
             notice: None,
@@ -233,6 +259,11 @@ impl Adc {
     /// Carga CHOLD hasta `until` con la fuente del canal que estaba conectado.
     fn settle(&mut self, cx: &mut TickCx, until: SimTime) {
         let Some((channel, since)) = self.acq else { return };
+        if cx.analog.net_channel(usize::from(channel)) {
+            // la red integra CHOLD con el circuito de ese pin (condensadores externos incluidos)
+            self.acq = Some((channel, until));
+            return;
+        }
         let dt = until.0.saturating_sub(since.0) as f64 * 1e-12;
         let (v, rs) = self.source(cx, channel);
         let tau = self.params.tau(cx.analog.vdd, rs);
@@ -262,12 +293,36 @@ impl Adc {
         // el tiempo que el condensador estuvo conectado antes de GO, comparado con lo que pide la ecuación 9-1
         let acquired_s = self.acq.map(|(_, since)| t.0.saturating_sub(since.0) as f64 * 1e-12).unwrap_or(0.0);
         self.settle(cx, t);
+        let net = cx.analog.net_channel(usize::from(self.channel)) && self.acq.is_some();
+        if net {
+            // lo que CHOLD tenía en el instante de GO según la red (puede quedar atrás de la fuente: cargas residuales, condensadores externos, fuente de alta impedancia)
+            self.v_hold = cx.analog.hold_at(t);
+        }
         let (_, rs) = self.source(cx, self.channel);
         let vdd = cx.analog.vdd;
         let n = 10.0;
         let tc = -p.tau(vdd, rs) * (1.0 / (2f64.powf(n + 1.0) - 1.0)).ln();
         let required_s = p.tamp_us * 1e-6 + tc + p.tcoff_us_per_c * 1e-6 * (cx.analog.temp_c - 25.0).max(0.0);
-        if acquired_s < required_s {
+        if net {
+            let (hi, lo) = self.references(cx);
+            let lsb = (hi - lo).max(1e-9) / 1024.0;
+            if let Some(i) = cx.analog.input(usize::from(self.channel)) {
+                if (self.v_hold - i.volts).abs() > 0.5 * lsb {
+                    self.warn_once(
+                        cx,
+                        format!(
+                            "ADC[acq]: en el canal {} CHOLD está a {:.3} V y la fuente a {:.3} V al ordenar GO (adquisición de {:.2} µs, fuente de {:.0} Ω): la conversión no llega a ½ LSb ({:.1} mV)",
+                            self.channel,
+                            self.v_hold,
+                            i.volts,
+                            acquired_s * 1e6,
+                            rs,
+                            0.5 * lsb * 1e3
+                        ),
+                    );
+                }
+            }
+        } else if acquired_s < required_s {
             self.warn_once(
                 cx,
                 format!(
@@ -290,17 +345,42 @@ impl Adc {
                 self.warn_once(cx, format!("TAD de {tad_us:.2} µs: el datasheet exige {min:.1} a {:.1} µs (AD130, tabla 17-11)", p.tad_tosc_max_us));
             }
         }
+        let floating = (self.vcfg0.is_some_and(|b| Self::bit(cx.bus, b)) && cx.analog.vref_floating.0) || (self.vcfg1.is_some_and(|b| Self::bit(cx.bus, b)) && cx.analog.vref_floating.1);
+        if floating {
+            self.warn_once(cx, "ADC[ref]: la referencia externa elegida (VREF+/VREF−) no tiene nada que la ate a un nivel: la conversión no tiene validez garantizada".into());
+        }
         if hi - lo < p.vref_min_v {
             self.warn_once(cx, format!("referencia del ADC de {:.2} V: el mínimo para la precisión especificada es {:.1} V (AD06)", hi - lo, p.vref_min_v));
         }
         let tgo = p.tgo_tosc * tosc + if rc_clock { cx.tcy_ps as f64 } else { 0.0 };
         let done_ps = t.0 as f64 + tgo + p.tcnv_tad * tad_ps;
-        self.conv = Some(Conv { done_at: SimTime(done_ps.ceil() as u64), sampled: self.v_hold, rc_clock });
+        self.ref_trace.clear();
+        self.ref_trace.push((t, hi, lo));
+        self.conv = Some(Conv { start: t, tad_ps, tgo_ps: tgo, done_at: SimTime(done_ps.ceil() as u64), sampled: self.v_hold, rc_clock });
         self.acq = None; // el muestreo se detiene
     }
 
-    fn code(&self, cx: &TickCx, volts: f64) -> u16 {
-        let (hi, lo) = self.references(cx);
+    /// Las referencias efectivas de la conversión: el SAR decide el bit k (de MSB a LSB) a `tgo + k·TAD` contra la referencia de ese instante y pesa 2⁻ᵏ; con la referencia
+    /// quieta sale la misma, y con rizado en VDD el bit más significativo manda.
+    fn effective_refs(&self, cx: &TickCx, conv: &Conv) -> (f64, f64) {
+        let now = self.references(cx);
+        let at = |t: f64| {
+            let i = self.ref_trace.partition_point(|e| e.0 .0 as f64 <= t);
+            self.ref_trace.get(i.saturating_sub(1)).map_or(now, |e| (e.1, e.2))
+        };
+        let (mut hi, mut lo, mut w_sum) = (0.0, 0.0, 0.0);
+        for k in 1..=10 {
+            let w = 0.5f64.powi(k);
+            let (h, l) = at(conv.start.0 as f64 + conv.tgo_ps + f64::from(k) * conv.tad_ps);
+            hi += w * h;
+            lo += w * l;
+            w_sum += w;
+        }
+        (hi / w_sum, lo / w_sum)
+    }
+
+    fn code(&self, cx: &TickCx, volts: f64, refs: (f64, f64)) -> u16 {
+        let (hi, lo) = refs;
         let span = (hi - lo).max(1e-9);
         let ideal = ((volts - lo) / span * 1024.0).clamp(0.0, 1024.0);
         let (offset, gain, inl, phase) = self.params.errors(cx.analog.adc_errors);
@@ -310,7 +390,8 @@ impl Adc {
     }
 
     fn finish(&mut self, cx: &mut TickCx, conv: Conv, asleep: bool) {
-        let v = self.code(cx, conv.sampled);
+        let refs = self.effective_refs(cx, &conv);
+        let v = self.code(cx, conv.sampled, refs);
         let (hi, lo) = if Self::bit(cx.bus, self.adfm) { ((v >> 8) as u8, v as u8) } else { ((v >> 2) as u8, ((v & 3) << 6) as u8) };
         cx.bus.poke(self.adresh, hi);
         cx.bus.poke(self.adresl, lo);
@@ -327,6 +408,22 @@ impl Adc {
     }
 
     fn run(&mut self, cx: &mut TickCx, asleep: bool) {
+        if cx.analog.adc_net {
+            // la red es la dueña de CHOLD mientras está conectado a uno de sus canales
+            self.v_hold = cx.analog.v_hold;
+        }
+        self.run_inner(cx, asleep);
+        if self.conv.is_some() {
+            let (hi, lo) = self.references(cx);
+            self.ref_trace.push((cx.t_end, hi, lo));
+        }
+        if cx.analog.adc_net {
+            cx.analog.v_hold = self.v_hold;
+            cx.analog.adc_sampling = self.acq.map(|(c, _)| usize::from(c)).filter(|c| cx.analog.net_channel(*c));
+        }
+    }
+
+    fn run_inner(&mut self, cx: &mut TickCx, asleep: bool) {
         if let Some(m) = self.notice.take() {
             self.warn_once(cx, m);
         }

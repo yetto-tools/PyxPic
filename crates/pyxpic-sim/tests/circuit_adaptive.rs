@@ -388,3 +388,24 @@ fn the_chip_driving_a_pin_every_cycle_does_not_cost_tiny_steps_every_cycle() {
     // el driver (≈ 230 Ω) con 50 pF de pin es un RC de unos 12 ns: resolverlo cuesta unas decenas de pasos por cambio, no cientos ni miles
     assert!(per_cycle < 25.0, "{per_cycle} cálculos por ciclo con un cambio de driver cada 3 ciclos");
 }
+
+#[test]
+fn a_very_large_capacitor_at_the_smallest_step_keeps_the_network_well_conditioned() {
+    let ch = chip();
+    // 10 mF tras 1 Ω: con pasos de 1 ns el condensador es una resistencia de 0,1 nΩ (por encima del mínimo de 1 nΩ de los pasivos): la curva sigue siendo la exponencial
+    let (mut b, _) = base(&ch);
+    let (src, n) = (b.net("SRC"), b.net("N"));
+    b.add(supply("VS", src, 5.0, 0.0)).add(r("R", src, n, 1.0));
+    b.add(Part::Capacitor { name: "C".into(), a: n, b: GND, farads: 10e-3, esr: 0.0 });
+    b.program(words(&nops()));
+    let mut c = b.build().unwrap();
+    c.sys.set_clock_hz(4_000_000);
+    let tau = 1.0 * 10e-3;
+    for k in 1..=4u64 {
+        c.run_until(k * 2_500 * US);
+        let t = c.sys.cpu.time.ps() as f64 * 1e-12;
+        let exact = 5.0 * (1.0 - (-t / tau).exp());
+        let v = c.net_volts("N").unwrap();
+        assert!(v.is_finite() && (v - exact).abs() / exact < 0.01, "a {t:e} s: {v} contra {exact}");
+    }
+}

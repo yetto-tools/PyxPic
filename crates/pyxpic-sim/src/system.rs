@@ -566,7 +566,7 @@ impl System {
     fn tick(&mut self, now: u64, t_end: SimTime, req: &mut Requests) {
         let tcy_ps = self.tcy_ps();
         for p in &mut self.periph {
-            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, analog: &self.analog, lines: &mut self.lines, warn: &mut self.warnings, log: &mut self.events });
+            p.tick(&mut TickCx { bus: &mut self.bus, now, tcy_ps, t_end, req, analog: &mut self.analog, lines: &mut self.lines, warn: &mut self.warnings, log: &mut self.events });
         }
         // el inicio de periodo de Timer2 vale solo para los módulos CCP de este ciclo: no debe seguir en el siguiente de una instrucción de dos ciclos
         req.t2_period_start = None;
@@ -704,7 +704,7 @@ impl System {
                 tcy_ps,
                 t_end: self.cpu.time,
                 req: &mut req,
-                analog: &self.analog,
+                analog: &mut self.analog,
                 lines: &mut self.lines,
                 warn: &mut self.warnings,
                 log: &mut self.events,
