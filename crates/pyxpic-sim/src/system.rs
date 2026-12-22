@@ -91,6 +91,22 @@ struct FoscField {
     names: Vec<(String, u32)>,
 }
 
+/// Lo que `step_pre` deja a medias de una instrucción.
+pub struct ExecPlan {
+    start: u64,
+    t_end: SimTime,
+    /// Los ciclos de la instrucción.
+    pub cyc: u32,
+    is_sleep: bool,
+    req: Requests,
+}
+
+/// El resultado de `System::step_pre`: el paso ya terminó (reset por alimentación, ciclo de sueño) o queda por repartir una instrucción en ciclos.
+pub enum StepPhase {
+    Done(u32),
+    Exec(ExecPlan),
+}
+
 pub struct System {
     pub cpu: Cpu,
     pub bus: Bus,
@@ -590,28 +606,58 @@ impl System {
 
     /// Ejecuta una instrucción (y la entrada a la interrupción si corresponde) o, con el núcleo dormido, un ciclo de sueño. Devuelve los ciclos que pasaron.
     pub fn step(&mut self) -> u32 {
-        if self.supply.is_some() {
-            if let Some(c) = self.supply_step() {
-                return c;
+        match self.step_pre() {
+            StepPhase::Done(c) => c,
+            StepPhase::Exec(mut plan) => {
+                for i in 1..=plan.cyc {
+                    self.step_cycle(&mut plan, i);
+                }
+                self.step_post(plan)
             }
         }
-        for p in &mut self.periph {
-            p.sync(&self.bus, &self.lines);
+    }
+
+    /// Primera fase de un paso: la alimentación, la sincronización de los periféricos y la ejecución de la instrucción. Los ciclos que gasta se reparten después con `step_cycle`, uno
+    /// a uno, para que quien simula el circuito (`CircuitSim`) pueda resolver la red **dentro** de cada ciclo antes de que los periféricos lo vivan.
+    pub fn step_pre(&mut self) -> StepPhase {
+        if self.supply.is_some() {
+            if let Some(c) = self.supply_step() {
+                return StepPhase::Done(c);
+            }
         }
+        self.sync_periph();
         if self.cpu.halted {
-            return self.sleep_cycle();
+            return StepPhase::Done(self.sleep_cycle());
         }
         let start = self.cpu.cycles;
         let t_start = self.cpu.time;
         let word = self.cpu.fetch_word(self.cpu.pc);
         let is_sleep = if self.baseline { baseline12::decode(word) } else { decode(word) } == Op::Sleep;
         let cyc = self.cpu.step(&mut self.bus, &mut Dispatch(&mut self.periph));
-        let mut req = Requests::default();
-        let mut t_end = t_start;
-        for i in 1..=cyc as u64 {
-            t_end = t_end.plus_ps(self.tcy_ps());
-            self.tick(start + i, t_end, &mut req);
+        StepPhase::Exec(ExecPlan { start, t_end: t_start, cyc, is_sleep, req: Requests::default() })
+    }
+
+    /// Pone al día lo que los periféricos copian de las líneas (los flancos que el exterior acaba de publicar).
+    fn sync_periph(&mut self) {
+        for p in &mut self.periph {
+            p.sync(&self.bus, &self.lines);
         }
+    }
+
+    /// La hora a la que acabará el ciclo siguiente de una instrucción en curso.
+    pub fn next_cycle_end(&self, plan: &ExecPlan) -> SimTime {
+        plan.t_end.plus_ps(self.tcy_ps())
+    }
+
+    /// El ciclo `i` (1, 2...) de la instrucción: lo que ocurre en los periféricos mientras pasa.
+    pub fn step_cycle(&mut self, plan: &mut ExecPlan, i: u32) {
+        plan.t_end = plan.t_end.plus_ps(self.tcy_ps());
+        self.tick(plan.start + u64::from(i), plan.t_end, &mut plan.req);
+    }
+
+    /// Última fase: el perro guardián, la entrada a la interrupción y los ciclos que esa entrada gasta.
+    pub fn step_post(&mut self, plan: ExecPlan) -> u32 {
+        let ExecPlan { start, cyc, is_sleep, req, .. } = plan;
         if req.wdt_overflow {
             if self.cpu.halted {
                 self.bus.hw_set(STATUS, TO, 0);

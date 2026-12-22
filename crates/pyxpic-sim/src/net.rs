@@ -10,6 +10,8 @@
 
 /// Resistencia mínima de una fuente (evita conductancias infinitas).
 const MIN_OHMS: f64 = 1e-3;
+/// Resistencia mínima de un elemento pasivo (los condensadores de la integración temporal son resistencias muy pequeñas).
+const MIN_RESISTOR_OHMS: f64 = 1e-9;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Element {
@@ -121,7 +123,8 @@ impl Net {
                 Element::Resistor { a, b, ohms } => {
                     self.check(a);
                     self.check(b);
-                    conduct(&mut g, a, b, 1.0 / ohms.max(MIN_OHMS));
+                    // (el condensador de un paso de 1 ns con 10 µF es una resistencia de 0,1 mΩ: no se recorta como una fuente)
+                    conduct(&mut g, a, b, 1.0 / ohms.max(MIN_RESISTOR_OHMS));
                 }
                 Element::Current { node, amps } => {
                     self.check(node);
@@ -193,7 +196,7 @@ impl Net {
         let at = |n: usize| if n == 0 { 0.0 } else { v[n - 1] };
         match self.elements[idx] {
             Element::Source { node, volts, ohms } => (volts - at(node)) / ohms.max(MIN_OHMS),
-            Element::Resistor { a, b, ohms } => (at(a) - at(b)) / ohms.max(MIN_OHMS),
+            Element::Resistor { a, b, ohms } => (at(a) - at(b)) / ohms.max(MIN_RESISTOR_OHMS),
             Element::Current { amps, .. } => amps,
             Element::Capacitor { .. } => 0.0,
             Element::Diode { anode, cathode, is, nvt } => is * (((at(anode) - at(cathode)) / nvt).exp() - 1.0),

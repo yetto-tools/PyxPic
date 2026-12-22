@@ -752,6 +752,17 @@ impl Lines {
         }
     }
 
+    /// Retira lo que el transmisor había publicado de `from` en adelante (una trama que no llegó a salir).
+    pub fn retract_tx(&mut self, from: SimTime) {
+        if let Some((port, bit)) = self.pin_of("TX") {
+            if let Some(w) = self.pin_out.get_mut(pin_index(port, bit)) {
+                w.retain(|e| e.0 < from);
+            }
+        }
+        self.tx_edges.retain(|e| e.0 < from);
+        self.tx_log.retain(|e| e.2 < from);
+    }
+
     /// El guion externo del pin de una función, si alguien lo impulsó con `drive_pin`.
     fn wave_of(&self, function: &str) -> Option<&Vec<(SimTime, Option<bool>)>> {
         let (port, bit) = self.pin_of(function)?;

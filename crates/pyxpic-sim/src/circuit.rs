@@ -26,6 +26,7 @@ use crate::pin::{Buffer, PinSpec};
 use crate::power::PowerEvent;
 use crate::rng::Rng;
 use crate::stress::{PinSample, Snapshot, StressKind, StressMonitor};
+use crate::system::StepPhase;
 use crate::time::SimTime;
 use crate::variation::{tolerance_factor, ChipVariation};
 use crate::System;
@@ -35,6 +36,19 @@ const PIN_LEAK_OHMS: f64 = 100e6;
 
 /// Cuánto tiempo seguido ha de estar una entrada en la zona indeterminada para avisar (un flanco normal la cruza en menos).
 const INDETERMINATE_REPORT_PS: u64 = 100_000_000;
+/// Lo que puede cambiar una tensión de condensador en un subpaso de la red (V): fija el paso de integración (Euler implícito, error global de un 0,2 % en un RC).
+const DV_TARGET: f64 = 0.01;
+/// El subpaso más corto (s): por debajo la red se trata como estática (las constantes de tiempo de unos pocos ns no importan al chip).
+const H_MIN_S: f64 = 1e-9;
+/// Tope de subpasos por tramo, para que una red patológica no pare el simulador.
+const MAX_SUBSTEPS: u32 = 2000;
+
+/// La hora a la que una tensión que pasa de `v0` a `v1` entre `a` y `b` cruza `thr` (interpolación lineal), siempre dentro de (a, b].
+fn cross_time(a: SimTime, b: SimTime, v0: f64, v1: f64, thr: f64) -> SimTime {
+    let f = if (v1 - v0).abs() < 1e-12 { 1.0 } else { ((thr - v0) / (v1 - v0)).clamp(0.0, 1.0) };
+    let t = SimTime(a.0 + ((b.0 - a.0) as f64 * f).round() as u64);
+    t.max(a.plus_ps(1)).min(b)
+}
 
 /// La resistencia de los transistores de salida de los dispositivos I²C en nivel bajo (supuesto, L48: ≈ 0,4 V a 6 mA).
 const DEVICE_ROL_OHMS: f64 = 60.0;
@@ -109,6 +123,8 @@ pub enum DiagKind {
     ReversePower,
     /// Una red supera el máximo absoluto de un dispositivo respecto a su alimentación.
     AbsMax,
+    /// Un pulso o un periodo en T0CKI/T1CKI por debajo del mínimo del datasheet para la configuración del temporizador: el conteo no está garantizado.
+    ClockPulse,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -325,6 +341,10 @@ impl<'a> CircuitBuilder<'a> {
             pressed: HashSet::new(),
             bounces: Vec::new(),
             last_t: None,
+            step_h: H_MIN_S,
+            h_event: H_MIN_S,
+            substeps: 0,
+            warn_seen: 0,
             cap_v: Vec::new(),
             pin_cap_v,
             volts: Vec::new(),
@@ -363,7 +383,15 @@ pub struct CircuitSim {
     pub vdd_volts: f64,
     pressed: HashSet<String>,
     bounces: Vec<(String, bool, Vec<SimTime>)>,
+    /// Hasta qué hora está resuelta la red.
     last_t: Option<SimTime>,
+    /// El subpaso (s) con el que se sigue integrando: crece mientras la red está tranquila y vuelve al mínimo en cada cambio de estímulo.
+    step_h: f64,
+    /// El subpaso con que arrancó la última vez la respuesta a un cambio de estímulo (lo que la red pedía): las siguientes respuestas parten de él.
+    h_event: f64,
+    /// Cuántas veces se resolvió la red (un subpaso de integración cada una): mide el coste.
+    pub substeps: u64,
+    warn_seen: usize,
     cap_v: Vec<f64>,
     pin_cap_v: Vec<f64>,
     volts: Vec<f64>,
@@ -401,13 +429,135 @@ impl CircuitSim {
         v[..v.partition_point(|e| e.0 <= t)].last().and_then(|e| e.1)
     }
 
-    /// Avanza el chip un paso resolviendo antes el circuito. Devuelve los ciclos que pasaron.
-    pub fn step(&mut self) -> u32 {
-        let t = self.sys.cpu.time;
+    /// Las horas, dentro de `(a, b)`, en las que cambia un estímulo de la red: un driver del chip (puerto, EUSART, PWM...), un escalón de carga o un contacto que rebota.
+    fn stimulus_times(&self, a: SimTime, b: SimTime) -> Vec<SimTime> {
+        let mut v: Vec<SimTime> = Vec::new();
+        for p in &self.pins {
+            if let Some(w) = self.sys.lines.pin_out.get(pin_index(p.port, p.bit)) {
+                v.extend(w.iter().map(|e| e.0).filter(|t| *t >= a && *t < b));
+            }
+        }
+        for p in &self.parts {
+            match p {
+                Part::Load { steps, .. } => v.extend(steps.iter().map(|s| s.0).filter(|t| *t >= a && *t < b)),
+                // una rampa a trozos cambia de pendiente en cada punto: un pulso de unos ns entre dos puntos no puede quedar dentro de un paso
+                Part::Supply { ramp: Some(r), .. } => v.extend(r.iter().map(|s| s.0).filter(|t| *t >= a && *t < b)),
+                _ => {}
+            }
+        }
+        for (_, _, times) in &self.bounces {
+            v.extend(times.iter().copied().filter(|t| *t >= a && *t < b));
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Integra la red de `a` a `b`: los estímulos que cambian dentro parten el tramo, y cada trozo se avanza con un paso que deja el cambio de las tensiones de condensador en
+    /// `DV_TARGET` (corto mientras algo cambia deprisa, el trozo entero cuando la red está tranquila). El tiempo eléctrico sale del reloj de la red, no del ciclo del procesador.
+    fn slice(&mut self, a: SimTime, b: SimTime) {
+        if b <= a {
+            return;
+        }
         let running = !self.sys.in_reset();
+        let mut cuts = self.stimulus_times(a, b);
+        // un estímulo que cambia justo al empezar el tramo también arranca una respuesta nueva
+        let event_at_start = cuts.first() == Some(&a);
+        cuts.retain(|t| *t > a);
+        cuts.push(b);
+        let mut s = a;
+        let mut count = 0u32;
+        let mut fresh = event_at_start;
+        if fresh {
+            self.step_h = self.h_event;
+        }
+        for (i, e) in cuts.into_iter().enumerate() {
+            if i > 0 {
+                // un estímulo cambió en `s`: lo que pase después es nuevo; se parte del paso que pidió la última respuesta
+                self.step_h = self.h_event;
+                fresh = true;
+            }
+            while s < e {
+                let left = (e.ps() - s.ps()) as f64 * 1e-12;
+                count += 1;
+                let h = if count > MAX_SUBSTEPS { left } else { self.step_h.min(left).max(H_MIN_S.min(left)) };
+                let next = if h >= left { e } else { s.plus_ps((h * 1e12).round().max(1.0) as u64) };
+                let hs = (next.ps() - s.ps()) as f64 * 1e-12;
+                let dv = self.solve_at(s, next, running);
+                // el cambio por segundo de lo más rápido que hay en la red decide el paso siguiente (a lo sumo el doble del actual)
+                let rate = dv / hs.max(1e-12);
+                let want = if rate > 0.0 { DV_TARGET / rate } else { f64::INFINITY };
+                if fresh {
+                    // lo que pidió la red al responder al cambio: la próxima respuesta empieza ahí en vez de volver a bajar desde el mínimo
+                    self.h_event = want.clamp(H_MIN_S, 1e-6);
+                    fresh = false;
+                }
+                self.step_h = want.min(4.0 * hs).max(H_MIN_S);
+                s = next;
+            }
+        }
+        self.last_t = Some(b);
+        self.report_supply_events();
+    }
+
+    /// Resuelve la red hasta la hora actual del chip, si queda algo por resolver.
+    fn catch_up(&mut self) {
+        if let Some(last) = self.last_t {
+            let now = self.sys.cpu.time;
+            self.slice(last, now);
+        }
+    }
+
+    /// Avanza el chip un paso. La red se resuelve ciclo a ciclo **antes** de que los periféricos vivan ese ciclo, con los flancos de cada pin a su hora real dentro de él.
+    /// Devuelve los ciclos que pasaron.
+    pub fn step(&mut self) -> u32 {
+        if self.last_t.is_none() {
+            // el primer cálculo: un instante, para que el chip vea una red cargada solo desde cero
+            let a = self.sys.cpu.time;
+            let running = !self.sys.in_reset();
+            self.step_h = H_MIN_S;
+            self.solve_at(a, a.plus_ps(1_000), running);
+            self.last_t = Some(a.plus_ps(1_000));
+            self.report_supply_events();
+        }
+        let cyc = match self.sys.step_pre() {
+            StepPhase::Done(c) => c,
+            StepPhase::Exec(mut plan) => {
+                for i in 1..=plan.cyc {
+                    let end = self.sys.next_cycle_end(&plan);
+                    let from = self.last_t.unwrap_or(end);
+                    self.slice(from, end);
+                    self.sys.step_cycle(&mut plan, i);
+                }
+                self.sys.step_post(plan)
+            }
+        };
+        self.catch_up();
+        self.forward_clock_warnings();
+        cyc
+    }
+
+    /// Los avisos del chip sobre sus entradas de reloj (pulsos y periodos por debajo del mínimo en T0CKI/T1CKI) pasan a ser diagnósticos del montaje.
+    fn forward_clock_warnings(&mut self) {
+        while self.warn_seen < self.sys.warnings.len() {
+            let w = self.sys.warnings[self.warn_seen].clone();
+            self.warn_seen += 1;
+            if let Some(name) = ["T0CKI", "T1CKI"].into_iter().find(|n| w.starts_with(n)) {
+                let net = self.pins.iter().find(|p| p.name.contains(if name == "T0CKI" { "RA4" } else { "RC0" })).map(|p| p.net);
+                let what = if w.contains("periodo") { "periodo" } else { "ancho" };
+                self.report(self.sys.cpu.time, DiagKind::ClockPulse, format!("PIC {name} {what}"), net, w);
+            }
+        }
+    }
+
+    /// Resuelve la red en el tramo `(a, b]` con los estímulos (drivers del chip, cargas, pulsadores) que valen en `a`, y la integra con Euler implícito de paso `b - a`. Publica
+    /// los cruces de umbral de cada pin con su hora interpolada dentro del tramo. Devuelve lo que más cambió una tensión de condensador (V): con eso `slice` elige el paso.
+    fn solve_at(&mut self, a: SimTime, b: SimTime, running: bool) -> f64 {
+        self.substeps += 1;
+        let t = b;
+        let ts = a;
         let vdd_node = self.vdd.0;
-        let dt = self.last_t.map_or(1e-9, |l| (t.ps().saturating_sub(l.ps()) as f64 * 1e-12).max(1e-9));
-        self.last_t = Some(t);
+        let dt = (b.ps().saturating_sub(a.ps()) as f64 * 1e-12).max(1e-9);
         let n_esr = self.parts.iter().filter(|p| matches!(p, Part::Capacitor { esr, .. } if *esr > 0.0)).count();
         let mut net = Net::new(self.nets.len() - 1 + n_esr);
         // los condensadores: Euler implícito (conductancia C/dt en paralelo con una fuente de corriente que recuerda la tensión anterior)
@@ -432,7 +582,7 @@ impl CircuitSim {
                     idx_led.push((i, name.clone(), *max_a));
                 }
                 Part::Button { a, b, on_ohms, name } => {
-                    if self.button_closed(name) {
+                    if self.button_closed(name, ts) {
                         net.add(Element::Resistor { a: a.0, b: b.0, ohms: *on_ohms });
                     }
                 }
@@ -458,7 +608,7 @@ impl CircuitSim {
                 }
                 Part::RailLimit { .. } => {}
                 Part::Load { net: n, steps, .. } => {
-                    let amps = steps.iter().take_while(|s| s.0 <= t).last().map_or(0.0, |s| s.1);
+                    let amps = steps.iter().take_while(|s| s.0 <= ts).last().map_or(0.0, |s| s.1);
                     if amps > 0.0 {
                         loads.push((net.add(Element::Current { node: n.0, amps: -amps }), n.0, amps));
                     }
@@ -492,7 +642,7 @@ impl CircuitSim {
             let skip_driver = self.is_i2c_net(p.net);
             let mut driver = None;
             if running && !skip_driver {
-                match self.driven(p.port, p.bit, t) {
+                match self.driven(p.port, p.bit, ts) {
                     Some(hi) => {
                         let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8));
                         let (a, b) = if hi { (vdd_node, n) } else { (n, 0) };
@@ -549,13 +699,21 @@ impl CircuitSim {
             }
         }
         self.volts = v.clone();
+        let mut max_dv = 0.0f64;
         for (k, &(x, b)) in caps.iter().enumerate() {
             if self.cap_v.len() <= k {
                 self.cap_v.resize(k + 1, 0.0);
             }
-            self.cap_v[k] = at(x) - at(b);
+            let new = at(x) - at(b);
+            max_dv = max_dv.max((new - self.cap_v[k]).abs());
+            self.cap_v[k] = new;
         }
-        self.pin_cap_v = self.pins.iter().map(|p| at(p.net.0)).collect();
+        let prev_pin_v = std::mem::replace(&mut self.pin_cap_v, self.pins.iter().map(|p| at(p.net.0)).collect());
+        for (k, p) in self.pins.iter().enumerate() {
+            if !self.is_i2c_net(p.net) {
+                max_dv = max_dv.max((self.pin_cap_v[k] - prev_pin_v.get(k).copied().unwrap_or(0.0)).abs());
+            }
+        }
         self.vdd_volts = vdd_v;
         self.sys.feed_vdd(vdd_v);
         // los niveles que lee el chip en sus entradas
@@ -571,11 +729,11 @@ impl CircuitSim {
             if self.is_i2c_net(p.net) {
                 continue;
             }
-            let drives = running && self.driven(p.port, p.bit, t).is_some();
+            let drives = running && self.driven(p.port, p.bit, ts).is_some();
             let (pi, bi) = (usize::from(p.port as u8 - b'A').min(4), usize::from(p.bit & 7));
             if drives {
                 if self.driven_ext[k] {
-                    self.sys.lines.drive_pin(p.port, p.bit, t, None);
+                    self.sys.lines.drive_pin(p.port, p.bit, ts.plus_ps(1), None);
                     self.driven_ext[k] = false;
                 }
                 // una salida lee la tensión que tiene de verdad (cargada o enfrentada a otra, no el latch)
@@ -623,16 +781,29 @@ impl CircuitSim {
                 let net_id = p.net;
                 self.report(t, DiagKind::FloatingInput, comp, Some(net_id), format!("la red {} no tiene resistencia, fuente ni pull-up: el pin flota y lee ruido", self.net_name(net_id)));
             }
+            // la hora del cruce: interpolada entre la tensión que el pin tenía al empezar el tramo y la que tiene al acabar, contra el umbral que cruza
+            let v0 = prev_pin_v.get(k).copied().unwrap_or(0.0);
+            let cross = |buf: Option<Buffer>, rising: bool| -> SimTime {
+                match (attached, buf) {
+                    (false, Some(bf)) => {
+                        let (vil, vih) = PinSpec::thresholds(bf, vdd_v.max(0.1));
+                        cross_time(a, b, v0, at(p.net.0), if rising { vih } else { vil })
+                    }
+                    _ => b,
+                }
+            };
             if !self.driven_ext[k] || level != self.last_level[k] {
-                // 1 ps dentro del paso: un flanco justo en su comienzo ya quedó atrás para quien vigila los flancos de (inicio, fin]
-                self.sys.lines.drive_pin(p.port, p.bit, t.plus_ps(1), Some(level));
+                // al menos 1 ps después del comienzo del tramo: un flanco justo en su comienzo ya quedó atrás para quien vigila los flancos de (inicio, fin]
+                let when = if self.driven_ext[k] { cross(p.buffer, level) } else { ts.plus_ps(1) };
+                self.sys.lines.drive_pin(p.port, p.bit, when, Some(level));
                 self.driven_ext[k] = true;
             }
             // las funciones de entrada de periférico con otro buffer (INT, T0CKI...) ven el nivel con sus propios umbrales
             if let Some(pb) = p.periph {
                 let lvl = if attached { level } else { PinSpec::read(pb, vdd_v.max(0.1), at(p.net.0), self.last_periph[k].unwrap_or(false)).as_bool() };
                 if self.last_periph[k] != Some(lvl) {
-                    self.sys.lines.drive_pin_periph(p.port, p.bit, t.plus_ps(1), Some(lvl));
+                    let when = if self.last_periph[k].is_some() { cross(Some(pb), lvl) } else { ts.plus_ps(1) };
+                    self.sys.lines.drive_pin_periph(p.port, p.bit, when, Some(lvl));
                 }
                 self.last_periph[k] = Some(lvl);
             }
@@ -650,7 +821,7 @@ impl CircuitSim {
                 e[i].r_up = (rth < 1e6).then_some(rth);
                 e[i].farads = self.i2c_farads[i];
             }
-            self.sys.lines.i2c.set_electrical(t, e);
+            self.sys.lines.i2c.set_electrical(ts, e);
             self.i2c_elec = Some(e);
             if running {
                 // cada dispositivo contra sus propios umbrales y su propia exigencia de retención
@@ -717,7 +888,7 @@ impl CircuitSim {
         if running {
             for p in &self.pins {
                 if let Some(ch) = p.an {
-                    if self.driven(p.port, p.bit, t).is_none() {
+                    if self.driven(p.port, p.bit, ts).is_none() {
                         // en continua (los condensadores abiertos: su modelo transitorio no es una resistencia de la fuente)
                         let mut dc = net.clone();
                         for (i, e) in &open_caps {
@@ -733,7 +904,7 @@ impl CircuitSim {
         for p in &self.parts.clone() {
             match p {
                 // una salida a 0 V a la que un pin del chip está empujando es una contienda, no un módulo apagado alimentado al revés
-                Part::Supply { name, net: n, volts, ohms, ramp: None } if *volts < 0.2 && at(n.0) > 1.0 && (*ohms >= 1_000.0 || !self.pins.iter().any(|p| p.net == *n && running && self.driven(p.port, p.bit, t).is_some())) => {
+                Part::Supply { name, net: n, volts, ohms, ramp: None } if *volts < 0.2 && at(n.0) > 1.0 && (*ohms >= 1_000.0 || !self.pins.iter().any(|p| p.net == *n && running && self.driven(p.port, p.bit, ts).is_some())) => {
                     self.report(t, DiagKind::ReversePower, name.clone(), Some(*n), format!("{name} está apagada (0 V) y su red {} está a {:.2} V: le llega tensión por un diodo de protección de otro pin", self.net_name(*n), at(n.0)));
                 }
                 Part::RailLimit { name, net: n, rail, margin } if at(n.0) > at(rail.0) + margin => {
@@ -758,6 +929,8 @@ impl CircuitSim {
             // (hacia VDD = entra al pin desde fuera = corriente de pin negativa)
             let diode_in = net.current(e.clamp_hi, &v) - net.current(e.clamp_lo, &v);
             let amps = amps - diode_in;
+            // lo que carga o descarga la capacidad del propio pin no sale del pin: se queda dentro del chip (y el límite del datasheet es de corriente sostenida)
+            let amps = if self.is_i2c_net(p.net) { amps } else { amps - self.pin.cap_f() / dt * (at(p.net.0) - prev_pin_v.get(k).copied().unwrap_or(0.0)) };
             if let Some((_, hi)) = e.driver {
                 sources.push((p.net, if hi { vdd_v } else { 0.0 }));
             }
@@ -819,8 +992,12 @@ impl CircuitSim {
                 self.report(t, DiagKind::LedOverCurrent, name.clone(), None, format!("{name}: {:.1} mA contra un máximo de {:.1} mA (sin resistencia limitadora suficiente)", amps * 1e3, max * 1e3));
             }
         }
-        let cyc = self.sys.step();
-        // alimentación: lo que pasó este paso
+        max_dv
+    }
+
+    /// Anota lo que la alimentación del chip hizo (brown-out, pérdida, arranque) desde la última vez.
+    fn report_supply_events(&mut self) {
+        let vdd_v = self.vdd_volts;
         while self.events_seen < self.sys.supply_events.len() {
             let (et, e) = self.sys.supply_events[self.events_seen];
             self.events_seen += 1;
@@ -840,10 +1017,9 @@ impl CircuitSim {
                 }
             }
         }
-        cyc
     }
 
-    /// La tensión que tenía una red en el último paso.
+    /// La tensión de una red al final del último paso.
     pub fn net_volts(&self, name: &str) -> Option<f64> {
         if name.eq_ignore_ascii_case("GND") {
             return Some(0.0);
@@ -852,8 +1028,7 @@ impl CircuitSim {
         self.volts.get(i - 1).copied()
     }
 
-    fn button_closed(&self, name: &str) -> bool {
-        let now = self.sys.cpu.time;
+    fn button_closed(&self, name: &str, now: SimTime) -> bool {
         match self.bounces.iter().find(|b| b.0 == name) {
             // el rebote alterna el contacto en cada hora de la lista; tras la última queda en su estado final
             Some((_, from, times)) => {
@@ -870,7 +1045,7 @@ impl CircuitSim {
             Part::Supply { net, .. } => *net == n,
             Part::Resistor { a, b, .. } => *a == n || *b == n,
             Part::Led { anode, cathode, .. } => *anode == n || *cathode == n,
-            Part::Button { a, b, name, .. } => (*a == n || *b == n) && self.button_closed(name),
+            Part::Button { a, b, name, .. } => (*a == n || *b == n) && self.button_closed(name, self.sys.cpu.time),
             Part::Capacitor { .. } | Part::Load { .. } | Part::RailLimit { .. } => false,
         })
     }
@@ -878,7 +1053,7 @@ impl CircuitSim {
     /// Aprieta o suelta un pulsador con rebote: el contacto alterna `flips` veces (impar: acaba en el estado nuevo) en `span_us` microsegundos desde ahora, en horas que salen de la
     /// semilla del montaje.
     pub fn press_bouncing(&mut self, name: &str, down: bool, flips: usize, span_us: u64) {
-        let from = self.button_closed(name);
+        let from = self.button_closed(name, self.sys.cpu.time);
         let flips = if (from != down) == (flips % 2 == 1) { flips } else { flips + 1 };
         let mut rng = Rng::stream(self.seed, 0xB0C ^ (self.sys.cpu.time.ps() / 1000));
         let now = self.sys.cpu.time;
@@ -897,6 +1072,11 @@ impl CircuitSim {
     /// La capacidad que cada pin de entrada pone en su red (F): la del datasheet con la variación de este chip.
     pub fn pin_cap_f(&self) -> f64 {
         self.pin.cap_f()
+    }
+
+    /// La resistencia del driver de un pin de este chip con la salida en alto (o en bajo) a esa VDD.
+    pub fn pin_driver_ohms(&self, high: bool, vdd: f64) -> f64 {
+        self.pin.driver_ohms(high, vdd)
     }
 
     /// Aprieta o suelta un pulsador por su nombre.

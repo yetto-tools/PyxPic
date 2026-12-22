@@ -486,3 +486,32 @@ fn wue_with_abden_measures_the_character_after_the_break() {
     assert_eq!(sys.bus.peek(0x99), 26, "mide el 0x55, no la ruptura");
     assert_eq!(baudctl(&sys) & 3, 0);
 }
+
+#[test]
+fn a_byte_that_is_overwritten_in_txreg_before_it_leaves_never_reaches_the_pin() {
+    // A sale; B espera en TXREG con el registro de desplazamiento ocupado; C lo sustituye: B se pierde (y la trama de B, que ya estaba prevista, se retira)
+    let mut p = init(25, TX_ON_8N1, 0x80);
+    p.extend([movlw(0x41), movwf(TXREG), movlw(0x42), movwf(TXREG), movlw(0x43), movwf(TXREG)]);
+    let p = with_tail(p, 5000);
+    let mut sys = system(&p);
+    let t = ms(&sys, 4.0);
+    run_until(&mut sys, t);
+    assert_eq!(sys.lines.decode_tx(BIT_9600_PS, false), vec![(0x41, false), (0x43, false)]);
+    assert_eq!(sys.lines.tx_log.len(), 2, "{:?}", sys.lines.tx_log);
+    // C sigue a A como si B no hubiera existido: el registro de desplazamiento no se queda ocupado con la trama retirada
+    let gap = (sys.lines.tx_log[1].2 .0 - sys.lines.tx_log[0].2 .0) as f64 / BIT_9600_PS;
+    assert!((gap - 10.0).abs() < 0.1, "C empieza {gap} bits después de A");
+    assert!(sys.warnings.iter().any(|w| w.contains("se pierde un byte")), "{:?}", sys.warnings);
+}
+
+#[test]
+fn clearing_spen_before_a_waiting_byte_starts_cancels_its_frame() {
+    let mut p = init(25, TX_ON_8N1, 0x80);
+    // A sale; B espera; SPEN = 0 antes de que B empiece (BCF RCSTA,7 = 0x1398)
+    p.extend([movlw(0x41), movwf(TXREG), movlw(0x42), movwf(TXREG), 0x1398]);
+    let p = with_tail(p, 5000);
+    let mut sys = system(&p);
+    let t = ms(&sys, 4.0);
+    run_until(&mut sys, t);
+    assert_eq!(sys.lines.decode_tx(BIT_9600_PS, false), vec![(0x41, false)]);
+}

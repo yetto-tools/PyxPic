@@ -127,7 +127,14 @@ impl Peripheral for Timer0 {
 
     fn tick(&mut self, cx: &mut TickCx) {
         let external = bit_value(cx.bus, "T0CS") != Some(false);
-        let (up, down) = self.t0cki.poll(cx);
+        let div = if bit_value(cx.bus, "PSA") == Some(false) {
+            let ps = (0..3).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("PS{i}")).unwrap_or(false) as u32) << i);
+            2u32 << ps
+        } else {
+            1
+        };
+        let limits = external.then(|| crate::extclk::PulseLimits::t0cki(cx.tcy_ps, div));
+        let (up, down) = self.t0cki.poll(cx, limits);
         // cuántos incrementos del preescalador pide este ciclo: uno por ciclo con reloj interno; uno por flanco elegido con T0CKI
         let ticks = if external {
             if bit_value(cx.bus, "T0SE") == Some(true) {
@@ -143,12 +150,6 @@ impl Peripheral for Timer0 {
             self.inhibit -= 1;
             return;
         }
-        let div = if bit_value(cx.bus, "PSA") == Some(false) {
-            let ps = (0..3).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("PS{i}")).unwrap_or(false) as u32) << i);
-            2u32 << ps
-        } else {
-            1
-        };
         for _ in 0..ticks {
             self.pre += 1;
             if self.pre >= div {
@@ -189,13 +190,14 @@ impl Timer1 {
 impl Timer1 {
     fn count(&mut self, cx: &mut TickCx, asleep: bool) {
         let external = bit_value(cx.bus, "TMR1CS") == Some(true);
-        let (up, _) = self.t1cki.poll(cx);
+        let ps = (0..2).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("T1CKPS{i}")).unwrap_or(false) as u32) << i);
+        let limits = (external && bit_value(cx.bus, "TMR1ON") == Some(true)).then(|| crate::extclk::PulseLimits::t1cki(cx.tcy_ps, 1 << ps, bit_value(cx.bus, "T1SYNC") == Some(true)));
+        let (up, _) = self.t1cki.poll(cx, limits);
         // dormido solo cuenta el reloj externo asíncrono (T1SYNC = 1): el interno y el sincronizado se paran
         if bit_value(cx.bus, "TMR1ON") != Some(true) || (asleep && !(external && bit_value(cx.bus, "T1SYNC") == Some(true))) {
             return;
         }
         let ticks = if external { up } else { 1 };
-        let ps = (0..2).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("T1CKPS{i}")).unwrap_or(false) as u32) << i);
         for _ in 0..ticks {
             self.pre += 1;
             if self.pre >= 1 << ps {

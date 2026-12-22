@@ -51,14 +51,12 @@ fn base(ch: &Chip) -> (CircuitBuilder<'_>, NetId) {
     (b, vdd)
 }
 
-/// Avanza hasta pasar de `us` microsegundos y devuelve la hora (s) a la que **empezó** el último paso: `net_volts` es la tensión resuelta al comienzo de ese paso.
+/// Avanza hasta pasar de `us` microsegundos y devuelve la hora (s) del chip: `net_volts` es la tensión de la red a esa hora (la red se resuelve hasta el final de cada ciclo).
 fn run_to(c: &mut CircuitSim, us: u64) -> f64 {
-    let mut start = c.sys.cpu.time.ps();
     while c.sys.cpu.time.ps() < us * US {
-        start = c.sys.cpu.time.ps();
         c.step();
     }
-    start as f64 * 1e-12
+    c.sys.cpu.time.ps() as f64 * 1e-12
 }
 
 // ------------------------------------------------------------------------------------------------ flancos RC contra la frecuencia
@@ -80,19 +78,15 @@ fn rc_error(ch: &Chip, hz: u64) -> (f64, f64) {
 }
 
 #[test]
-fn an_rc_edge_has_the_same_shape_in_real_time_at_every_clock_and_the_integration_error_shrinks_with_the_step() {
+fn an_rc_edge_follows_the_analytic_solution_within_one_percent_at_every_clock() {
     let ch = chip();
     let errs: Vec<f64> = FREQS.iter().map(|&f| rc_error(&ch, f).0).collect();
-    // Euler implícito con un paso por instrucción (el GOTO de la prueba tarda 2 ciclos): a 1 MHz el paso es de 8 µs contra τ = 10,5 µs y el error llega a un 9 %; a 20 MHz (0,4 µs) es
-    // despreciable. Esa diferencia **es** la limitación de L51 que motiva la resolución temporal adaptativa: la prueba la acota, no la da por buena.
-    assert!(errs[0] < 0.12, "1 MHz: {:.4}", errs[0]);
-    assert!(errs[0] > 0.03, "a 1 MHz el error de integración es real y medible: {:.4}", errs[0]);
-    assert!(errs[4] < 0.005, "20 MHz: {:.5}", errs[4]);
-    for w in errs.windows(2) {
-        assert!(w[1] < w[0], "el error baja al subir la frecuencia: {errs:?}");
+    // el tiempo eléctrico es el de la red, no el del ciclo de instrucción: la misma curva a 1 MHz (ciclos de 4 µs, GOTO de 8 µs) que a 20 MHz
+    for (f, e) in FREQS.iter().zip(&errs) {
+        assert!(*e < 0.01, "{f} Hz: error {e:.5} contra la solución analítica");
     }
-    // y es un error real del paso, no del reloj: a 1 MHz es claramente mayor que a 4 MHz
-    assert!(errs[0] > 2.0 * errs[1], "{errs:?}");
+    let (lo, hi) = (errs.iter().cloned().fold(f64::MAX, f64::min), errs.iter().cloned().fold(f64::MIN, f64::max));
+    assert!(hi - lo < 0.005, "el error no depende de la frecuencia: {errs:?}");
 }
 
 #[test]
@@ -109,7 +103,7 @@ fn the_capacitance_of_a_pin_alone_shapes_a_megaohm_edge_at_every_clock() {
         let tau = 1_000_000.0 * c.pin_cap_f();
         let exact = 5.0 * (1.0 - (-t / tau).exp());
         let got = c.net_volts("N").unwrap();
-        assert!((got - exact).abs() / exact < 0.08, "{hz} Hz: {got} contra {exact} (τ = {:.1} µs)", tau * 1e6);
+        assert!((got - exact).abs() / exact < 0.01, "{hz} Hz: {got} contra {exact} (τ = {:.1} µs)", tau * 1e6);
         // sin la capacidad del pin la red saltaría a 5 V de golpe
         assert!(got < 0.98 * 5.0 && got > 0.2, "{hz} Hz: {got}");
     }
@@ -215,6 +209,52 @@ fn a_pin_edge_published_exactly_at_a_step_start_is_already_in_that_steps_network
         assert_eq!(c.sys.cpu.time, start, "{hz} Hz: el flanco cae en un límite de paso ({start:?})");
         c.step();
         assert!(c.net_volts("TX_NET").unwrap() > 4.0, "{hz} Hz: la red del paso que empieza con el flanco ya lo ve: {:?}", c.net_volts("TX_NET"));
+    }
+}
+
+/// Lo mismo, con NOP tras la escritura de TXREG para que cada paso sea un ciclo.
+fn tx_nops(ch: &Chip, hz: u64) -> CircuitSim {
+    let (mut b, vdd) = base(ch);
+    let line = b.net("TX_NET");
+    b.add(r("R_PU", vdd, line, 100_000.0));
+    let mut p = SEND.to_vec();
+    p.pop();
+    let n = p.len() as u16 + 2 + 400;
+    p.extend([0x3055, 0x0099]);
+    p.extend(std::iter::repeat(0x0000).take(400));
+    p.push(0x2800 | n);
+    b.pic_pin("RC6", line).unwrap().program(words(&p));
+    let mut c = b.build().unwrap();
+    c.sys.set_clock_hz(hz);
+    c
+}
+
+#[test]
+fn the_first_tx_bit_reaches_the_network_in_the_cycle_it_starts_and_not_a_step_later() {
+    let ch = chip();
+    let idx = pyxpic_sim::lines::pin_index('C', 6);
+    for hz in FREQS {
+        let mut c = tx_nops(&ch, hz);
+        let tcy = c.sys.tcy_ps();
+        let mut seen_edge: Option<SimTime> = None;
+        let mut low_at: Option<SimTime> = None;
+        for _ in 0..4000 {
+            c.step();
+            if seen_edge.is_none() {
+                seen_edge = c.sys.lines.pin_out[idx].iter().find(|e| e.1 == Some(false)).map(|e| e.0);
+            }
+            if let (Some(e), None) = (seen_edge, low_at) {
+                if c.sys.cpu.time > e && c.net_volts("TX_NET").unwrap() < 1.0 {
+                    low_at = Some(c.sys.cpu.time);
+                }
+            }
+            if low_at.is_some() {
+                break;
+            }
+        }
+        let (e, low) = (seen_edge.expect("el bit de inicio"), low_at.expect("la red baja"));
+        // la red resuelve cada ciclo antes de que el periférico lo viva: el ciclo que contiene el flanco ya termina con la línea abajo 
+        assert!(low.ps() - e.ps() <= tcy, "{hz} Hz: el flanco es de {e:?} y la red lo ve en {low:?} ({} ciclos)", (low.ps() - e.ps()) / tcy);
     }
 }
 

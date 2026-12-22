@@ -49,6 +49,9 @@ struct Pending {
     bit9: bool,
     /// Primer instante en que puede empezar: el fin del ciclo de la instrucción que escribió `TXREG`.
     earliest: SimTime,
+    /// La hora de inicio de la trama ya publicada en el pin (se publica en cuanto se conoce, no cuando termina la transferencia a TSR: el pin cambia a su hora, sin retraso)
+    /// y el fin del registro de desplazamiento que tenía antes, por si el byte se pierde por una segunda escritura.
+    sched: Option<(SimTime, Option<SimTime>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -253,7 +256,8 @@ impl Eusart {
 
     fn schedule_tx(&mut self, cx: &mut TickCx, start: SimTime, p: Pending) {
         let bit_ps = self.bit_ps(cx);
-        if self.sendb.is_some_and(|b| Self::bit(cx.bus, b)) {
+        // (con una ruptura ya en marcha SENDB lo mantiene el hardware hasta su parada: el carácter siguiente, aunque se publique antes, no es otra ruptura)
+        if self.brk_end.is_none() && self.sendb.is_some_and(|b| Self::bit(cx.bus, b)) {
             // carácter de ruptura: inicio y 12 ceros (13 bits en 0), y la parada; el valor de TXREG se ignora
             let rise = SimTime(start.0 + (13.0 * bit_ps).round() as u64);
             for (t, l) in [(start, false), (rise, true)] {
@@ -637,15 +641,24 @@ impl Eusart {
                     if !spen || !Self::bit(cx.bus, self.txen) {
                         self.warn_once(cx, "TXREG escrito con el transmisor apagado (TXEN o SPEN en 0): falta UART.start".into());
                     }
-                    if self.pending.is_some() {
+                    if let Some(old) = self.pending {
                         self.warn_once(cx, "TXREG escrito antes de que el byte anterior pasara al registro de desplazamiento: se pierde un byte (TXIF aún no era válido)".into());
+                        // la trama del byte perdido ya estaba publicada: se retira
+                        if let Some((start, prev)) = old.sched {
+                            cx.lines.retract_tx(start);
+                            self.tsr_end = prev;
+                        }
                     }
                     let nine = Self::bit(cx.bus, self.tx9);
-                    self.pending = Some(Pending { byte, nine, bit9: Self::bit(cx.bus, self.tx9d), earliest: Self::grid_up(cx.t_end, tcy, t) });
+                    self.pending = Some(Pending { byte, nine, bit9: Self::bit(cx.bus, self.tx9d), earliest: Self::grid_up(cx.t_end, tcy, t), sched: None });
                 }
             }
         }
         if !spen {
+            // lo que aún no había empezado a salir por el pin no sale
+            if let Some((start, _)) = self.pending.and_then(|p| p.sched).filter(|s| s.0 > cx.t_end) {
+                cx.lines.retract_tx(start);
+            }
             // SPEN = 0 reinicia el EUSART (12.1.2.4/12.1.2.5): sin carácter pendiente, FIFO vacío y sin FERR ni OERR
             self.reset_state();
             for b in [self.ferr, self.oerr, self.rx9d, self.txif, self.rcif] {
@@ -671,13 +684,18 @@ impl Eusart {
                 Self::set(cx.bus, b, false); // el hardware borra SENDB al enviar la parada
             }
         }
-        if let Some(p) = self.pending {
-            let free = self.tsr_end.map(|e| Self::grid_up(cx.t_end, tcy, e)).unwrap_or(p.earliest);
-            let start = if free > p.earliest { free } else { p.earliest };
-            // la transferencia de TXREG al registro de desplazamiento dura un TCY (12.1.1.2): TXREG queda vacío (y TXIF sube) un ciclo después de que empieza la trama
-            if start.0 + tcy <= cx.t_end.0 {
-                self.pending = None;
+        if let Some(mut p) = self.pending {
+            if p.sched.is_none() {
+                let free = self.tsr_end.map(|e| Self::grid_up(cx.t_end, tcy, e)).unwrap_or(p.earliest);
+                let start = if free > p.earliest { free } else { p.earliest };
+                // el pin cambia a la hora de inicio de la trama aunque el periférico lo sepa un ciclo antes: se publica ya, para que el circuito lo vea a su hora
+                p.sched = Some((start, self.tsr_end));
+                self.pending = Some(p);
                 self.schedule_tx(cx, start, p);
+            }
+            // la transferencia de TXREG al registro de desplazamiento dura un TCY (12.1.1.2): TXREG queda vacío (y TXIF sube) un ciclo después de que empieza la trama
+            if p.sched.is_some_and(|s| s.0 .0 + tcy <= cx.t_end.0) {
+                self.pending = None;
             }
         }
         let txen = Self::bit(cx.bus, self.txen);
