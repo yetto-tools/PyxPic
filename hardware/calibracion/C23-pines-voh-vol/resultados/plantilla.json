@@ -1,10 +1,13 @@
 {
   "example": true,
   "test": "C23",
+  "role": "calibration",
+  "sample": "ID del ejemplar (A, B, C para calibrar; D, E reservados para validar)",
   "chip": "PIC16F887-I/P (código de fecha)",
   "date": "AAAA-MM-DD",
   "temp_c": 25,
   "instrument": "DSO3D12 multímetro",
+  "u_volts": 0.005,
   "points": [
     {
       "level": "high",
@@ -13,5 +16,5 @@
       "vdd": 5.0
     }
   ],
-  "notes": ""
+  "notes": "role: calibration (ajusta el modelo) o validation (se evalúa sin ajustar). u_volts: incertidumbre expandida de v_pin en voltios (omitir si no se pudo estimar: el resultado será INCONCLUSIVE). Una muestra no puede tener los dos roles."
 }

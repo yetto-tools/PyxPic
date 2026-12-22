@@ -44,24 +44,31 @@ fn the_compiler_corpus_gives_the_same_cycles_and_ram_on_both_engines() {
     let (mut compared, mut rejected, mut unfinished) = (0, 0, 0);
     let mut diffs = Vec::new();
     let mut reasons: Vec<String> = Vec::new();
+    // el resultado de cada programa, para compararlo con `corpus/manifest.json`: una omisión nueva falla aunque se supere el mínimo global
+    let mut outcomes: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for f in &files {
+        let name = f.file_name().unwrap().to_string_lossy().to_string();
         let src = std::fs::read_to_string(f).unwrap();
         let r = analyze(&src, &TargetProfile::generic());
         let Some(p) = r.program else {
             rejected += 1;
-            reasons.push(format!("{}: frontend: {}", f.file_name().unwrap().to_string_lossy(), r.diagnostics.render(&src, "t.py").lines().next().unwrap_or("")));
+            let why = r.diagnostics.render(&src, "t.py").lines().next().unwrap_or("").to_string();
+            reasons.push(format!("{name}: frontend: {why}"));
+            outcomes.insert(name, format!("rejected: frontend: {why}"));
             continue;
         };
         let m = lower(&p);
         if verify(&m).is_err() {
             rejected += 1;
+            outcomes.insert(name, "rejected: verify".into());
             continue;
         }
         let c = match compile(&m, &Options::default()) {
             Ok(c) => c,
             Err(e) => {
                 rejected += 1;
-                reasons.push(format!("{}: codegen: {e}", f.file_name().unwrap().to_string_lossy()));
+                reasons.push(format!("{name}: codegen: {e}"));
+                outcomes.insert(name, format!("rejected: codegen: {e}"));
                 continue;
             }
         };
@@ -70,7 +77,7 @@ fn the_compiler_corpus_gives_the_same_cycles_and_ram_on_both_engines() {
         match (old, new) {
             (Some(o), Some(n)) => {
                 compared += 1;
-                let name = f.file_name().unwrap().to_string_lossy().to_string();
+                outcomes.insert(name.clone(), format!("compared: {} ciclos", o.0));
                 if o.0 != n.0 {
                     diffs.push(format!("{name}: ciclos viejo {} / nuevo {}", o.0, n.0));
                 } else if o.1 != n.1 {
@@ -78,7 +85,10 @@ fn the_compiler_corpus_gives_the_same_cycles_and_ram_on_both_engines() {
                     diffs.push(format!("{name}: RAM distinta en el byte {at} del GPR: viejo {:#04x} / nuevo {:#04x}", o.1[at], n.1[at]));
                 }
             }
-            (None, None) => unfinished += 1,
+            (None, None) => {
+                unfinished += 1;
+                outcomes.insert(name, "unfinished".into());
+            }
             (o, n) => diffs.push(format!("{}: termina en uno solo (viejo {}, nuevo {})", f.display(), o.is_some(), n.is_some())),
         }
     }
@@ -92,6 +102,25 @@ fn the_compiler_corpus_gives_the_same_cycles_and_ram_on_both_engines() {
             )
         );
     }
+    let manifest = dir.join("manifest.json");
+    let now = outcomes.iter().map(|(k, v)| format!("  {}: {}", serde_json::to_string(k).unwrap(), serde_json::to_string(v).unwrap())).collect::<Vec<_>>().join(",\n");
+    let now = format!("{{\n{now}\n}}\n");
+    if std::env::var("CORPUS_UPDATE").is_ok() {
+        std::fs::write(&manifest, &now).unwrap();
+    }
+    let want: std::collections::BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&manifest).expect("falta corpus/manifest.json (CORPUS_UPDATE=1 lo regenera; revisa el diff antes de aceptarlo)")).unwrap();
+    let mut changes: Vec<String> = Vec::new();
+    for (k, v) in &outcomes {
+        match want.get(k) {
+            None => changes.push(format!("{k}: programa nuevo sin entrada en el manifiesto ({v})")),
+            Some(w) if w != v => changes.push(format!("{k}: esperado «{w}», ahora «{v}»")),
+            _ => {}
+        }
+    }
+    for k in want.keys().filter(|k| !outcomes.contains_key(*k)) {
+        changes.push(format!("{k}: está en el manifiesto y ya no en el corpus"));
+    }
+    assert!(changes.is_empty(), "el corpus cambió respecto de su manifiesto (una omisión nueva no se tolera aunque se supere el mínimo):\n{}", changes.join("\n"));
     assert!(compared >= 70, "el corpus debe comparar al menos 70 programas ({compared})");
     assert!(diffs.is_empty(), "{} diferencias:\n{}", diffs.len(), diffs.join("\n"));
 }

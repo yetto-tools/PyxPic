@@ -1155,6 +1155,9 @@ impl CircuitSim {
             extra: Vec<(usize, bool)>,
             /// La resistencia con que el driver participa en la red (con la avería aplicada).
             r_driver: f64,
+            /// Los nodos entre los que está el driver y el factor de avería de su resistencia (para recalcularla con una curva medida).
+            ends: (usize, usize),
+            r_factor: f64,
         }
         let mut elems: Vec<PinElems> = Vec::new();
         for p in &self.pins {
@@ -1184,6 +1187,7 @@ impl CircuitSim {
             let faults: &[crate::damage::PinFault] = pin_faults.get(elems.len()).map_or(&[], |f| f.as_slice());
             let mut driver_open = false;
             let mut r_driver = 0.0;
+            let mut ends = (0, 0);
             let mut r_factor = 1.0;
             let (mut hi_open, mut hi_short, mut lo_open, mut lo_short) = (false, None, false, None);
             let mut extra: Vec<(usize, bool)> = Vec::new();
@@ -1206,10 +1210,11 @@ impl CircuitSim {
                 match self.driven(p.port, p.bit, ts) {
                     Some(_) if driver_open => {}
                     Some(hi) => {
-                        let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8)) * r_factor;
+                        let r = self.pin.driver_ohms_at(hi, vdd_guess.max(1.8), 0.0) * r_factor;
                         r_driver = r;
                         let (a, b) = if hi { (vdd_node, n) } else { (n, 0) };
                         driver = Some((net.add(Element::Resistor { a, b, ohms: r }), hi));
+                        ends = (a, b);
                     }
                     None => {
                         if self.sys.lines.weak_pullup[usize::from(p.port as u8 - b'A').min(4)][usize::from(p.bit & 7)] {
@@ -1239,7 +1244,7 @@ impl CircuitSim {
                 (true, None) => open(0, n),
                 _ => clamp(0, n),
             });
-            elems.push(PinElems { driver, clamp_hi, clamp_lo, extra, r_driver });
+            elems.push(PinElems { driver, clamp_hi, clamp_lo, extra, r_driver, ends, r_factor });
         }
         let mut solved = net.solve_dc();
         // una carga de corriente constante que hundiría su red por debajo de 1 V pasa a ser una resistencia (se resuelve otra vez)
@@ -1252,6 +1257,26 @@ impl CircuitSim {
                 }
             }
             if changed {
+                solved = net.solve_dc();
+            }
+        }
+        // con una curva medida el driver no es una resistencia fija: su resistencia es la secante V(I)/I de la serie a esa VDD en la corriente que resulta (punto fijo)
+        if self.pin.has_curves() {
+            for _ in 0..24 {
+                let Ok(v0) = &solved else { break };
+                let mut changed = false;
+                for e in elems.iter_mut() {
+                    let Some((i, hi)) = e.driver else { continue };
+                    let r = self.pin.driver_ohms_at(hi, vdd_guess.max(1.8), net.current(i, v0)) * e.r_factor;
+                    if (r - e.r_driver).abs() > 1e-9 * r.max(1.0) {
+                        net.set(i, Element::Resistor { a: e.ends.0, b: e.ends.1, ohms: r });
+                        e.r_driver = r;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
                 solved = net.solve_dc();
             }
         }
@@ -1343,6 +1368,21 @@ impl CircuitSim {
                 let lvl = PinSpec::read(p.buffer.unwrap_or(Buffer::Ttl), vdd_v.max(0.1), at(p.net.0), self.last_level[k]).as_bool();
                 self.sys.lines.sense[pi][bi] = Some(lvl);
                 self.last_level[k] = lvl;
+                // una salida que la carga deja entre VIL y VIH tampoco tiene lectura definida: el firmware que relee el puerto (o hace una lectura-modificación-escritura) recibe un bit
+                // que el simulador no impone como verdad física
+                if let Some(bf) = p.buffer {
+                    let (vil, vih) = PinSpec::thresholds(bf, vdd_v.max(0.1));
+                    let v = at(p.net.0);
+                    if v > vil && v < vih {
+                        let since = *self.indet_since[k].get_or_insert(t);
+                        if t.ps() - since.ps() >= INDETERMINATE_REPORT_PS {
+                            let comp = format!("PIC {}", p.name);
+                            self.report(t, DiagKind::IndeterminateInput, comp, Some(p.net), format!("la salida de la red {} está a {v:.2} V, entre VIL = {vil:.2} V y VIH = {vih:.2} V del buffer {bf:?}: lo que lee el firmware al releer el pin no está definido (se conserva el nivel anterior)", self.net_name(p.net)));
+                        }
+                    } else {
+                        self.indet_since[k] = None;
+                    }
+                }
                 continue;
             }
             self.sys.lines.sense[pi][bi] = None;

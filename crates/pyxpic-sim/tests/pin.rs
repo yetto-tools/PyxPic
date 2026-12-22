@@ -88,17 +88,85 @@ fn a_missing_parameter_is_reported_by_name() {
     assert!(e.contains("dc.vol_v"), "{e}");
 }
 
+fn curve(x: &str, y: &str, pts: Vec<[f64; 2]>) -> pyxpic_device::Curve {
+    pyxpic_device::Curve { x: x.into(), y: y.into(), points: pts, conditions: None, cite: pyxpic_device::Cite { doc: "SINTÉTICO C23".into(), page: 1, table: None } }
+}
+
 #[test]
-fn a_measured_curve_replaces_the_thevenin_model() {
+fn a_measured_curve_replaces_the_thevenin_model_and_its_current_axis_is_in_the_unit_it_declares() {
+    // 4,9 kΩ y 2,4 kΩ de VDD = 5 V a RA0 dan 1 mA con 0,10 V y 2 mA con 0,20 V
+    for (unit, k) in [("A", 1.0), ("mA", 1e3)] {
+        let mut s = spec();
+        s.curves.insert("dc.vol_vs_iol@5.00V".into(), curve(unit, "V", vec![[1e-3 * k, 0.10], [2e-3 * k, 0.20]]));
+        let p = PinSpec::from_spec(&s).unwrap();
+        near(p.driver_volts(false, 5.0, 1.5e-3), 0.15); // interpolada, en amperios cualquiera que sea la unidad del archivo
+        near(p.driver_volts(false, 5.0, 2.0e-3), 0.20);
+        near(p.driver_volts(false, 5.0, 50e-3), 5.0); // más allá de lo medido, extrapolación con la pendiente del último tramo (100 Ω)
+        near(p.driver_volts(false, 5.0, 0.5e-3), 0.05); // bajo el primer punto, por el origen
+        near(p.driver_volts(false, 5.0, 0.0), 0.0);
+        near(p.driver_ohms_at(false, 5.0, 1.5e-3), 0.15 / 1.5e-3);
+    }
+}
+
+#[test]
+fn a_milliamp_label_with_amp_values_is_not_read_as_a_curve_of_1000_times_the_current() {
+    // el defecto histórico: la curva etiquetada mA con valores en A y consultada en A
     let mut s = spec();
-    let c = pyxpic_device::Curve { x: "mA".into(), y: "V".into(), points: vec![[0.0, 0.0], [10e-3, 0.30], [20e-3, 1.0]], conditions: None, cite: pyxpic_device::Cite { doc: "C23".into(), page: 1, table: None } };
-    s.curves.insert("dc.vol_vs_iol".into(), c);
+    s.curves.insert("dc.vol_vs_iol@5.00V".into(), curve("mA", "V", vec![[1.0, 0.1], [2.0, 0.2]]));
     let p = PinSpec::from_spec(&s).unwrap();
-    near(p.driver_volts(false, 5.0, 15e-3), 0.65); // interpolada
-    near(p.driver_volts(false, 5.0, 50e-3), 1.0); // más allá, el último punto
-    near(p.driver_volts(false, 5.0, 0.0), 0.0); // sin corriente, el primer punto
-    // VOH sigue con Thevenin
-    near(p.driver_volts(true, 4.5, 3.0e-3), 3.8);
+    near(p.driver_volts(false, 5.0, 1.5e-3), 0.15);
+    assert!(p.driver_volts(false, 5.0, 1.5) > 100.0, "1,5 A está 1000 veces más allá del último punto: es otra cosa, no 0,15 V");
+}
+
+#[test]
+fn curves_of_different_vdd_are_separate_series_and_never_mixed() {
+    let mut s = spec();
+    s.curves.insert("dc.vol_vs_iol@5.00V".into(), curve("A", "V", vec![[1e-3, 0.10], [2e-3, 0.20]]));
+    s.curves.insert("dc.vol_vs_iol@3.30V".into(), curve("A", "V", vec![[1e-3, 0.15], [2e-3, 0.30]]));
+    let p = PinSpec::from_spec(&s).unwrap();
+    near(p.driver_volts(false, 5.0, 1.5e-3), 0.15);
+    near(p.driver_volts(false, 3.3, 1.5e-3), 0.225);
+    near(p.driver_volts(false, 5.02, 1.5e-3), 0.15); // dentro de la tolerancia de la serie
+    // a 4 V no hay serie: modelo de Thevenin del datasheet (no se interpola entre 3,3 y 5)
+    near(p.driver_volts(false, 4.0, 1.5e-3), 1.5e-3 * p.driver_ohms(false, 4.0));
+    assert!(p.series(false, 4.0).is_none());
+}
+
+#[test]
+fn voh_is_a_drop_from_vdd_and_not_an_absolute_voltage() {
+    let mut s = spec();
+    s.curves.insert("dc.voh_vs_ioh@5.00V".into(), curve("A", "V_below_VDD", vec![[1e-3, 0.05], [3e-3, 0.15]]));
+    let p = PinSpec::from_spec(&s).unwrap();
+    near(p.driver_volts(true, 5.0, 2e-3), 5.0 - 0.10);
+    near(p.driver_volts(true, 5.0, -2e-3), 5.0 - 0.10); // el signo de la corriente no cambia la caída
+    // etiquetar la caída como tensión absoluta es un error de eje, no un dato
+    s.curves.insert("dc.voh_vs_ioh@5.00V".into(), curve("A", "V", vec![[1e-3, 4.95], [3e-3, 4.85]]));
+    assert!(PinSpec::from_spec(&s).unwrap_err().contains("V_below_VDD"));
+}
+
+#[test]
+fn malformed_curves_are_rejected_by_name() {
+    let bad = |key: &str, c: pyxpic_device::Curve| {
+        let mut s = spec();
+        s.curves.insert(key.into(), c);
+        PinSpec::from_spec(&s).unwrap_err()
+    };
+    let ok = vec![[1e-3, 0.1], [2e-3, 0.2]];
+    assert!(bad("dc.vol_vs_iol", curve("A", "V", ok.clone())).contains("VDD"), "sin VDD en el nombre");
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("mA (corriente que absorbe)", "V", ok.clone())).contains("ambigua"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("", "V", ok.clone())).contains("ambigua"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![])).contains("dos puntos"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[1e-3, 0.1]])).contains("dos puntos"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[1e-3, 0.1], [1e-3, 0.2]])).contains("crecer"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[2e-3, 0.1], [1e-3, 0.2]])).contains("crecer"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[1e-3, f64::NAN], [2e-3, 0.2]])).contains("no válido"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[0.0, 0.0], [2e-3, 0.2]])).contains("no válido"));
+    assert!(bad("dc.vol_vs_iol@5.00V", curve("A", "V", vec![[1e-3, -0.1], [2e-3, 0.2]])).contains("no válido"));
+    assert!(bad("dc.vol_vs_iol@x V", curve("A", "V", ok.clone())).contains("VDD"));
+    let mut s = spec();
+    s.curves.insert("dc.vol_vs_iol@5.00V".into(), curve("A", "V", ok.clone()));
+    s.curves.insert("dc.vol_vs_iol@5.01V".into(), curve("A", "V", ok));
+    assert!(PinSpec::from_spec(&s).unwrap_err().contains("otra serie"));
 }
 
 mod analog_input {
@@ -159,4 +227,30 @@ mod analog_input {
         assert_eq!(input_wave(Buffer::Ttl, 5.0, 1e-9, 1.4, &[step(0.0, 1.4, 1e3)])[0].1, Some(false));
         assert!(input_wave(Buffer::Ttl, 5.0, 1e-9, 0.0, &[]).is_empty());
     }
+}
+
+#[test]
+fn microamp_units_and_negative_currents_are_normalized() {
+    for unit in ["uA", "µA"] {
+        let mut s = spec();
+        s.curves.insert("dc.vol_vs_iol@5.00V".into(), curve(unit, "V", vec![[1000.0, 0.10], [2000.0, 0.20]]));
+        let p = PinSpec::from_spec(&s).unwrap();
+        near(p.driver_volts(false, 5.0, 1.5e-3), 0.15);
+    }
+    // la resistencia secante de VOH no depende del signo de la corriente (entrega = negativa en algunas convenciones)
+    let mut s = spec();
+    s.curves.insert("dc.voh_vs_ioh@5.00V".into(), curve("A", "V_below_VDD", vec![[1e-3, 0.05], [6e-3, 0.30]]));
+    let p = PinSpec::from_spec(&s).unwrap();
+    near(p.driver_ohms_at(true, 5.0, 2e-3), p.driver_ohms_at(true, 5.0, -2e-3));
+    near(p.driver_ohms_at(true, 5.0, -2e-3), 50.0);
+}
+
+#[test]
+fn the_secant_resistance_changes_along_a_curve_and_ignores_the_sign_of_the_current() {
+    let mut s = spec();
+    s.curves.insert("dc.voh_vs_ioh@5.00V".into(), curve("A", "V_below_VDD", vec![[1e-3, 0.05], [6e-3, 0.55]]));
+    let p = PinSpec::from_spec(&s).unwrap();
+    // a 3 mA: caída 0,05 + 0,1·(2 mA/1 mA)... pendiente de 100 Ω entre los puntos: 0,25 V → 83,33 Ω
+    near(p.driver_ohms_at(true, 5.0, 3e-3), 0.25 / 3e-3);
+    near(p.driver_ohms_at(true, 5.0, -3e-3), 0.25 / 3e-3);
 }

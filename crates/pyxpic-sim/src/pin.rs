@@ -52,6 +52,71 @@ pub struct Limit {
     pub cite: String,
 }
 
+/// Una serie medida de VOL o VOH a una VDD: puntos (corriente en A, tensión en V) ya normalizados, con la corriente creciente. La tensión de VOH es la **caída desde VDD**.
+#[derive(Clone, Debug)]
+pub struct Series {
+    pub vdd: f64,
+    pub points: Vec<[f64; 2]>,
+}
+
+impl Series {
+    /// La mayor corriente medida (A): por encima la tensión es una extrapolación lineal, no un dato.
+    pub fn max_amps(&self) -> f64 {
+        self.points[self.points.len() - 1][0]
+    }
+}
+
+/// Dos series se consideran de la misma VDD si difieren menos que esto (V). Entre series distintas no se interpola.
+pub const SERIES_VDD_TOL: f64 = 0.05;
+
+fn amps_factor(unit: &str) -> Result<f64, String> {
+    match unit {
+        "A" => Ok(1.0),
+        "mA" => Ok(1e-3),
+        "uA" | "µA" => Ok(1e-6),
+        other => Err(format!("unidad de corriente `{other}` ambigua o desconocida (se admiten exactamente A, mA y µA)")),
+    }
+}
+
+/// Lee las series de una curva `dc.vol_vs_iol@<VDD>V` o `dc.voh_vs_ioh@<VDD>V` y normaliza sus unidades a A y V (una sola vez, aquí).
+fn parse_series(spec: &ElectricalSpec, base: &str, high: bool) -> Result<Vec<Series>, String> {
+    let mut out: Vec<Series> = Vec::new();
+    for (key, c) in &spec.curves {
+        if !key.starts_with(base) {
+            continue;
+        }
+        let rest = &key[base.len()..];
+        let vdd: f64 = rest
+            .strip_prefix("@")
+            .and_then(|r| r.strip_suffix('V'))
+            .and_then(|r| r.parse().ok())
+            .filter(|v: &f64| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| format!("curva `{key}`: debe llevar su VDD en el nombre (`{base}@5.00V`): una serie sin condición no se usa"))?;
+        let k = amps_factor(&c.x).map_err(|e| format!("curva `{key}`: eje X: {e}"))?;
+        let want_y = if high { "V_below_VDD" } else { "V" };
+        if c.y != want_y {
+            return Err(format!("curva `{key}`: el eje Y debe ser `{want_y}` ({}), no `{}`", if high { "caída desde VDD" } else { "tensión del pin" }, c.y));
+        }
+        if c.points.len() < 2 {
+            return Err(format!("curva `{key}`: necesita al menos dos puntos"));
+        }
+        let pts: Vec<[f64; 2]> = c.points.iter().map(|p| [p[0] * k, p[1]]).collect();
+        for (i, p) in pts.iter().enumerate() {
+            if !p[0].is_finite() || !p[1].is_finite() || p[0] <= 0.0 || p[1] < 0.0 {
+                return Err(format!("curva `{key}`: punto {i} no válido ({}, {}): la corriente es positiva y finita y la tensión no es negativa", p[0], p[1]));
+            }
+            if i > 0 && p[0] <= pts[i - 1][0] {
+                return Err(format!("curva `{key}`: la corriente debe crecer estrictamente (puntos {} y {i})", i - 1));
+            }
+        }
+        if out.iter().any(|s| (s.vdd - vdd).abs() < SERIES_VDD_TOL) {
+            return Err(format!("curva `{key}`: ya hay otra serie a esa VDD"));
+        }
+        out.push(Series { vdd, points: pts });
+    }
+    Ok(out)
+}
+
 #[derive(Clone, Debug)]
 pub struct PinSpec {
     rol_ref: f64,
@@ -59,8 +124,8 @@ pub struct PinSpec {
     leak_a: f64,
     ipur_a: f64,
     cio_f: f64,
-    curve_vol: Option<Vec<[f64; 2]>>,
-    curve_voh: Option<Vec<[f64; 2]>>,
+    curve_vol: Vec<Series>,
+    curve_voh: Vec<Series>,
     pub sink_max_a: Limit,
     pub source_max_a: Limit,
     pub clamp_max_a: Limit,
@@ -72,9 +137,11 @@ fn cite_of(spec: &ElectricalSpec, key: &str) -> String {
     spec.param(key).map(|p| format!("{} p.{}{}", p.cite.doc, p.cite.page, p.cite.table.as_ref().map(|t| format!(" ({t})")).unwrap_or_default())).unwrap_or_else(|| key.to_string())
 }
 
+/// La curva pasa por el origen (sin corriente no hay caída). Más allá del último punto se **extrapola** con la pendiente (resistencia) del último tramo: quedarse en el último
+/// valor daría un driver de resistencia casi nula a corrientes enormes. Esa zona no está medida y `Series::max_amps` la delimita.
 fn interp(points: &[[f64; 2]], x: f64) -> f64 {
     if x <= points[0][0] {
-        return points[0][1];
+        return points[0][1] * x.max(0.0) / points[0][0];
     }
     for w in points.windows(2) {
         if x <= w[1][0] {
@@ -82,7 +149,9 @@ fn interp(points: &[[f64; 2]], x: f64) -> f64 {
             return w[0][1] + t * (w[1][1] - w[0][1]);
         }
     }
-    points[points.len() - 1][1]
+    let n = points.len();
+    let (a, b) = (points[n - 2], points[n - 1]);
+    b[1] + (x - b[0]) * (b[1] - a[1]) / (b[0] - a[0])
 }
 
 impl PinSpec {
@@ -95,15 +164,14 @@ impl PinSpec {
         let ipur = spec.param("dc.ipur_ua").and_then(|p| p.typ).unwrap_or(0.0) * 1e-6;
         let cio = spec.param("dc.cio_pf").and_then(|p| p.max).unwrap_or(0.0) * 1e-12;
         let limit = |key: &str| -> Result<Limit, String> { Ok(Limit { value: get(key, |p| p.max)?, cite: cite_of(spec, key) }) };
-        let curve = |key: &str| spec.curves.get(key).map(|c| c.points.clone());
         Ok(PinSpec {
             rol_ref: vol / IOL_TEST_A,
             roh_ref: drop / IOH_TEST_A,
             leak_a: leak,
             ipur_a: ipur,
             cio_f: cio,
-            curve_vol: curve("dc.vol_vs_iol"),
-            curve_voh: curve("dc.voh_vs_ioh"),
+            curve_vol: parse_series(spec, "dc.vol_vs_iol", false)?,
+            curve_voh: parse_series(spec, "dc.voh_vs_ioh", true)?,
             sink_max_a: Limit { value: limit("abs_max.pin_sink_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.pin_sink_ma") },
             source_max_a: Limit { value: limit("abs_max.pin_source_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.pin_source_ma") },
             clamp_max_a: Limit { value: limit("abs_max.iik_ma")?.value * 1e-3, cite: cite_of(spec, "abs_max.iik_ma") },
@@ -137,18 +205,39 @@ impl PinSpec {
 
     /// La tensión del pin con el driver en 1 (o 0) entregando (o absorbiendo) `amps`, sacada de la curva medida si el chip la trae y si no del equivalente de Thevenin.
     pub fn driver_volts(&self, high: bool, vdd: f64, amps: f64) -> f64 {
-        let curve = if high { &self.curve_voh } else { &self.curve_vol };
-        match curve {
-            Some(c) => {
-                let v = interp(c, amps.abs());
+        match self.series(high, vdd) {
+            Some(s) => {
+                let v = interp(&s.points, amps.abs());
                 if high {
-                    vdd - v.abs()
+                    vdd - v
                 } else {
-                    v.abs()
+                    v
                 }
             }
             None if high => vdd - amps * self.driver_ohms(true, vdd),
             None => amps * self.driver_ohms(false, vdd),
+        }
+    }
+
+    /// La serie medida a esta VDD (con tolerancia `SERIES_VDD_TOL`), si la hay. Sin ella el modelo es el de Thevenin del datasheet: no se mezclan ni se interpolan VDD.
+    pub fn series(&self, high: bool, vdd: f64) -> Option<&Series> {
+        let list = if high { &self.curve_voh } else { &self.curve_vol };
+        list.iter().find(|s| (s.vdd - vdd).abs() < SERIES_VDD_TOL)
+    }
+
+    /// ¿Hay alguna curva medida de este chip?
+    pub fn has_curves(&self) -> bool {
+        !self.curve_vol.is_empty() || !self.curve_voh.is_empty()
+    }
+
+    /// La resistencia con que el driver participa en la red cuando entrega o absorbe `amps`: la secante `V(I)/I` de la serie medida a esa VDD, o la de Thevenin.
+    pub fn driver_ohms_at(&self, high: bool, vdd: f64, amps: f64) -> f64 {
+        match self.series(high, vdd) {
+            Some(s) => {
+                let i = amps.abs().max(s.points[0][0] * 1e-3);
+                interp(&s.points, i) / i
+            }
+            None => self.driver_ohms(high, vdd),
         }
     }
 

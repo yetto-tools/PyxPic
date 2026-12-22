@@ -2,7 +2,8 @@
 //!
 //! Cada prueba de banco produce un archivo; este verificador lo **valida contra el datasheet** y contra lo que el simulador **supone**, y falla con un mensaje que dice qué
 //! corregir. Mientras no hay medidas (hoy) cada comprobación se verifica con datos sintéticos (para probar el propio verificador) y las pruebas sobre archivos reales
-//! imprimen «sin medidas» y pasan. En cuanto llega un archivo real se aplica solo.
+//! imprimen `NOT_MEASURED` y no prueban nada físico: que no haya datos **no es una validación**. El estado de cada experimento (y que haya cero validaciones físicas aprobadas)
+//! lo informa `pyxpic validate` (crate `pyxpic-validation`), con las pruebas que lo fijan. En cuanto llega un archivo real se aplica solo.
 
 use std::path::{Path, PathBuf};
 
@@ -129,7 +130,7 @@ fn c20_a_measured_latency_makes_the_simulator_wake_in_that_time() {
 fn c20_real_measurements_if_present() {
     let files = results("C20-lfintosc-arranque");
     if files.is_empty() {
-        eprintln!("C20: sin medidas (laguna L1 abierta: el arranque en frío del LFINTOSC sigue siendo un parámetro que falta)");
+        eprintln!("C20: NOT_MEASURED (laguna L1 abierta: el arranque en frío del LFINTOSC sigue siendo un parámetro que falta)");
     }
     for (path, r) in files {
         let l = c20_latencies(&r).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -193,7 +194,7 @@ fn c21_checker_requires_a_monotonic_curve() {
 fn c21_real_measurements_if_present() {
     let files = results("C21-osctune");
     if files.is_empty() {
-        eprintln!("C21: sin medidas (laguna L3 abierta: OSCTUNE no se modela)");
+        eprintln!("C21: NOT_MEASURED (laguna L3 abierta: OSCTUNE no se modela)");
     }
     for (p, r) in files {
         c21_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -234,7 +235,7 @@ fn c22_checker_flags_what_contradicts_the_simulators_assumption() {
 fn c22_real_measurements_if_present() {
     let files = results("C22-adc-sleep");
     if files.is_empty() {
-        eprintln!("C22: sin medidas (laguna L5b abierta: el estado de GO/DONE tras abortar por SLEEP no está en el datasheet)");
+        eprintln!("C22: NOT_MEASURED (laguna L5b abierta: el estado de GO/DONE tras abortar por SLEEP no está en el datasheet)");
     }
     for (p, r) in files {
         c22_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -248,16 +249,18 @@ fn c23_check(r: &Value) -> Result<(), String> {
         if !(-0.3..=vdd + 0.3).contains(&v) {
             return Err(format!("{v} V fuera de 0..VDD ({vdd} V): medida o montaje mal"));
         }
+        // D080 y D090 se midieron a VDD = 4,5 V (DS40001291H p.245): solo se aplican en la banda de 4,5 a 5,5 V de ese datasheet; a otra tensión no hay un límite que exigir
+        let in_spec_vdd = (4.5..=5.5).contains(&vdd);
         match p.get("level").and_then(Value::as_str) {
             Some("high") => {
                 let i = v / rl * 1e3; // mA que entrega
-                if i <= 3.0 && v < vdd - 0.7 {
+                if in_spec_vdd && i <= 3.0 && v < vdd - 0.7 {
                     return Err(format!("VOH = {v} V con {i:.1} mA y VDD = {vdd} V: el datasheet exige ≥ VDD − 0,7 V (D090)"));
                 }
             }
             Some("low") => {
                 let i = (vdd - v) / rl * 1e3; // mA que absorbe
-                if i <= 8.5 && v > 0.6 {
+                if in_spec_vdd && i <= 8.5 && v > 0.6 {
                     return Err(format!("VOL = {v} V con {i:.1} mA: el datasheet exige ≤ 0,6 V (D080)"));
                 }
             }
@@ -275,13 +278,16 @@ fn c23_checker_enforces_the_datasheet_points() {
     assert!(c23_check(&bad_high).unwrap_err().contains("D090"));
     let bad_low = json!({"points": [{"level":"low","r_ohm":1000.0,"v_pin":0.9,"vdd":5.0}]});
     assert!(c23_check(&bad_low).unwrap_err().contains("D080"));
+    // a 3,3 V el datasheet no da D080/D090: el mismo punto no es una violación
+    let low_vdd = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":2.4,"vdd":3.3}, {"level":"low","r_ohm":330.0,"v_pin":0.9,"vdd":3.3}]});
+    assert!(c23_check(&low_vdd).is_ok());
 }
 
 #[test]
 fn c23_real_measurements_if_present() {
     let files = results("C23-pines-voh-vol");
     if files.is_empty() {
-        eprintln!("C23: sin medidas (laguna L8 abierta: la curva VOH/VOL solo existe como dos puntos del datasheet)");
+        eprintln!("C23: NOT_MEASURED (laguna L8 abierta: la curva VOH/VOL solo existe como dos puntos del datasheet)");
     }
     for (p, r) in files {
         c23_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -318,7 +324,7 @@ fn c24_checker_enforces_the_datasheet_bands() {
 fn c24_real_measurements_if_present() {
     let files = results("C24-wdt-oscilador");
     if files.is_empty() {
-        eprintln!("C24: sin medidas (laguna L9 abierta: la dispersión de TWDT y del HFINTOSC entre chips no está medida)");
+        eprintln!("C24: NOT_MEASURED (laguna L9 abierta: la dispersión de TWDT y del HFINTOSC entre chips no está medida)");
     }
     for (p, r) in files {
         c24_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -443,7 +449,7 @@ fn c25_checker_flags_what_contradicts_the_simulators_assumptions() {
 fn c25_real_measurements_if_present() {
     let files = results("C25-autolazo");
     if files.is_empty() {
-        eprintln!("C25: sin medidas (lagunas L35, L25 y L31 abiertas: ruptura, autobaudios y despertar del EUSART, SPI con BF = 1 y RMW sobre un pin flotante)");
+        eprintln!("C25: NOT_MEASURED (lagunas L35, L25 y L31 abiertas: ruptura, autobaudios y despertar del EUSART, SPI con BF = 1 y RMW sobre un pin flotante)");
     }
     for (p, r) in files {
         c25_check(&r).unwrap_or_else(|e| panic!("{}: {e}", p.display()));

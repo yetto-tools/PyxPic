@@ -53,13 +53,41 @@ def c22(r):
 
 
 def c23(r):
-    hi = sorted([[p["vdd"] - p["v_pin"], p["v_pin"] / p["r_ohm"] * 1e3, p["v_pin"]] for p in r["points"] if p["level"] == "high"], key=lambda x: x[1])
-    lo = sorted([[p["v_pin"], (p["vdd"] - p["v_pin"]) / p["r_ohm"] * 1e3, p["v_pin"]] for p in r["points"] if p["level"] == "low"], key=lambda x: x[1])
+    """Curvas de VOH y VOL **por VDD** y con unidades explícitas: la corriente en A (eje `A`), la tensión del pin en V (VOL, eje `V`) o la caída desde VDD en V (VOH, eje `V_below_VDD`).
+
+    Las repeticiones de un mismo punto (mismo nivel, VDD y resistencia) se agregan con la mediana antes de interpolar. Cada serie lleva su VDD en el nombre
+    (`dc.vol_vs_iol@5.00V`): no se mezclan tensiones de alimentación en una curva."""
+    groups = {}
+    for p in r["points"]:
+        if p["level"] not in ("high", "low"):
+            raise SystemExit(f"nivel desconocido {p['level']!r}")
+        for k in ("vdd", "v_pin", "r_ohm"):
+            if not isinstance(p.get(k), (int, float)) or isinstance(p.get(k), bool) or p[k] != p[k] or abs(p[k]) == float("inf"):
+                raise SystemExit(f"punto con `{k}` ausente o no finito: {p}")
+        if p["r_ohm"] <= 0:
+            raise SystemExit(f"resistencia no positiva: {p}")
+        groups.setdefault((p["level"], round(p["vdd"], 2)), {}).setdefault(p["r_ohm"], []).append(p)
     out = {}
-    if len(hi) >= 2:
-        out["dc.voh_vs_ioh"] = {"x": "mA (corriente que entrega)", "y": "V (caída desde VDD)", "points": [[round(i, 3), round(d, 3)] for d, i, _ in hi], "cite": cite(r, f"{len(hi)} puntos")}
-    if len(lo) >= 2:
-        out["dc.vol_vs_iol"] = {"x": "mA (corriente que absorbe)", "y": "V", "points": [[round(i, 3), round(v, 3)] for v, i, _ in lo], "cite": cite(r, f"{len(lo)} puntos")}
+    for (level, vdd), by_r in sorted(groups.items()):
+        pts = []
+        for r_ohm, reps in by_r.items():
+            v = statistics.median(q["v_pin"] for q in reps)
+            vd = statistics.median(q["vdd"] for q in reps)
+            if level == "high":
+                pts.append((v / r_ohm, vd - v))  # entrega v/R a una carga a masa; la caída es VDD − v
+            else:
+                pts.append((((vd - v) / r_ohm), v))  # absorbe (VDD − v)/R de una carga a VDD
+        pts.sort()
+        pts = [[float(f"{i:.9g}"), float(f"{d:.6g}")] for i, d in pts]
+        for a, b in zip(pts, pts[1:]):
+            if a[0] == b[0]:
+                raise SystemExit(f"dos corrientes iguales tras redondear en {level} a {vdd} V: {a}, {b}")
+        if len(pts) < 2 or any(i <= 0 for i, _ in pts):
+            continue
+        name = ("dc.voh_vs_ioh" if level == "high" else "dc.vol_vs_iol") + f"@{vdd:.2f}V"
+        out[name] = {"x": "A", "y": "V_below_VDD" if level == "high" else "V", "points": pts,
+                     "conditions": f"VDD = {vdd:.2f} V en el encapsulado, {r.get('temp_c', '?')} °C, {len(by_r)} cargas, mediana de las repeticiones",
+                     "cite": cite(r, f"{sum(len(v) for v in by_r.values())} capturas a {vdd:.2f} V")}
     return out
 
 
