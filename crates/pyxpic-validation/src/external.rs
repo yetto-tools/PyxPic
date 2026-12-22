@@ -146,50 +146,87 @@ pub fn ngspice_result_from(id: &'static str, name: String, run: Result<(Trace, S
     }
 }
 
-fn mdb_results(root: &Path) -> Vec<ExtResult> {
+/// Dónde se busca la evidencia de `mdb` de otro equipo y dónde se guarda la de esta ejecución.
+pub const MDB_EVIDENCE: &str = "tests/mplab-x/evidencia-mdb-pic16f887-nucleo.txt";
+pub const MDB_META: &str = "tests/mplab-x/evidencia-mdb-pic16f887-nucleo.meta";
+
+fn mdb_results(root: &Path, dev: &Device, out_dir: Option<&Path>) -> Vec<ExtResult> {
+    let mk = |id, name: &str, reference: String, status, detail: String| ExtResult { id, name: name.into(), level: "N4", kind: "external-simulator", reference, status, detail };
     let mut out = Vec::new();
-    let status_tool = match mdb::locate() {
-        mdb::Availability::Available(p) => ExtResult {
-            id: "N4-mdb-disponible",
-            name: "MPLAB X SIM (mdb)".into(),
-            level: "N4",
-            kind: "external-simulator",
-            reference: p.display().to_string(),
-            status: Status::Unsupported,
-            detail: "mdb está disponible, pero todavía no hay un caso del PIC16F887 con su guion y su evidencia: ejecutarlo queda para V4 (ver tests/mplab-x)".into(),
-        },
-        mdb::Availability::Missing(why) => {
-            ExtResult { id: "N4-mdb-disponible", name: "MPLAB X SIM (mdb)".into(), level: "N4", kind: "external-simulator", reference: "MPLAB X SIM".into(), status: Status::Unsupported, detail: why }
+    let name = "caso del PIC16F887 (ALU, SFR, Timer0 e interrupción) contra MPLAB X SIM";
+    // 1) si `mdb` está instalado se ejecuta el caso ahora
+    let exe = std::env::var("MDB").unwrap_or_else(|_| "mdb".into());
+    let dfp = std::env::var("MDB_DFP_VERSION").unwrap_or_else(|_| "no declarada (definir MDB_DFP_VERSION)".into());
+    let work = out_dir.map(Path::to_path_buf).unwrap_or_else(|| std::env::temp_dir().join(format!("pyxpic-mdb-{}", std::process::id())));
+    match mdb::run_case(&exe, &work, std::time::Duration::from_secs(300), &dfp) {
+        Ok((raw, mut meta)) => {
+            meta.commit = std::env::var("GITHUB_SHA").unwrap_or_default();
+            let _ = std::fs::write(work.join("evidencia.meta"), meta.render());
+            let (status, detail) = if meta.dfp.starts_with("no declarada") {
+                (Status::Inconclusive, format!("falta declarar la versión del DFP (MDB_DFP_VERSION); evidencia en {}", work.display()))
+            } else {
+                mdb::compare_evidence(dev, &raw, &meta)
+            };
+            out.push(mk(mdb::CASE_ID, name, format!("mdb ejecutado aquí: {}", meta.tool), status, format!("{detail}; salida cruda en {}", work.display())));
+            return out;
         }
-    };
-    out.push(status_tool);
-    // la evidencia que ya existe es del PIC16F873A, que el simulador de circuitos no tiene (no hay simregs.json de ese dispositivo)
-    let ev = root.join("tests/mplab-x/evidencia-mdb-pic16f873a.txt");
-    if let Ok(text) = std::fs::read_to_string(&ev) {
-        let parsed = mdb::parse_evidence(&text);
-        let has_sim = root.join("devices/pic16f873a/simregs.json").exists();
-        out.push(ExtResult {
-            id: "N4-mdb-pic16f873a",
-            name: "evidencia de mdb para el PIC16F873A (GPIO)".into(),
-            level: "N4",
-            kind: "external-simulator",
-            reference: "MPLAB X v6.35, DFP 1.9.176 (resultado-pic16f873a-gpio.md)".into(),
-            status: Status::Unsupported,
-            detail: match (parsed, has_sim) {
-                (Ok(s), false) => format!("la evidencia se lee ({} fases) pero no es comparable: el dispositivo PIC16F873A no tiene datos de simulación en el repositorio y el HEX recompilado ya no tiene el SHA-256 registrado", s.len()),
-                (Ok(_), true) => "hay datos de simulación del PIC16F873A: falta el adaptador de la comparación".into(),
-                (Err(e), _) => format!("la evidencia no se pudo leer: {e}"),
+        Err(mdb::RunError::Failed(why)) => {
+            out.push(mk(mdb::CASE_ID, name, format!("mdb ({exe})"), Status::Fail, format!("mdb está instalado y falló: {why}")));
+            return out;
+        }
+        Err(mdb::RunError::Missing(_)) => {}
+    }
+    // 2) evidencia ejecutada en otro equipo (salida de mdb + metadatos con el SHA-256 del HEX)
+    let (ev, meta) = (root.join(MDB_EVIDENCE), root.join(MDB_META));
+    match (std::fs::read_to_string(&ev), std::fs::read_to_string(&meta)) {
+        (Ok(raw), Ok(m)) => match mdb::Meta::parse(&m) {
+            Ok(meta) => {
+                let (status, detail) = mdb::compare_evidence(dev, &raw, &meta);
+                out.push(mk(mdb::CASE_ID, name, format!("evidencia de otro equipo: MPLAB X {}, DFP {}", meta.mplab_x, meta.dfp), status, detail));
+            }
+            Err(e) => out.push(mk(mdb::CASE_ID, name, "evidencia de otro equipo".into(), Status::Fail, format!("metadatos inválidos ({e})"))),
+        },
+        _ => out.push(mk(
+            mdb::CASE_ID,
+            name,
+            "MPLAB X SIM".into(),
+            Status::Unsupported,
+            format!(
+                "mdb no está instalado y no hay evidencia ({MDB_EVIDENCE} y {MDB_META}): generar el caso con `pyxpic validate mdb-export DIR`, ejecutarlo con mdb y guardar la salida y los metadatos"
+            ),
+        )),
+    }
+    // la evidencia anterior (PIC16F873A) se conserva como antecedente: no es comparable
+    let old = root.join("tests/mplab-x/evidencia-mdb-pic16f873a.txt");
+    if let Ok(text) = std::fs::read_to_string(&old) {
+        out.push(mk(
+            "N4-mdb-pic16f873a",
+            "evidencia de mdb para el PIC16F873A (GPIO)",
+            "MPLAB X v6.35, DFP 1.9.176 (resultado-pic16f873a-gpio.md)".into(),
+            Status::Unsupported,
+            match mdb::parse_evidence(&text) {
+                Ok(s) if !root.join("devices/pic16f873a/simregs.json").exists() => format!(
+                    "la evidencia se lee ({} fases) pero no es comparable: el PIC16F873A no tiene datos de simulación en el repositorio y el HEX recompilado ya no tiene el SHA-256 registrado",
+                    s.len()
+                ),
+                Ok(_) => "hay datos de simulación del PIC16F873A: falta el adaptador de la comparación".into(),
+                Err(e) => format!("la evidencia no se pudo leer: {e}"),
             },
-        });
+        ));
     }
     out
 }
 
 /// Todas las referencias independientes con su estado.
 pub fn run(root: &Path) -> Result<Vec<ExtResult>, String> {
+    run_with(root, None)
+}
+
+/// Como `run`, guardando en `out_dir` el HEX, el guion y la salida cruda de `mdb` si se ejecuta.
+pub fn run_with(root: &Path, out_dir: Option<&Path>) -> Result<Vec<ExtResult>, String> {
     let dev = load_device(root)?;
     let mut out = analytic_result(&dev);
     out.push(ngspice_result(&dev));
-    out.extend(mdb_results(root));
+    out.extend(mdb_results(root, &dev, out_dir));
     Ok(out)
 }

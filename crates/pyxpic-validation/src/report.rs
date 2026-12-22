@@ -155,6 +155,7 @@ pub fn cli(args: &[String]) -> i32 {
     let mut json_out = None;
     let mut test = None;
     let mut device: Option<String> = None;
+    let mut out_dir: Option<std::path::PathBuf> = None;
     let mut cmd = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -163,6 +164,7 @@ pub fn cli(args: &[String]) -> i32 {
             "--json" => json_out = it.next().cloned(),
             "--test" => test = it.next().cloned(),
             "--device" => device = it.next().cloned(),
+            "--out" => out_dir = it.next().map(Into::into),
             c if cmd.is_none() => cmd = Some(c.to_string()),
             other => {
                 eprintln!("argumento desconocido: {other}");
@@ -183,6 +185,22 @@ pub fn cli(args: &[String]) -> i32 {
             return 2;
         }
     }
+    if cmd.as_deref() == Some("mdb-export") {
+        let Some(dir) = out_dir else {
+            eprintln!("mdb-export necesita --out DIR");
+            return 2;
+        };
+        return match export_mdb_case(&dir) {
+            Ok(text) => {
+                print!("{text}");
+                0
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                2
+            }
+        };
+    }
     let rep = match build(&root) {
         Ok(r) => r,
         Err(e) => {
@@ -199,7 +217,11 @@ pub fn cli(args: &[String]) -> i32 {
     match cmd.as_deref() {
         Some("run" | "compare" | "report") | None => print!("{}", rep.text),
         Some("external") => {
-            for e in &rep.ext {
+            let ext = match &out_dir {
+                Some(d) => crate::external::run_with(&root, Some(d)).unwrap_or_default(),
+                None => rep.ext.clone(),
+            };
+            for e in &ext {
                 println!("[{}] {} ({}, {}; {}): {}", e.status, e.name, e.level, e.kind, e.reference, e.detail);
             }
         }
@@ -219,4 +241,23 @@ pub fn cli(args: &[String]) -> i32 {
         || rep.c23.checks.iter().any(|k| k.status == Status::Fail)
         || rep.ext.iter().any(|e| e.status == Status::Fail);
     i32::from(failed)
+}
+
+/// Escribe el HEX y el guion del caso del PIC16F887 para ejecutarlos con `mdb` en otro equipo, y devuelve las instrucciones.
+pub fn export_mdb_case(dir: &std::path::Path) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let hex = crate::mdb::case_hex();
+    let (hex_path, script_path) = (dir.join("pic16f887-nucleo.hex"), dir.join("pic16f887-nucleo.mdb"));
+    std::fs::write(&hex_path, &hex).map_err(|e| e.to_string())?;
+    std::fs::write(&script_path, crate::mdb::case_script(&hex_path.display().to_string().replace('\\', "/"))).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "HEX: {}\nguion: {}\nSHA-256 del HEX: {}\n\nEn el equipo con MPLAB X: `mdb {}`, guardar la salida como {} y crear {} con\n  hex_sha256={}\n  mplab_x=<versión del IDE>\n  dfp=<versión del DFP>\n  tool=<ruta de mdb>\n  commit=<commit de PyxPic>\n",
+        hex_path.display(),
+        script_path.display(),
+        crate::hex::sha256_hex(hex.as_bytes()),
+        script_path.display(),
+        crate::external::MDB_EVIDENCE,
+        crate::external::MDB_META,
+        crate::hex::sha256_hex(hex.as_bytes()),
+    ))
 }

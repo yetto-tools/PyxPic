@@ -175,9 +175,9 @@ fn external_references_are_reported_apart_and_a_missing_tool_is_unsupported_neve
         Availability::Missing(_) => assert_eq!(ng.status, Status::Unsupported, "{}", ng.detail),
         Availability::Available { .. } => assert!(matches!(ng.status, Status::Pass | Status::Fail | Status::Inconclusive), "{:?}", ng),
     }
-    let md = get("N4-mdb-disponible");
-    if matches!(mdb::locate(), mdb::Availability::Missing(_)) {
-        assert_eq!(md.status, Status::Unsupported);
+    let md = get("N4-mdb-pic16f887-nucleo");
+    if matches!(mdb::locate(), mdb::Availability::Missing(_)) && !root().join(external::MDB_EVIDENCE).exists() {
+        assert_eq!(md.status, Status::Unsupported, "{md:?}");
     }
     // la evidencia de mdb existente no se presenta como una comparación aprobada
     assert_eq!(get("N4-mdb-pic16f873a").status, Status::Unsupported);

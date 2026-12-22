@@ -36,6 +36,40 @@ pub fn parse_hex(text: &str) -> Result<Vec<(u32, u16)>, String> {
     Ok(words)
 }
 
+/// Escribe un HEX de Intel de 16 bytes por registro a partir de palabras (dirección de palabra, valor de 14 bits). Es determinista: el mismo programa da siempre el mismo SHA-256.
+pub fn write_hex(words: &[(u32, u16)]) -> String {
+    let mut w: Vec<(u32, u16)> = words.to_vec();
+    w.sort();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut upper = 0u32;
+    while i < w.len() {
+        let addr = w[i].0 * 2;
+        if addr >> 16 != upper {
+            upper = addr >> 16;
+            out += &record(0, 4, &[(upper >> 8) as u8, upper as u8]);
+        }
+        // palabras consecutivas que quepan en el mismo segmento de 64 KiB, hasta 8 por registro
+        let mut bytes = Vec::new();
+        let mut j = i;
+        while j < w.len() && j - i < 8 && w[j].0 == w[i].0 + (j - i) as u32 && (w[j].0 * 2) >> 16 == upper {
+            bytes.extend([w[j].1 as u8, (w[j].1 >> 8) as u8]);
+            j += 1;
+        }
+        out += &record(addr & 0xFFFF, 0, &bytes);
+        i = j;
+    }
+    out + &record(0, 1, &[])
+}
+
+fn record(addr: u32, kind: u8, data: &[u8]) -> String {
+    let mut raw = vec![data.len() as u8, (addr >> 8) as u8, addr as u8, kind];
+    raw.extend(data);
+    let sum = raw.iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    raw.push(0u8.wrapping_sub(sum));
+    format!(":{}\n", raw.iter().map(|b| format!("{b:02X}")).collect::<String>())
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
