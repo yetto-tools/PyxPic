@@ -398,3 +398,38 @@ fn the_adc_acquisition_requirement_uses_the_junction_temperature() {
     // con poca espera avisa en los dos y con mucha en ninguno
     assert!(warns(0, 25.0) && warns(0, 105.0) && !warns(30, 25.0) && !warns(30, 105.0));
 }
+
+#[test]
+fn the_time_above_tj_does_not_depend_on_the_step_even_when_the_crossing_is_inside_a_step() {
+    let ch = chip();
+    let run = |dt: f64| {
+        let mut t = Thermal::from_spec(&ch.el, "PDIP40", Some((0.01, 0.5)), 25.0).unwrap();
+        let n = (60.0 / dt).round() as usize;
+        for _ in 0..n {
+            t.advance(25.0, 3.5, dt);
+        }
+        t.seconds_over_tj
+    };
+    // 3,5 W: la unión tiende a 190 °C y cruza 150 °C hacia los 12 s; con pasos de 0,01, 1 y 20 s sale lo mismo (el paso de 20 s tiene el cruce a mitad)
+    let fine = run(0.01);
+    assert!(fine > 5.0 && fine < 55.0, "{fine}");
+    near(run(1.0), fine, 1e-3, "paso de 1 s");
+    near(run(20.0), fine, 1e-3, "paso de 20 s");
+    near(run(30.0), fine, 1e-3, "paso de 30 s");
+}
+
+#[test]
+fn a_cooling_chip_stops_counting_exposure_at_the_crossing() {
+    let ch = chip();
+    let run = |dt: f64| {
+        let mut t = Thermal::from_spec(&ch.el, "PDIP40", Some((0.01, 0.5)), 25.0).unwrap();
+        t.soak(200.0);
+        for _ in 0..(40.0 / dt).round() as usize {
+            t.advance(25.0, 0.0, dt);
+        }
+        t.seconds_over_tj
+    };
+    let fine = run(0.01);
+    assert!(fine > 1.0 && fine < 39.0, "{fine}");
+    near(run(20.0), fine, 1e-3, "paso de 20 s");
+}

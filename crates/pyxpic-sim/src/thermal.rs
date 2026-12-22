@@ -127,11 +127,9 @@ impl Thermal {
         self.pd_abs_w.map_or(d, |a| a.min(d))
     }
 
-    /// Avanza `dt` segundos con `watts` constantes y el ambiente a `ambient_c`. La solución del sistema lineal de dos nodos es exacta (no depende del paso).
-    pub fn advance(&mut self, ambient_c: f64, watts: f64, dt: f64) {
-        if dt <= 0.0 {
-            return;
-        }
+    /// Las temperaturas (unión, cápsula) tras `dt` segundos con `watts` constantes desde el estado actual, sin cambiarlo. La solución del sistema lineal de dos nodos es exacta.
+    fn state_after(&self, ambient_c: f64, watts: f64, dt: f64) -> (f64, f64) {
+        // La resistencia cápsula-ambiente no es un dato del datasheet: se toma como θJA − θJC (aproximación del modelo: supone que todo el calor pasa por la cápsula).
         let (rjc, rca) = (self.theta_jc, self.theta_ja - self.theta_jc);
         let (a, b, c) = (1.0 / (self.c_die * rjc), 1.0 / (self.c_case * rjc), 1.0 / (self.c_case * rca));
         // x = T - Ta; dx/dt = A·x + B·P; estado estacionario: (Tj - Ta, Tc - Ta) = (P·θJA, P·Rca)
@@ -153,15 +151,45 @@ impl Thermal {
             };
             [row(0), row(1)]
         };
-        self.tj = ambient_c + ss[0] + y[0];
-        self.tc = ambient_c + ss[1] + y[1];
+        (ambient_c + ss[0] + y[0], ambient_c + ss[1] + y[1])
+    }
+
+    /// Avanza `dt` segundos con `watts` constantes y el ambiente a `ambient_c`. La temperatura no depende del paso; el tiempo sobre TJ tampoco: si la unión cruza TJ dentro del paso, se
+    /// busca la hora del cruce (se supone un solo cruce por paso: con la potencia constante la unión es monótona salvo un arranque con la cápsula mucho más caliente que la unión).
+    pub fn advance(&mut self, ambient_c: f64, watts: f64, dt: f64) {
+        if dt <= 0.0 {
+            return;
+        }
+        let was_above = self.tj > self.tj_max_c;
+        let (tj, tc) = self.state_after(ambient_c, watts, dt);
+        let above = tj > self.tj_max_c;
+        self.seconds_over_tj += match (was_above, above) {
+            (true, true) => dt,
+            (false, false) => 0.0,
+            _ => {
+                let (mut lo, mut hi) = (0.0, dt);
+                for _ in 0..60 {
+                    let mid = 0.5 * (lo + hi);
+                    if (self.state_after(ambient_c, watts, mid).0 > self.tj_max_c) == was_above {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let cross = 0.5 * (lo + hi);
+                if was_above {
+                    cross
+                } else {
+                    dt - cross
+                }
+            }
+        };
+        self.tj = tj;
+        self.tc = tc;
         let alpha = 1.0 - (-dt / self.die_tau_s()).exp();
         self.p_avg += alpha * (watts - self.p_avg);
         self.energy_j += watts * dt;
         self.elapsed_s += dt;
         self.peak_tj_c = self.peak_tj_c.max(self.tj);
-        if self.tj > self.tj_max_c {
-            self.seconds_over_tj += dt;
-        }
     }
 }

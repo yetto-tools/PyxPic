@@ -444,6 +444,7 @@ impl<'a> CircuitBuilder<'a> {
             last_idd: idd_run,
             thermal,
             heat_w: 0.0,
+            last_supply_amps: (0.0, 0.0),
             exposure_decade: i32::MIN,
             off_ohms,
             fosc_limits: [(4.0e6, "op.vdd_min_fosc_4mhz_v"), (10.0e6, "op.vdd_min_fosc_10mhz_v"), (20.0e6, "op.vdd_min_fosc_20mhz_v")].into_iter().filter_map(|(hz, k)| self.electrical.param(k).and_then(|p| p.min).map(|v| (hz, v))).collect(),
@@ -496,6 +497,8 @@ pub struct CircuitSim {
     /// El modelo térmico (M3q), si el montaje lo pide, y la potencia que se disipó dentro del chip en el último paso.
     thermal: Option<crate::thermal::Thermal>,
     heat_w: f64,
+    /// Las corrientes que entraron por VDD y salieron por VSS en el último paso (A), con las de los pines y las del bus I2C.
+    last_supply_amps: (f64, f64),
     /// Década de exposición a TJ ya avisada.
     exposure_decade: i32,
     /// (frecuencia máxima, VDD mínima) del datasheet; vacío si el chip no trae la tabla.
@@ -685,6 +688,11 @@ impl CircuitSim {
     /// La temperatura de la unión (°C), si hay modelo térmico.
     pub fn junction_temp_c(&self) -> Option<f64> {
         self.thermal.as_ref().map(|t| t.junction_c())
+    }
+
+    /// La corriente que entró por VDD y la que salió por VSS en el último paso (A): el núcleo, los drivers, los diodos y lo que el chip hunde en las líneas I2C.
+    pub fn supply_amps(&self) -> (f64, f64) {
+        self.last_supply_amps
     }
 
     /// La potencia que se disipó dentro del chip en el último paso (W): núcleo, drivers y diodos de protección, no lo que entrega a componentes externos.
@@ -1183,7 +1191,8 @@ impl CircuitSim {
                         };
                         let (v_low, i_sink) = (e[i].v_up * rl / (r + rl), e[i].v_up / (r + rl));
                         if mcu {
-                            chip_sink[i] = i_sink;
+                            // lo que baja el transistor del chip es la caída de la línea sobre su resistencia, no la corriente total si otro dispositivo también la baja
+                            chip_sink[i] = v_low / r_mcu;
                             i2c_heat[i] = v_low * v_low / r_mcu;
                         }
                         if v_low > e[i].v_il {
@@ -1263,12 +1272,7 @@ impl CircuitSim {
             if let Some((_, hi)) = e.driver {
                 sources.push((p.net, if hi { vdd_v } else { 0.0 }));
             }
-            if amps > 0.0 {
-                i_out += amps;
-            } else {
-                i_in -= amps;
-            }
-            // el chip que baja SDA o SCL hunde la corriente de la red de subida
+            // el chip que baja SDA o SCL hunde la corriente de la red de subida (cuenta en lo que sale por VSS)
             let amps = match self.i2c {
                 Some((sda, scl)) if p.net == sda || p.net == scl => {
                     heat += i2c_heat[usize::from(p.net == scl)];
@@ -1276,6 +1280,11 @@ impl CircuitSim {
                 }
                 _ => amps,
             };
+            if amps > 0.0 {
+                i_out += amps;
+            } else {
+                i_in -= amps;
+            }
             snap.pins.push(PinSample { name: p.name.clone(), volts: at(p.net.0), amps, clamp_amps: if clamp > 1e-5 { clamp } else { 0.0 } });
         }
         // dos fuentes (pines o partes) en la misma red con tensiones distintas
@@ -1308,6 +1317,7 @@ impl CircuitSim {
         self.advance_thermal(t, real_dt, heat);
         snap.i_vdd = self.last_idd + i_out;
         snap.i_vss = self.last_idd + i_in;
+        self.last_supply_amps = (snap.i_vdd, snap.i_vss);
         for ev in self.monitor.check(t, &snap) {
             let (component, net_id) = match &ev.subject {
                 Some(s) if ev.kind == StressKind::Contention => (format!("red {s}"), None),

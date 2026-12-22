@@ -400,14 +400,24 @@ fn what_the_chip_sinks_on_an_i2c_line_is_heat_in_its_output_transistor() {
     bu.b.program(words(&program()));
     let mut c = bu.b.build().unwrap();
     let mut most: f64 = 0.0;
+    let mut most_vss: f64 = 0.0;
     while c.sys.cpu.time.ps() < 20 * MS && !done(&c) {
         c.step();
         let d = c.chip_heat_w() - c.vdd_volts * 0.003;
         most = most.max(d);
+        // lo que el chip hunde en las líneas sale por VSS: la corriente de VSS es el núcleo más la de cada línea baja
+        let (_, vss) = c.supply_amps();
+        most_vss = most_vss.max(vss - 0.003);
     }
     // el chip baja la línea con su transistor (r) contra el pull-up de 2,2 kΩ: VOL = 5·r/(2200 + r) y se disipan VOL²/r
     let r = c.pin_driver_ohms(false, 5.0);
     let vol = 5.0 * r / (2_200.0 + r);
+    // con SDA y SCL en bajo a la vez salen por VSS 2·VOL/r (la corriente del transistor del chip, no la de todo el bus)
+    near_abs(most_vss, 2.0 * vol / r, 0.1);
     // en la trama hay un tramo con SDA y SCL en bajo a la vez: el doble
     assert!((most - 2.0 * vol * vol / r).abs() < 0.1 * 2.0 * vol * vol / r, "{most} W contra {} W", 2.0 * vol * vol / r);
+}
+
+fn near_abs(got: f64, want: f64, tol: f64) {
+    assert!((got - want).abs() <= want * tol, "{got} A contra {want} A");
 }
