@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: [main, release]
+    branches: [main, release, feat/simulador]
   pull_request:
   workflow_dispatch:
 
