@@ -14,6 +14,7 @@ pyxpic-ir = { path = "../pyxpic-ir" }
 pyxpic-device = { path = "../pyxpic-device" }
 pyxpic-dfp = { path = "../pyxpic-dfp" }
 pyxpic-pic14 = { path = "../pyxpic-pic14" }
+pyxpic-validation = { path = "../pyxpic-validation" }
 toml = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"

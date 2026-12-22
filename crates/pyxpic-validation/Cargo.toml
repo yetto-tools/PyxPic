@@ -1,0 +1,12 @@
+[package]
+name = "pyxpic-validation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Validation harness: experiments, units, provenance, comparator and reports for the pyxpic-sim circuit simulator"
+publish = false
+
+[dependencies]
+pyxpic-sim = { path = "../pyxpic-sim" }
+pyxpic-device = { path = "../pyxpic-device" }
+serde_json = { version = "1", features = ["preserve_order"] }

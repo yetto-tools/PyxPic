@@ -230,6 +230,7 @@ dependencies = [
  "pyxpic-frontend",
  "pyxpic-ir",
  "pyxpic-pic14",
+ "pyxpic-validation",
  "regex",
  "serde_json",
  "serialport",
@@ -308,6 +309,15 @@ dependencies = [
 [[package]]
 name = "pyxpic-simapi"
 version = "0.1.0"
+
+[[package]]
+name = "pyxpic-validation"
+version = "0.1.0"
+dependencies = [
+ "pyxpic-device",
+ "pyxpic-sim",
+ "serde_json",
+]
 
 [[package]]
 name = "quote"

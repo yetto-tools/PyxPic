@@ -307,6 +307,7 @@ fn main() -> ExitCode {
         Some("project") => workflow::project_cmd(&args[1..]),
         Some("clean") => clean::clean(&args[1..]),
         Some("monitor") => monitor::monitor(&args[1..]),
+        Some("validate") => ExitCode::from(pyxpic_validation::report::cli(&args[1..]) as u8),
         Some("disasm") => disasm(&args[1..]),
         Some("vars") => vars_cmd(&args[1..]),
         Some("asm") => asm_cmd(&args[1..]),
