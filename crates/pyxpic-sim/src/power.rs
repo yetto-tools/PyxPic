@@ -116,7 +116,7 @@ pub struct Supervisor {
     state: State,
 }
 
-fn bor_active(cfg: &SupplyConfig, asleep: bool) -> bool {
+pub fn bor_active(cfg: &SupplyConfig, asleep: bool) -> bool {
     match cfg.bor {
         BorMode::Off => false,
         BorMode::On => true,

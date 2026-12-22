@@ -967,6 +967,2205 @@
         "page": 241,
         "table": "17.1 DC Characteristics D001, D001C, D001D"
       }
+    },
+    "timing.t0cki_width_tcy_frac": {
+      "unit": "xTCY",
+      "min": 0.5,
+      "conditions": "T0CKI ancho de pulso (alto y bajo) sin preescalador: 0,5·TCY + 20 ns; esta es la parte que depende de TCY (parámetros 40 y 41)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 40-42"
+      }
+    },
+    "timing.t0cki_width_offset_ns": {
+      "unit": "ns",
+      "min": 20,
+      "conditions": "T0CKI ancho sin preescalador: parte fija (+20 ns, parámetros 40 y 41)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 40-42"
+      }
+    },
+    "timing.t0cki_width_prescaled_ns": {
+      "unit": "ns",
+      "min": 10,
+      "conditions": "T0CKI ancho de pulso con preescalador (parámetros 40 y 41)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 40-42"
+      }
+    },
+    "timing.t0cki_period_floor_ns": {
+      "unit": "ns",
+      "min": 20,
+      "conditions": "T0CKI periodo: el mayor de 20 ns o (TCY + 40 ns)/N, N = valor del preescalador (parámetro 42)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 40-42"
+      }
+    },
+    "timing.ckix_period_offset_ns": {
+      "unit": "ns",
+      "min": 40,
+      "conditions": "Periodo de T0CKI y T1CKI síncrono: (TCY + 40 ns)/N (parámetros 42 y 47)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 40-42"
+      }
+    },
+    "timing.t1cki_width_tcy_frac": {
+      "unit": "xTCY",
+      "min": 0.5,
+      "conditions": "T1CKI síncrono sin preescalador: 0,5·TCY + 20 ns; parte que depende de TCY (parámetros 45 y 46)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "timing.t1cki_width_offset_ns": {
+      "unit": "ns",
+      "min": 20,
+      "conditions": "T1CKI síncrono sin preescalador: parte fija (+20 ns)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "timing.t1cki_width_sync_prescaled_ns": {
+      "unit": "ns",
+      "min": 15,
+      "conditions": "T1CKI síncrono con preescalador (parámetros 45 y 46)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "timing.t1cki_width_async_ns": {
+      "unit": "ns",
+      "min": 30,
+      "conditions": "T1CKI asíncrono (parámetros 45 y 46)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "timing.t1cki_period_floor_ns": {
+      "unit": "ns",
+      "min": 30,
+      "conditions": "T1CKI síncrono: el mayor de 30 ns o (TCY + 40 ns)/N, N = 1, 2, 4, 8 (parámetro 47)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "timing.t1cki_period_async_ns": {
+      "unit": "ns",
+      "min": 60,
+      "conditions": "T1CKI asíncrono: periodo mínimo (parámetro 47)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 254,
+        "table": "Table 17-8 Timer0 and Timer1 External Clock Requirements, parámetros 45-47"
+      }
+    },
+    "op.vdd_min_fosc_8mhz_hfintosc_ec_v": {
+      "unit": "V",
+      "min": 2.0,
+      "conditions": "VDD mínima con FOSC ≤ 8 MHz solo si el reloj es el HFINTOSC o un reloj externo EC (D001, primera fila); con XT, HS, LP o RC a más de 4 MHz vale D001C (3,0 V)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 241,
+        "table": "17.1 DC Characteristics D001"
+      }
+    },
+    "idd.lp.f32khz.v2p0": {
+      "unit": "µA",
+      "typ": 13,
+      "max": 19,
+      "conditions": "LP a 0.032 MHz y VDD = 2 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.lp.f32khz.v3p0": {
+      "unit": "µA",
+      "typ": 22,
+      "max": 30,
+      "conditions": "LP a 0.032 MHz y VDD = 3 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.lp.f32khz.v5p0": {
+      "unit": "µA",
+      "typ": 33,
+      "max": 60,
+      "conditions": "LP a 0.032 MHz y VDD = 5 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.lfintosc.f31khz.v2p0": {
+      "unit": "µA",
+      "typ": 8,
+      "max": 20,
+      "conditions": "LFINTOSC a 0.031 MHz y VDD = 2 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.lfintosc.f31khz.v3p0": {
+      "unit": "µA",
+      "typ": 16,
+      "max": 40,
+      "conditions": "LFINTOSC a 0.031 MHz y VDD = 3 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.lfintosc.f31khz.v5p0": {
+      "unit": "µA",
+      "typ": 31,
+      "max": 65,
+      "conditions": "LFINTOSC a 0.031 MHz y VDD = 5 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.extrc.f4mhz.v2p0": {
+      "unit": "µA",
+      "typ": 340,
+      "max": 580,
+      "conditions": "EXTRC a 4 MHz y VDD = 2 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.extrc.f4mhz.v3p0": {
+      "unit": "µA",
+      "typ": 550,
+      "max": 900,
+      "conditions": "EXTRC a 4 MHz y VDD = 3 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.extrc.f4mhz.v5p0": {
+      "unit": "µA",
+      "typ": 920,
+      "max": 1400,
+      "conditions": "EXTRC a 4 MHz y VDD = 5 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hs.f20mhz.v4p5": {
+      "unit": "µA",
+      "typ": 3800,
+      "max": 4700,
+      "conditions": "HS a 20 MHz y VDD = 4.5 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hs.f20mhz.v5p0": {
+      "unit": "µA",
+      "typ": 4000,
+      "max": 4800,
+      "conditions": "HS a 20 MHz y VDD = 5 V; tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    }
+  },
+  "curves": {
+    "idd.ec.typ.v2p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.08
+        ],
+        [
+          2,
+          0.15
+        ],
+        [
+          4,
+          0.28
+        ],
+        [
+          16,
+          0.91
+        ],
+        [
+          20,
+          1.12
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-1 Typical IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.typ.v3p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.16
+        ],
+        [
+          2,
+          0.26
+        ],
+        [
+          4,
+          0.48
+        ],
+        [
+          16,
+          1.47
+        ],
+        [
+          20,
+          1.75
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-1 Typical IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.typ.v4p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.22
+        ],
+        [
+          2,
+          0.37
+        ],
+        [
+          4,
+          0.68
+        ],
+        [
+          16,
+          2.07
+        ],
+        [
+          20,
+          2.48
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-1 Typical IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.typ.v5p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.27
+        ],
+        [
+          2,
+          0.47
+        ],
+        [
+          4,
+          0.85
+        ],
+        [
+          16,
+          2.61
+        ],
+        [
+          20,
+          3.1
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-1 Typical IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.typ.v5p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.31
+        ],
+        [
+          2,
+          0.52
+        ],
+        [
+          4,
+          0.97
+        ],
+        [
+          16,
+          2.92
+        ],
+        [
+          20,
+          3.46
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-1 Typical IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.max.v2p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.17
+        ],
+        [
+          2,
+          0.25
+        ],
+        [
+          4,
+          0.45
+        ],
+        [
+          16,
+          1.2
+        ],
+        [
+          20,
+          1.4
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-2 Maximum IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.max.v3p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.25
+        ],
+        [
+          2,
+          0.4
+        ],
+        [
+          4,
+          0.72
+        ],
+        [
+          16,
+          2.13
+        ],
+        [
+          20,
+          2.52
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-2 Maximum IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.max.v4p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.35
+        ],
+        [
+          2,
+          0.52
+        ],
+        [
+          4,
+          0.98
+        ],
+        [
+          16,
+          3.05
+        ],
+        [
+          20,
+          3.55
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-2 Maximum IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.max.v5p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.42
+        ],
+        [
+          2,
+          0.7
+        ],
+        [
+          4,
+          1.3
+        ],
+        [
+          16,
+          4.02
+        ],
+        [
+          20,
+          4.65
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-2 Maximum IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.ec.max.v5p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          1,
+          0.45
+        ],
+        [
+          2,
+          0.78
+        ],
+        [
+          4,
+          1.45
+        ],
+        [
+          16,
+          4.55
+        ],
+        [
+          20,
+          5.2
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 271,
+        "table": "Figure 18-2 Maximum IDD vs. FOSC over VDD (EC mode)"
+      }
+    },
+    "idd.hs.typ.v3p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          0.58
+        ],
+        [
+          10,
+          1.16
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.typ.v3p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          0.7
+        ],
+        [
+          10,
+          1.42
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.typ.v4p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          0.82
+        ],
+        [
+          10,
+          1.68
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.typ.v4p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          0.98
+        ],
+        [
+          10,
+          2.02
+        ],
+        [
+          20,
+          3.75
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.typ.v5p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.05
+        ],
+        [
+          10,
+          2.15
+        ],
+        [
+          20,
+          3.98
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.typ.v5p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.12
+        ],
+        [
+          10,
+          2.3
+        ],
+        [
+          20,
+          4.27
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-3 Typical IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v3p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          0.9
+        ],
+        [
+          10,
+          1.62
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v3p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.07
+        ],
+        [
+          10,
+          1.95
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v4p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.27
+        ],
+        [
+          10,
+          2.33
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v4p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.5
+        ],
+        [
+          10,
+          2.75
+        ],
+        [
+          20,
+          4.7
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v5p0.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.5
+        ],
+        [
+          10,
+          2.8
+        ],
+        [
+          20,
+          4.8
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hs.max.v5p5.graph": {
+      "x": "MHz",
+      "y": "mA",
+      "points": [
+        [
+          4,
+          1.5
+        ],
+        [
+          10,
+          2.85
+        ],
+        [
+          20,
+          4.9
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±0,05 mA o ±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 272,
+        "table": "Figure 18-4 Maximum IDD vs. FOSC over VDD (HS mode)"
+      }
+    },
+    "idd.hfintosc.typ.v2p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          190
+        ],
+        [
+          0.25,
+          195
+        ],
+        [
+          0.5,
+          210
+        ],
+        [
+          1,
+          240
+        ],
+        [
+          2,
+          300
+        ],
+        [
+          4,
+          420
+        ],
+        [
+          8,
+          650
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-11 Typical IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.typ.v3p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          295
+        ],
+        [
+          0.25,
+          300
+        ],
+        [
+          0.5,
+          320
+        ],
+        [
+          1,
+          370
+        ],
+        [
+          2,
+          455
+        ],
+        [
+          4,
+          640
+        ],
+        [
+          8,
+          1020
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-11 Typical IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.typ.v4p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          390
+        ],
+        [
+          0.25,
+          400
+        ],
+        [
+          0.5,
+          430
+        ],
+        [
+          1,
+          490
+        ],
+        [
+          2,
+          620
+        ],
+        [
+          4,
+          880
+        ],
+        [
+          8,
+          1430
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-11 Typical IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.typ.v5p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          480
+        ],
+        [
+          0.25,
+          500
+        ],
+        [
+          0.5,
+          540
+        ],
+        [
+          1,
+          620
+        ],
+        [
+          2,
+          790
+        ],
+        [
+          4,
+          1130
+        ],
+        [
+          8,
+          1860
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-11 Typical IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.typ.v5p5.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          540
+        ],
+        [
+          0.25,
+          570
+        ],
+        [
+          0.5,
+          620
+        ],
+        [
+          1,
+          720
+        ],
+        [
+          2,
+          900
+        ],
+        [
+          4,
+          1270
+        ],
+        [
+          8,
+          2100
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-11 Typical IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.max.v2p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          270
+        ],
+        [
+          0.25,
+          270
+        ],
+        [
+          0.5,
+          290
+        ],
+        [
+          1,
+          335
+        ],
+        [
+          2,
+          395
+        ],
+        [
+          4,
+          520
+        ],
+        [
+          8,
+          900
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-12 Maximum IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.max.v3p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          475
+        ],
+        [
+          0.25,
+          450
+        ],
+        [
+          0.5,
+          475
+        ],
+        [
+          1,
+          530
+        ],
+        [
+          2,
+          630
+        ],
+        [
+          4,
+          830
+        ],
+        [
+          8,
+          1270
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-12 Maximum IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.max.v4p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          600
+        ],
+        [
+          0.25,
+          600
+        ],
+        [
+          0.5,
+          630
+        ],
+        [
+          1,
+          690
+        ],
+        [
+          2,
+          820
+        ],
+        [
+          4,
+          1100
+        ],
+        [
+          8,
+          1710
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-12 Maximum IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.max.v5p0.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          920
+        ],
+        [
+          0.25,
+          930
+        ],
+        [
+          0.5,
+          980
+        ],
+        [
+          1,
+          1060
+        ],
+        [
+          2,
+          1230
+        ],
+        [
+          4,
+          1580
+        ],
+        [
+          8,
+          2290
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-12 Maximum IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.hfintosc.max.v5p5.graph": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          0.125,
+          1070
+        ],
+        [
+          0.25,
+          1070
+        ],
+        [
+          0.5,
+          1100
+        ],
+        [
+          1,
+          1220
+        ],
+        [
+          2,
+          1400
+        ],
+        [
+          4,
+          1850
+        ],
+        [
+          8,
+          2790
+        ]
+      ],
+      "conditions": "leída de la gráfica a ojo (±±5 %): estimada. Típico = media estadística a 25 °C; máximo = media del peor caso de temperatura + 3σ (-40 a 125 °C)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 276,
+        "table": "Figure 18-12 Maximum IDD vs. FOSC over VDD (HFINTOSC mode)"
+      }
+    },
+    "idd.xt.typ.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          180
+        ],
+        [
+          4,
+          280
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.xt.max.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          250
+        ],
+        [
+          4,
+          380
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.xt.typ.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          290
+        ],
+        [
+          4,
+          480
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.xt.max.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          400
+        ],
+        [
+          4,
+          670
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.xt.typ.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          490
+        ],
+        [
+          4,
+          900
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.xt.max.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          650
+        ],
+        [
+          4,
+          1400
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.typ.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          170
+        ],
+        [
+          4,
+          290
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.max.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          295
+        ],
+        [
+          4,
+          450
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.typ.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          280
+        ],
+        [
+          4,
+          490
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.max.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          480
+        ],
+        [
+          4,
+          720
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.typ.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          470
+        ],
+        [
+          4,
+          850
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.ec.max.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          1,
+          690
+        ],
+        [
+          4,
+          1300
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.typ.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          416
+        ],
+        [
+          8,
+          650
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.max.v2p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          520
+        ],
+        [
+          8,
+          900
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.typ.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          640
+        ],
+        [
+          8,
+          1010
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.max.v3p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          840
+        ],
+        [
+          8,
+          1300
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.typ.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          1130
+        ],
+        [
+          8,
+          1860
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "idd.hfintosc.max.v5p0.table": {
+      "x": "MHz",
+      "y": "µA",
+      "points": [
+        [
+          4,
+          1600
+        ],
+        [
+          8,
+          2300
+        ]
+      ],
+      "conditions": "tabla del fabricante: típico a 25 °C, máximo en todo el rango de temperatura; pines de E/S en alta impedancia a VDD, MCLR a VDD, WDT apagado",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 242,
+        "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "ipd.base.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          0.05
+        ],
+        [
+          3,
+          0.15
+        ],
+        [
+          5,
+          0.35
+        ]
+      ],
+      "conditions": "D020 base (WDT, BOR, comparadores, VREF y T1OSC apagados); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.base.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          1.2
+        ],
+        [
+          3,
+          1.5
+        ],
+        [
+          5,
+          1.8
+        ]
+      ],
+      "conditions": "D020 base (WDT, BOR, comparadores, VREF y T1OSC apagados); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.base.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          9
+        ],
+        [
+          3,
+          11
+        ],
+        [
+          5,
+          15
+        ]
+      ],
+      "conditions": "D020 base (WDT, BOR, comparadores, VREF y T1OSC apagados); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.wdt.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          1.0
+        ],
+        [
+          3,
+          2.0
+        ],
+        [
+          5,
+          3.0
+        ]
+      ],
+      "conditions": "D021 WDT; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.wdt.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          2.2
+        ],
+        [
+          3,
+          4.0
+        ],
+        [
+          5,
+          7.0
+        ]
+      ],
+      "conditions": "D021 WDT; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.wdt.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          28
+        ],
+        [
+          3,
+          30
+        ],
+        [
+          5,
+          35
+        ]
+      ],
+      "conditions": "D021 WDT; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.bor.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          42
+        ],
+        [
+          5,
+          85
+        ]
+      ],
+      "conditions": "D022 BOR (con VDD ≥ 3 V); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.bor.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          60
+        ],
+        [
+          5,
+          122
+        ]
+      ],
+      "conditions": "D022 BOR (con VDD ≥ 3 V); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.bor.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          65
+        ],
+        [
+          5,
+          127
+        ]
+      ],
+      "conditions": "D022 BOR (con VDD ≥ 3 V); tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.comp.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          32
+        ],
+        [
+          3,
+          60
+        ],
+        [
+          5,
+          120
+        ]
+      ],
+      "conditions": "D023 los dos comparadores; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.comp.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          45
+        ],
+        [
+          3,
+          78
+        ],
+        [
+          5,
+          160
+        ]
+      ],
+      "conditions": "D023 los dos comparadores; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.comp.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          45
+        ],
+        [
+          3,
+          78
+        ],
+        [
+          5,
+          160
+        ]
+      ],
+      "conditions": "D023 los dos comparadores; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.cvref_hi.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          30
+        ],
+        [
+          3,
+          45
+        ],
+        [
+          5,
+          75
+        ]
+      ],
+      "conditions": "D024 CVREF rango alto; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.cvref_hi.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          36
+        ],
+        [
+          3,
+          55
+        ],
+        [
+          5,
+          95
+        ]
+      ],
+      "conditions": "D024 CVREF rango alto; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.cvref_hi.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          70
+        ],
+        [
+          3,
+          90
+        ],
+        [
+          5,
+          120
+        ]
+      ],
+      "conditions": "D024 CVREF rango alto; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.cvref_lo.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          39
+        ],
+        [
+          3,
+          59
+        ],
+        [
+          5,
+          98
+        ]
+      ],
+      "conditions": "D025 CVREF rango bajo; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.cvref_lo.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          47
+        ],
+        [
+          3,
+          72
+        ],
+        [
+          5,
+          124
+        ]
+      ],
+      "conditions": "D025 CVREF rango bajo; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.cvref_lo.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          91
+        ],
+        [
+          3,
+          117
+        ],
+        [
+          5,
+          156
+        ]
+      ],
+      "conditions": "D025 CVREF rango bajo; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.t1osc.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          2.0
+        ],
+        [
+          3,
+          2.5
+        ],
+        [
+          5,
+          3.0
+        ]
+      ],
+      "conditions": "D026 oscilador de T1 a 32,768 kHz; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.t1osc.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          5.0
+        ],
+        [
+          3,
+          5.5
+        ],
+        [
+          5,
+          7.0
+        ]
+      ],
+      "conditions": "D026 oscilador de T1 a 32,768 kHz; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.t1osc.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          2,
+          18
+        ],
+        [
+          3,
+          21
+        ],
+        [
+          5,
+          24
+        ]
+      ],
+      "conditions": "D026 oscilador de T1 a 32,768 kHz; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.adc.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          0.3
+        ],
+        [
+          5,
+          0.36
+        ]
+      ],
+      "conditions": "D027 ADC sin conversión en curso; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.adc.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          1.6
+        ],
+        [
+          5,
+          1.9
+        ]
+      ],
+      "conditions": "D027 ADC sin conversión en curso; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.adc.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          12
+        ],
+        [
+          5,
+          16
+        ]
+      ],
+      "conditions": "D027 ADC sin conversión en curso; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
+    },
+    "ipd.vp6.typ.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          90
+        ],
+        [
+          5,
+          125
+        ]
+      ],
+      "conditions": "D028 referencia VP6; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.vp6.max85.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          125
+        ],
+        [
+          5,
+          162
+        ]
+      ],
+      "conditions": "D028 referencia VP6; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 243,
+        "table": "17.3 DC Characteristics D02x Power-down Current (IPD)"
+      }
+    },
+    "ipd.vp6.max125.table": {
+      "x": "V",
+      "y": "µA",
+      "points": [
+        [
+          3,
+          130
+        ],
+        [
+          5,
+          170
+        ]
+      ],
+      "conditions": "D028 referencia VP6; tabla del fabricante: típico a 25 °C a 5,0 V salvo que se diga; máximo industrial (-40 a +85 °C) o extendido (-40 a +125 °C); el valor del módulo se SUMA al IPD base (nota 1 de la tabla)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 244,
+        "table": "17.4 DC Characteristics D02xE Power-down Current (IPD), extendido"
+      }
     }
   }
 }

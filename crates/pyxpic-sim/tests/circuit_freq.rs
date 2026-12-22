@@ -313,9 +313,42 @@ fn the_operating_range_follows_the_voltage_frequency_graph_at_every_clock() {
         (3.3, 8_000_000, false),
         (3.3, 16_000_000, true),
         (2.5, 4_000_000, false),
-        (2.5, 8_000_000, true),
+        // con EC (esta configuración) 8 MHz admiten 2,0 V: primera fila de D001
+        (2.5, 8_000_000, false),
+        (2.5, 10_000_000, true),
         (2.5, 1_000_000, false),
     ] {
         assert_eq!(flagged(v, hz), bad, "{v} V a {hz} Hz");
     }
+}
+
+/// ¿Hay aviso de rango con esta configuración, esta tensión y esta frecuencia? `fosc` es el campo FOSC (CONFIG1<2:0>).
+fn flagged_with(ch: &Chip, fosc: u16, volts: f64, hz: u64, program: &[u16]) -> (bool, Option<&'static str>) {
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let vdd = b.net("VDD");
+    b.add(supply("V1", vdd, volts, 0.2));
+    b.pic_power(vdd, 0.003, 1.0e6);
+    b.program(program.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, 0x3CD0 | fosc), (0x2008, 0x3FFF)]));
+    let mut c = b.build().unwrap();
+    if fosc < 4 {
+        c.sys.set_clock_hz(hz);
+    }
+    c.run_until(300 * US);
+    (c.diagnostics.iter().any(|d| d.kind == DiagKind::OutOfRangeClock), c.sys.clock_origin())
+}
+
+#[test]
+fn eight_mhz_at_2_5_v_is_allowed_for_the_hfintosc_and_ec_but_not_for_a_crystal_mode() {
+    let ch = chip();
+    // XT (1) y HS (2) a 8 MHz y 2,5 V: manda D001C (3,0 V para ≤ 10 MHz); EC (3) y el oscilador interno a 8 MHz: la primera fila de D001 (2,0 V)
+    assert_eq!(flagged_with(&ch, 1, 2.5, 8_000_000, &IDLE), (true, Some("XT")));
+    assert_eq!(flagged_with(&ch, 2, 2.5, 8_000_000, &IDLE), (true, Some("HS")));
+    assert_eq!(flagged_with(&ch, 3, 2.5, 8_000_000, &IDLE), (false, Some("EC")));
+    // con 4 MHz cualquier origen admite 2,0 V
+    assert_eq!(flagged_with(&ch, 1, 2.5, 4_000_000, &IDLE), (false, Some("XT")));
+    // INTOSCIO con OSCCON = 0x70 (IRCF = 111, 8 MHz)
+    let osc8 = [0x1683, 0x3070, 0x008F, 0x2803];
+    assert_eq!(flagged_with(&ch, 4, 2.5, 0, &osc8), (false, Some("HFINTOSC")));
+    // y a 3,3 V con XT a 8 MHz está dentro
+    assert_eq!(flagged_with(&ch, 1, 3.3, 8_000_000, &IDLE), (false, Some("XT")));
 }

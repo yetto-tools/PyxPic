@@ -170,10 +170,14 @@ impl System {
         let mut periph: Vec<Box<dyn Peripheral>> = Vec::new();
         // el pin de T0CKI (RA4 en la gama media, GP2 en el baseline)
         let t0cki = pack.pins.packages.first().and_then(|pk| pk.pins.iter().find(|p| p.functions.iter().any(|f| f == "T0CKI"))).and_then(|p| Some((port_letter(p.port.as_deref()?)?, p.bit? as u8))).unwrap_or(('A', 4));
-        if let Some(t) = Timer0::new(&bus, t0cki) {
+        let pulses = electrical.and_then(crate::extclk::PulseSpec::from_spec);
+        if pulses.is_none() {
+            warnings.push("sin los parámetros de T0CKI y T1CKI en electrical.json (timing.*, parámetros 40-47): no se vigilan los anchos y periodos mínimos".into());
+        }
+        if let Some(t) = Timer0::new(&bus, t0cki, pulses) {
             periph.push(Box::new(t));
         }
-        if let Some(t) = Timer1::new(&bus) {
+        if let Some(t) = Timer1::new(&bus, pulses) {
             periph.push(Box::new(t));
         }
         if let Some(t) = Timer2::new(&bus) {
@@ -408,6 +412,23 @@ impl System {
         }
     }
 
+    /// De dónde sale el reloj del sistema ahora: `HFINTOSC` o `LFINTOSC` si manda el oscilador interno (configuración o SCS), y si no el modo de la configuración (`EC`, `XT`,
+    /// `HS`, `LP`, `RC`); `None` si el chip no tiene el campo FOSC.
+    pub fn clock_origin(&self) -> Option<&'static str> {
+        if let Some(hz) = self.periph.iter().find_map(|p| p.clock_hz()) {
+            return Some(if hz > 40_000.0 { "HFINTOSC" } else { "LFINTOSC" });
+        }
+        match self.fosc_name.as_str() {
+            "EC" => Some("EC"),
+            "XT" => Some("XT"),
+            "HS" => Some("HS"),
+            "LP" => Some("LP"),
+            n if n.starts_with("EXTRC") => Some("RC"),
+            n if n.starts_with("INTRC") || n.starts_with("INTOSC") => Some("HFINTOSC"),
+            _ => None,
+        }
+    }
+
     /// La frecuencia del reloj del sistema cuando es externa (cristal, EC, RC): el programa la declara, el chip no la conoce.
     pub fn set_clock_hz(&mut self, hz: u64) {
         self.cpu.set_fosc_hz(hz);
@@ -444,6 +465,35 @@ impl System {
     /// Cuántas veces se borró/escribió cada byte de la EEPROM (para el desgaste).
     pub fn eeprom_wear(&mut self) -> Option<&mut Vec<u32>> {
         self.periph.iter_mut().find_map(|p| p.nvm()).map(|n| n.wear)
+    }
+
+    /// Qué módulos suman corriente ahora (WDT, BOR, comparadores, CVREF, oscilador de T1, ADC, referencia VP6).
+    pub fn active_modules(&self) -> crate::consumption::Modules {
+        let on = |n: &str| self.bus.bit_of(n).is_some_and(|b| self.bit(b));
+        let asleep = self.cpu.halted;
+        let cvref = on("VREN");
+        crate::consumption::Modules {
+            wdt: self.periph.iter().any(|p| p.wdt_on(&self.bus)),
+            bor: crate::power::bor_active(&self.supply_config(), asleep),
+            comparators: u8::from(on("C1ON")) + u8::from(on("C2ON")),
+            cvref_high: cvref && !on("VRR"),
+            cvref_low: cvref && on("VRR"),
+            t1osc: on("T1OSCEN"),
+            adc: on("ADON"),
+            vp6: on("FVREN"),
+        }
+    }
+
+    /// Qué hace el chip a efectos de consumo: ejecutando (con el origen y la frecuencia de su reloj), dormido o retenido en reset.
+    pub fn activity(&self) -> crate::consumption::Activity {
+        use crate::consumption::{Activity, Mode};
+        if self.in_reset() {
+            Activity::Reset
+        } else if self.cpu.halted {
+            Activity::Sleep
+        } else {
+            Activity::Run { mode: self.clock_origin().and_then(Mode::from_origin), hz: 1.0e12 / (self.cpu.tosc_ps.max(1) as f64) }
+        }
     }
 
     /// La configuración de la alimentación según los fusibles y `PCON`.

@@ -22,23 +22,62 @@ pub struct PulseLimits {
     pub cite: &'static str,
 }
 
-impl PulseLimits {
-    /// T0CKI (parámetros 40, 41 y 42): sin preescalador 0,5·TCY + 20 ns de ancho y TCY + 40 ns de periodo; con preescalador `div` 10 ns y el mayor de 20 ns o (TCY + 40 ns)/`div`.
-    pub fn t0cki(tcy_ps: u64, div: u32) -> PulseLimits {
-        let w = if div <= 1 { tcy_ps / 2 + 20_000 } else { 10_000 };
-        PulseLimits { min_high_ps: w, min_low_ps: w, min_period_ps: 20_000.max((tcy_ps + 40_000) / u64::from(div.max(1))), name: "T0CKI", cite: "DS40001291H p.254, parámetros 40, 41 y 42" }
+/// Los parámetros 40-42 y 45-47 de `electrical.json` (`timing.*`): con ellos se arman los mínimos según la configuración. Sin esos datos no se vigila nada.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct PulseSpec {
+    t0_frac: f64,
+    t0_offset_ns: f64,
+    t0_prescaled_ns: f64,
+    t0_period_floor_ns: f64,
+    period_offset_ns: f64,
+    t1_frac: f64,
+    t1_offset_ns: f64,
+    t1_sync_prescaled_ns: f64,
+    t1_async_ns: f64,
+    t1_period_floor_ns: f64,
+    t1_period_async_ns: f64,
+}
+
+impl PulseSpec {
+    pub fn from_spec(e: &pyxpic_device::ElectricalSpec) -> Option<PulseSpec> {
+        let g = |k: &str| e.param(k).and_then(|p| p.min);
+        Some(PulseSpec {
+            t0_frac: g("timing.t0cki_width_tcy_frac")?,
+            t0_offset_ns: g("timing.t0cki_width_offset_ns")?,
+            t0_prescaled_ns: g("timing.t0cki_width_prescaled_ns")?,
+            t0_period_floor_ns: g("timing.t0cki_period_floor_ns")?,
+            period_offset_ns: g("timing.ckix_period_offset_ns")?,
+            t1_frac: g("timing.t1cki_width_tcy_frac")?,
+            t1_offset_ns: g("timing.t1cki_width_offset_ns")?,
+            t1_sync_prescaled_ns: g("timing.t1cki_width_sync_prescaled_ns")?,
+            t1_async_ns: g("timing.t1cki_width_async_ns")?,
+            t1_period_floor_ns: g("timing.t1cki_period_floor_ns")?,
+            t1_period_async_ns: g("timing.t1cki_period_async_ns")?,
+        })
     }
 
-    /// T1CKI (parámetros 45, 46 y 47): síncrono sin preescalador 0,5·TCY + 20 ns, síncrono con preescalador 15 ns, asíncrono 30 ns; periodo síncrono el mayor de 30 ns o
-    /// (TCY + 40 ns)/`div`, asíncrono 60 ns.
-    pub fn t1cki(tcy_ps: u64, div: u32, asynchronous: bool) -> PulseLimits {
+    /// T0CKI (parámetros 40, 41 y 42): sin preescalador `frac`·TCY + `offset` de ancho y el mayor de `floor` o (TCY + 40 ns)/N de periodo; con preescalador un ancho fijo.
+    pub fn t0cki(&self, tcy_ps: u64, div: u32) -> PulseLimits {
+        let w = if div <= 1 { ps(self.t0_frac * tcy_ps as f64 + self.t0_offset_ns * 1e3) } else { ps(self.t0_prescaled_ns * 1e3) };
+        let p = ps(self.t0_period_floor_ns * 1e3).max(ps(tcy_ps as f64 + self.period_offset_ns * 1e3) / u64::from(div.max(1)));
+        PulseLimits { min_high_ps: w, min_low_ps: w, min_period_ps: p, name: "T0CKI", cite: "DS40001291H p.254, parámetros 40, 41 y 42" }
+    }
+
+    /// T1CKI (parámetros 45, 46 y 47): síncrono sin preescalador `frac`·TCY + `offset`, síncrono con preescalador y asíncrono anchos fijos; periodo síncrono el mayor de `floor` o
+    /// (TCY + 40 ns)/N, asíncrono fijo.
+    pub fn t1cki(&self, tcy_ps: u64, div: u32, asynchronous: bool) -> PulseLimits {
         let (w, p) = if asynchronous {
-            (30_000, 60_000)
+            (ps(self.t1_async_ns * 1e3), ps(self.t1_period_async_ns * 1e3))
         } else {
-            (if div <= 1 { tcy_ps / 2 + 20_000 } else { 15_000 }, 30_000.max((tcy_ps + 40_000) / u64::from(div.max(1))))
+            let w = if div <= 1 { ps(self.t1_frac * tcy_ps as f64 + self.t1_offset_ns * 1e3) } else { ps(self.t1_sync_prescaled_ns * 1e3) };
+            (w, ps(self.t1_period_floor_ns * 1e3).max(ps(tcy_ps as f64 + self.period_offset_ns * 1e3) / u64::from(div.max(1))))
         };
         PulseLimits { min_high_ps: w, min_low_ps: w, min_period_ps: p, name: "T1CKI", cite: "DS40001291H p.254, parámetros 45, 46 y 47" }
     }
+}
+
+fn ps(v: f64) -> u64 {
+    v.round() as u64
 }
 
 /// Picosegundos como nanosegundos, sin ceros de sobra (`519.999`, `520`).

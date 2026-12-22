@@ -81,6 +81,10 @@ pub trait Peripheral {
     fn wake_delay(&self, _bus: &Bus) -> Option<(u64, Option<String>)> {
         None
     }
+    /// ¿El perro guardián está funcionando (fusible o SWDTEN)? Solo lo responde el WDT.
+    fn wdt_on(&self, _bus: &Bus) -> bool {
+        false
+    }
     /// La frecuencia de reloj del sistema que este periférico impone, si es el que la decide.
     fn clock_hz(&self) -> Option<f64> {
         None
@@ -108,6 +112,8 @@ pub struct Timer0 {
     pre: u32,
     inhibit: u32,
     t0cki: crate::extclk::EdgeCounter,
+    /// Los mínimos de T0CKI de `electrical.json`; sin ellos no se vigila el ancho.
+    pulses: Option<crate::extclk::PulseSpec>,
 }
 
 impl Timer0 {
@@ -116,9 +122,9 @@ impl Timer0 {
     const INHIBIT_AFTER_WRITE: u32 = 3;
 
     /// `t0cki` es el pin (puerto y bit) de la función T0CKI: RA4 en la gama media, GP2 en el baseline.
-    pub fn new(bus: &Bus, t0cki: (char, u8)) -> Option<Timer0> {
+    pub fn new(bus: &Bus, t0cki: (char, u8), pulses: Option<crate::extclk::PulseSpec>) -> Option<Timer0> {
         bus.bit_of("T0CS")?;
-        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0, t0cki: crate::extclk::EdgeCounter::new(bus, t0cki.0, t0cki.1) })
+        Some(Timer0 { tmr0: bus.addr_of("TMR0")?, pre: 0, inhibit: 0, t0cki: crate::extclk::EdgeCounter::new(bus, t0cki.0, t0cki.1), pulses })
     }
 }
 
@@ -138,7 +144,7 @@ impl Peripheral for Timer0 {
         } else {
             1
         };
-        let limits = external.then(|| crate::extclk::PulseLimits::t0cki(cx.tcy_ps, div));
+        let limits = self.pulses.filter(|_| external).map(|p| p.t0cki(cx.tcy_ps, div));
         let (up, down) = self.t0cki.poll(cx, limits);
         // cuántos incrementos del preescalador pide este ciclo: uno por ciclo con reloj interno; uno por flanco elegido con T0CKI
         let ticks = if external {
@@ -181,14 +187,15 @@ pub struct Timer1 {
     hi: u16,
     pre: u32,
     t1cki: crate::extclk::EdgeCounter,
+    pulses: Option<crate::extclk::PulseSpec>,
     /// `C2OUT` enganchado en el flanco de bajada del reloj de Timer1 tras el preescalador (`C2SYNC` = 1, 8.8.2): lo que ve la compuerta.
     c2_latch: bool,
 }
 
 impl Timer1 {
-    pub fn new(bus: &Bus) -> Option<Timer1> {
+    pub fn new(bus: &Bus, pulses: Option<crate::extclk::PulseSpec>) -> Option<Timer1> {
         bus.bit_of("TMR1ON")?;
-        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0, t1cki: crate::extclk::EdgeCounter::new(bus, 'C', 0), c2_latch: false })
+        Some(Timer1 { lo: bus.addr_of("TMR1L")?, hi: bus.addr_of("TMR1H")?, pre: 0, t1cki: crate::extclk::EdgeCounter::new(bus, 'C', 0), pulses, c2_latch: false })
     }
 }
 
@@ -196,7 +203,7 @@ impl Timer1 {
     fn count(&mut self, cx: &mut TickCx, asleep: bool) {
         let external = bit_value(cx.bus, "TMR1CS") == Some(true);
         let ps = (0..2).fold(0u32, |acc, i| acc | (bit_value(cx.bus, &format!("T1CKPS{i}")).unwrap_or(false) as u32) << i);
-        let limits = (external && bit_value(cx.bus, "TMR1ON") == Some(true)).then(|| crate::extclk::PulseLimits::t1cki(cx.tcy_ps, 1 << ps, bit_value(cx.bus, "T1SYNC") == Some(true)));
+        let limits = self.pulses.filter(|_| external && bit_value(cx.bus, "TMR1ON") == Some(true)).map(|p| p.t1cki(cx.tcy_ps, 1 << ps, bit_value(cx.bus, "T1SYNC") == Some(true)));
         let (up, _) = self.t1cki.poll(cx, limits);
         // dormido solo cuenta el reloj externo asíncrono (T1SYNC = 1): el interno y el sincronizado se paran
         if bit_value(cx.bus, "TMR1ON") != Some(true) || (asleep && !(external && bit_value(cx.bus, "T1SYNC") == Some(true))) {
@@ -402,6 +409,10 @@ impl Watchdog {
 }
 
 impl Peripheral for Watchdog {
+    fn wdt_on(&self, bus: &Bus) -> bool {
+        self.enabled(bus)
+    }
+
     fn tick(&mut self, cx: &mut TickCx) {
         self.count(cx);
         // SLEEP pone el contador a cero, pero el ciclo de la propia instrucción ya contó

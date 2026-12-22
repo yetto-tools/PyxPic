@@ -125,6 +125,8 @@ pub enum DiagKind {
     AbsMax,
     /// Un pulso o un periodo en T0CKI/T1CKI por debajo del mínimo del datasheet para la configuración del temporizador: el conteo no está garantizado.
     ClockPulse,
+    /// El consumo del chip en este estado es una estimación del simulador y no un dato del fabricante (reset, un módulo con un solo comparador, una temperatura sin dato...).
+    EstimatedConsumption,
     /// El ADC convierte sin garantías: adquisición que no llega a ½ LSb o referencia externa sin conectar.
     AdcValidity,
 }
@@ -175,6 +177,9 @@ pub struct CircuitBuilder<'a> {
     parts: Vec<Part>,
     pins: Vec<PicPin>,
     power: Option<(NetId, f64, f64)>,
+    /// El consumo del chip sale de las curvas del fabricante (`pic_power_datasheet`) y no de un valor fijo.
+    consumption: Option<crate::consumption::Case>,
+    ramp_s: f64,
     i2c: Option<(NetId, NetId)>,
     devices: Vec<Box<dyn FnOnce(&mut System)>>,
     program: Vec<(u32, u16)>,
@@ -184,7 +189,7 @@ pub struct CircuitBuilder<'a> {
 
 impl<'a> CircuitBuilder<'a> {
     pub fn new(pack: &'a DevicePack, sim: &'a SimRegisters, electrical: &'a ElectricalSpec, seed: u64) -> Self {
-        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new() }
+        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, consumption: None, ramp_s: 0.0, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new() }
     }
 
     /// El condensador `name` parte con `volts` entre sus bornes (un condensador externo que ya estaba cargado cuando el chip arranca).
@@ -248,6 +253,22 @@ impl<'a> CircuitBuilder<'a> {
     /// los pone quien arma el circuito.
     pub fn pic_power(&mut self, vdd: NetId, idd_run_a: f64, off_ohms: f64) -> &mut Self {
         self.power = Some((vdd, idd_run_a, off_ohms));
+        self.consumption = None;
+        self
+    }
+
+    /// El tiempo que tarda la corriente del chip en llegar a su valor nuevo tras despertar, activar un módulo o cambiar de reloj (rampa lineal). **El datasheet no lo da** (L54):
+    /// por omisión 0 (escalón); quien conozca el chip lo fija.
+    pub fn current_ramp(&mut self, seconds: f64) -> &mut Self {
+        self.ramp_s = seconds.max(0.0);
+        self
+    }
+
+    /// Como `pic_power`, pero el consumo sale de las curvas del fabricante (`electrical.json`, M3p): IDD según el origen y la frecuencia del reloj y la VDD, IPD en SLEEP y lo que suma cada
+    /// módulo activo, típico o máximo según `case`. `off_ohms` sigue siendo lo que presenta sin alimentación (por debajo de ~1 V). Falla en `build` si el chip no trae las curvas.
+    pub fn pic_power_datasheet(&mut self, vdd: NetId, off_ohms: f64, case: crate::consumption::Case) -> &mut Self {
+        self.power = Some((vdd, 0.0, off_ohms));
+        self.consumption = Some(case);
         self
     }
 
@@ -284,6 +305,10 @@ impl<'a> CircuitBuilder<'a> {
     }
 
     pub fn build(self) -> Result<CircuitSim, String> {
+        let consumption = match self.consumption {
+            Some(case) => Some((crate::consumption::Consumption::from_spec(self.electrical).ok_or("el chip no trae las curvas de consumo (idd.*, ipd.*) en electrical.json")?, case)),
+            None => None,
+        };
         let (vdd, idd_run, off_ohms) = self.power.ok_or("el montaje no conecta el pin VDD del chip: use pic_power")?;
         let mut sys = System::new_with(self.pack, self.sim, Some(self.electrical), Fill::Zero)?;
         sys.realistic_startup = false;
@@ -369,8 +394,14 @@ impl<'a> CircuitBuilder<'a> {
             pins: self.pins,
             vdd,
             idd_run,
+            consumption,
+            load: None,
+            ramp_s: self.ramp_s,
+            ramp: None,
+            last_idd: idd_run,
             off_ohms,
             fosc_limits: [(4.0e6, "op.vdd_min_fosc_4mhz_v"), (10.0e6, "op.vdd_min_fosc_10mhz_v"), (20.0e6, "op.vdd_min_fosc_20mhz_v")].into_iter().filter_map(|(hz, k)| self.electrical.param(k).and_then(|p| p.min).map(|v| (hz, v))).collect(),
+            fosc_8mhz: self.electrical.param("op.vdd_min_fosc_8mhz_hfintosc_ec_v").and_then(|p| p.min),
             i2c: self.i2c,
             pin,
             monitor,
@@ -408,8 +439,18 @@ pub struct CircuitSim {
     pins: Vec<PicPin>,
     vdd: NetId,
     idd_run: f64,
+    consumption: Option<(crate::consumption::Consumption, crate::consumption::Case)>,
+    /// Lo que hace el chip a efectos de consumo, fijado al empezar cada tramo de la red.
+    load: Option<(crate::consumption::Activity, crate::consumption::Modules)>,
+    ramp_s: f64,
+    /// El cambio de estado en curso: la hora en que empezó y la corriente de la que parte.
+    ramp: Option<(SimTime, f64)>,
+    /// La última corriente de núcleo (A) que se puso en la red.
+    last_idd: f64,
     /// (frecuencia máxima, VDD mínima) del datasheet; vacío si el chip no trae la tabla.
     fosc_limits: Vec<(f64, f64)>,
+    /// VDD mínima con FOSC ≤ 8 MHz si el reloj es el HFINTOSC o EC (D001): con otro origen a esa frecuencia manda la de ≤ 10 MHz.
+    fosc_8mhz: Option<f64>,
     off_ohms: f64,
     i2c: Option<(NetId, NetId)>,
     pin: PinSpec,
@@ -515,6 +556,55 @@ impl CircuitSim {
         ch
     }
 
+    /// Lo que el chip consume ahora de VDD (A, sin las corrientes de los pines, que la red ya resuelve) con la VDD de la red; `None` si el consumo no sale del modelo del fabricante.
+    fn core_amps(&mut self, running: bool, ts: SimTime) -> Option<f64> {
+        let (model, case) = self.consumption.as_ref()?;
+        let vdd = self.vdd_volts.max(0.0);
+        if !running && vdd < 1.0 {
+            return None;
+        }
+        let (act, mods) = self.load.unwrap_or((crate::consumption::Activity::Reset, Default::default()));
+        let d = model.draw(act, &mods, vdd, self.sys.analog.temp_c, *case)?;
+        if d.confidence != Confidence::Documented {
+            let what = match act {
+                crate::consumption::Activity::Run { .. } => "ejecutando",
+                crate::consumption::Activity::Sleep => "en SLEEP",
+                crate::consumption::Activity::Reset => "en reset",
+            };
+            let at = self.sys.cpu.time;
+            self.report(at, DiagKind::EstimatedConsumption, format!("PIC consumo {what} ({:?})", d.confidence), None, format!("el consumo del chip {what} ({:.3} mA a {vdd:.2} V) es una estimación del simulador ({:?}), no un dato del fabricante: ver la laguna L54", d.amps * 1e3, d.confidence));
+        }
+        let amps = match self.ramp {
+            Some((t0, from)) if self.ramp_s > 0.0 => {
+                let f = ((ts.ps().saturating_sub(t0.ps())) as f64 * 1e-12 / self.ramp_s).clamp(0.0, 1.0);
+                from + (d.amps - from) * f
+            }
+            _ => d.amps,
+        };
+        Some(amps)
+    }
+
+    /// Fija lo que el chip hace a efectos de consumo al empezar un tramo en `at`; si cambió, empieza la rampa de la corriente desde la que había.
+    fn refresh_load(&mut self, at: SimTime) {
+        if self.consumption.is_some() {
+            let now = (self.sys.activity(), self.sys.active_modules());
+            if self.load.is_some_and(|l| l != now) {
+                self.ramp = Some((at, self.last_idd));
+            }
+            self.load = Some(now);
+        }
+    }
+
+    /// Lo que el chip consume ahora de VDD (A) y con qué fiabilidad, según el modelo del fabricante; `None` si el montaje usa un consumo fijo (`pic_power`).
+    pub fn chip_current(&mut self) -> Option<(f64, Confidence)> {
+        let at = self.sys.cpu.time;
+        self.refresh_load(at);
+        let (model, case) = self.consumption.as_ref()?;
+        let (act, mods) = self.load?;
+        let d = model.draw(act, &mods, self.vdd_volts.max(0.0), self.sys.analog.temp_c, *case)?;
+        Some((d.amps, d.confidence))
+    }
+
     /// El paso con que arranca la respuesta a un estímulo en `t`: el que pidió la última respuesta, salvo que el estímulo sea la conexión del condensador de muestreo (una constante de
     /// tiempo de decenas de ns de la que nada se sabe aún): ahí se parte del mínimo y se crece.
     fn restart_h(&self, t: SimTime) -> f64 {
@@ -532,6 +622,7 @@ impl CircuitSim {
             return;
         }
         let running = !self.sys.in_reset();
+        self.refresh_load(a);
         let mut cuts = self.stimulus_times(a, b);
         // un estímulo que cambia justo al empezar el tramo también arranca una respuesta nueva
         let event_at_start = cuts.first() == Some(&a);
@@ -588,6 +679,7 @@ impl CircuitSim {
             let a = self.sys.cpu.time;
             let running = !self.sys.in_reset();
             self.step_h = H_MIN_S;
+            self.refresh_load(a);
             self.solve_at(a, a.plus_ps(1_000), running);
             self.last_t = Some(a.plus_ps(1_000));
             self.report_supply_events();
@@ -698,8 +790,15 @@ impl CircuitSim {
         // el chip: consumo en VDD y, según esté, drivers o alta impedancia
         if running {
             // el consumo cae linealmente por debajo de 2 V (supuesto, L46): sin VDD no hay corriente
-            net.add(Element::Current { node: vdd_node, amps: -self.idd_run * (self.vdd_volts / 2.0).clamp(0.0, 1.0) });
+            let amps = self.core_amps(true, ts).unwrap_or_else(|| self.idd_run * (self.vdd_volts / 2.0).clamp(0.0, 1.0));
+            self.last_idd = amps;
+            net.add(Element::Current { node: vdd_node, amps: -amps });
+        } else if let Some(amps) = self.core_amps(false, ts) {
+            // retenido en reset con VDD por encima de ~1 V: consume lo que el modelo dice (IPD base y los módulos vivos), no una resistencia
+            self.last_idd = amps;
+            net.add(Element::Current { node: vdd_node, amps: -amps });
         } else {
+            self.last_idd = 0.0;
             net.add(Element::Resistor { a: vdd_node, b: 0, ohms: self.off_ohms });
         }
         let vdd_guess = self.vdd_volts.max(0.0);
@@ -787,10 +886,17 @@ impl CircuitSim {
         // condiciones de funcionamiento: la frecuencia que el reloj del chip tiene ahora contra la VDD que la red le da
         if running && !self.fosc_limits.is_empty() {
             let hz = 1.0e12 / (self.sys.cpu.tosc_ps.max(1) as f64);
-            let need = self.fosc_limits.iter().find(|l| hz <= l.0 * 1.0001).map(|l| l.1);
+            let origin = self.sys.clock_origin();
+            let mut need = self.fosc_limits.iter().find(|l| hz <= l.0 * 1.0001).map(|l| l.1);
+            // entre 4 y 8 MHz la primera fila de D001 vale solo con el HFINTOSC o un reloj externo EC
+            if let (Some(v8), Some(o), true) = (self.fosc_8mhz, origin, hz > 4.0e6 * 1.0001 && hz <= 8.0e6 * 1.0001) {
+                if o == "HFINTOSC" || o == "EC" {
+                    need = Some(v8);
+                }
+            }
             if need.map_or(true, |v| vdd_v < v) {
                 let cause = match need {
-                    Some(v) => format!("el chip corre a {:.2} MHz con VDD = {vdd_v:.2} V y el datasheet pide al menos {v:.1} V a esa frecuencia (D001, DS40001291H p. 241)", hz / 1e6),
+                    Some(v) => format!("el chip corre a {:.2} MHz ({}) con VDD = {vdd_v:.2} V y el datasheet pide al menos {v:.1} V a esa frecuencia (D001, DS40001291H p. 241)", hz / 1e6, origin.unwrap_or("origen del reloj desconocido")),
                     None => format!("el chip corre a {:.2} MHz, por encima de los 20 MHz que admite el datasheet", hz / 1e6),
                 };
                 self.report(t, DiagKind::OutOfRangeClock, format!("PIC {:.1} MHz", hz / 1e6), None, cause);
@@ -1087,8 +1193,8 @@ impl CircuitSim {
                 snap.contention.push(self.net_name(n));
             }
         }
-        snap.i_vdd = if running { self.idd_run + i_out } else { 0.0 };
-        snap.i_vss = if running { self.idd_run + i_in } else { 0.0 };
+        snap.i_vdd = self.last_idd + i_out;
+        snap.i_vss = self.last_idd + i_in;
         for ev in self.monitor.check(t, &snap) {
             let (component, net_id) = match &ev.subject {
                 Some(s) if ev.kind == StressKind::Contention => (format!("red {s}"), None),
@@ -1122,7 +1228,7 @@ impl CircuitSim {
             match e {
                 PowerEvent::BrownOut => {
                     let key = format!("{who}@{}", self.sys.supply_events.iter().take(self.events_seen).filter(|x| x.1 == PowerEvent::BrownOut).count());
-                    self.report(et, DiagKind::BrownOut, key, Some(self.vdd), format!("VDD cayó a {vdd_v:.2} V, por debajo de VBOR, mientras el chip consume {:.1} mA desde {who}", self.idd_run * 1e3));
+                    self.report(et, DiagKind::BrownOut, key, Some(self.vdd), format!("VDD cayó a {vdd_v:.2} V, por debajo de VBOR, mientras el chip consume {:.1} mA desde {who}", self.last_idd * 1e3));
                 }
                 PowerEvent::Lost => self.report(et, DiagKind::PowerLost, who.clone(), Some(self.vdd), format!("VDD cayó a {vdd_v:.2} V, por debajo de VPOR")),
                 PowerEvent::Release(_) => {
