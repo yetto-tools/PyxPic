@@ -57,3 +57,20 @@ fn another_device_is_refused_and_the_pic16f887_is_accepted_by_either_name() {
         assert_eq!(code, 0, "{d}");
     }
 }
+
+#[test]
+fn external_references_are_listed_apart_and_missing_tools_are_unsupported() {
+    let r = root();
+    let (code, out) = pyxpic(&["validate", "external", "--root", r.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[PASS] RC de 10 kΩ y 1 nF contra la solución cerrada"), "{out}");
+    assert!(out.contains("[PASS] control negativo"), "{out}");
+    // sin ngspice ni mdb instalados no hay comparación externa y no se finge una
+    for tool in ["RC contra ngspice", "MPLAB X SIM (mdb)"] {
+        let line = out.lines().find(|l| l.contains(tool)).unwrap_or_else(|| panic!("falta {tool}: {out}"));
+        assert!(line.starts_with("[UNSUPPORTED]") || line.starts_with("[PASS]") || line.starts_with("[FAIL]") || line.starts_with("[INCONCLUSIVE]"), "{line}");
+    }
+    let (_, rep) = pyxpic(&["validate", "report", "--root", r.to_str().unwrap()]);
+    assert!(rep.contains("Referencias independientes (aparte de las mediciones físicas)"), "{rep}");
+    assert!(rep.contains("0 de 31"), "las referencias externas no cuentan como validación física: {rep}");
+}

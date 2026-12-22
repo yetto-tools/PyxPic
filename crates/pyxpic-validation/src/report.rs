@@ -69,6 +69,7 @@ fn other_physical(root: &Path, dir: &str) -> (Status, String) {
 }
 
 pub struct Report {
+    pub ext: Vec<crate::external::ExtResult>,
     pub json: Value,
     pub text: String,
     pub c23: C23Result,
@@ -81,6 +82,7 @@ pub fn build(root: &Path) -> Result<Report, String> {
 /// Como [`build`] con la carpeta de resultados de C23 indicada.
 pub fn build_at(root: &Path, c23_results: &Path) -> Result<Report, String> {
     let c = c23::run_at(root, c23_results)?;
+    let ext = crate::external::run(root)?;
     let sw: Vec<_> = c.checks.iter().filter(|k| k.origin == "software").collect();
     let sw_pass = sw.iter().filter(|k| k.status == Status::Pass).count();
     let mut exps = Vec::new();
@@ -123,6 +125,10 @@ pub fn build_at(root: &Path, c23_results: &Path) -> Result<Report, String> {
     for (p, e) in &c.errors {
         text.push_str(&format!("  ERROR {}: {e}\n", p.display()));
     }
+    text.push_str("\nReferencias independientes (aparte de las mediciones físicas)\n");
+    for e in &ext {
+        text.push_str(&format!("  [{}] {} ({}, {}; {}): {}\n", e.status, e.name, e.level, e.kind, e.reference, e.detail));
+    }
     text.push_str("\nResto de experimentos: ver el JSON (estado por experimento).\n");
     let points: Vec<Value> = c.points.iter().map(|p| json!({"file": p.file.display().to_string(), "sample": p.sample, "level": if p.high {"high"} else {"low"}, "vdd_v": p.vdd, "r_ohm": p.r_ohm, "measured_v": p.measured_v, "simulated_v": p.simulated_v, "error_v": p.error_v, "origin": if p.origin == crate::measurement::Origin::Physical { "physical" } else { "synthetic" }, "estimated": p.extrapolated, "status": p.status.as_str()})).collect();
     let json = json!({
@@ -137,9 +143,10 @@ pub fn build_at(root: &Path, c23_results: &Path) -> Result<Report, String> {
             "points": points,
             "errors": c.errors.iter().map(|(p, e)| json!({"file": p.display().to_string(), "error": e})).collect::<Vec<_>>(),
         },
+        "external_references": ext.iter().map(|e| json!({"id": e.id, "name": e.name, "level": e.level, "kind": e.kind, "reference": e.reference, "status": e.status.as_str(), "detail": e.detail})).collect::<Vec<_>>(),
         "experiments": exps,
     });
-    Ok(Report { json, text, c23: c })
+    Ok(Report { ext, json, text, c23: c })
 }
 
 /// `pyxpic validate <run|compare|report|coverage> [--test C23] [--root DIR] [--json FILE]`. Devuelve el código de salida: 0 si no hay `FAIL`.
@@ -191,6 +198,11 @@ pub fn cli(args: &[String]) -> i32 {
     }
     match cmd.as_deref() {
         Some("run" | "compare" | "report") | None => print!("{}", rep.text),
+        Some("external") => {
+            for e in &rep.ext {
+                println!("[{}] {} ({}, {}; {}): {}", e.status, e.name, e.level, e.kind, e.reference, e.detail);
+            }
+        }
         Some("coverage") => {
             let ph = &rep.json["physical"];
             println!("experimentos del manifiesto: {}", ph["experiments_total"]);
@@ -199,10 +211,10 @@ pub fn cli(args: &[String]) -> i32 {
             println!("verificaciones de software: {} de {}", rep.json["software_checks"]["passed"], rep.json["software_checks"]["total"]);
         }
         Some(other) => {
-            eprintln!("subcomando desconocido: {other} (run, compare, report, coverage)");
+            eprintln!("subcomando desconocido: {other} (run, compare, report, external, coverage)");
             return 2;
         }
     }
-    let failed = rep.json["experiments"].as_array().is_some_and(|e| e.iter().any(|x| x["physical"]["status"] == "FAIL")) || rep.c23.checks.iter().any(|k| k.status == Status::Fail);
+    let failed = rep.json["experiments"].as_array().is_some_and(|e| e.iter().any(|x| x["physical"]["status"] == "FAIL")) || rep.c23.checks.iter().any(|k| k.status == Status::Fail) || rep.ext.iter().any(|e| e.status == Status::Fail);
     i32::from(failed)
 }

@@ -43,7 +43,30 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Pruebas
-        run: cargo test --locked --workspace
+        shell: bash
+        run: |
+          mkdir -p evidencia
+          set -o pipefail
+          cargo test --locked --workspace 2>&1 | tee evidencia/pruebas.txt
+      # la evidencia se publica aunque falle una prueba: informe de validación (JSON y texto), manifiesto del corpus y referencias externas
+      - name: Informe de validación
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidencia
+          cargo run -q --locked -p pyxpic-cli -- validate report --json evidencia/validacion.json > evidencia/validacion.txt || echo "validate terminó con error" >> evidencia/validacion.txt
+          cargo run -q --locked -p pyxpic-cli -- validate external > evidencia/referencias-externas.txt || true
+          cp crates/pyxpic-sim-conformance/corpus/manifest.json evidencia/corpus-manifest.json
+          git rev-parse HEAD > evidencia/commit.txt
+          rustc --version > evidencia/rustc.txt
+      - name: Subir la evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidencia-${{ matrix.artifact }}
+          path: evidencia/
+          if-no-files-found: warn
+          retention-days: 30
       - name: Device Packs
         shell: bash
         run: |
