@@ -66,6 +66,8 @@ pub struct StressMonitor {
     i_vdd_max: (f64, String),
     i_vss_max: (f64, String),
     active: HashSet<(StressKind, Option<String>)>,
+    /// Todo lo que está fuera de límites en la última instantánea: (tipo, sujeto, valor, límite, cita).
+    pub(crate) now: Vec<(StressKind, Option<String>, f64, f64, String)>,
 }
 
 fn cite(spec: &ElectricalSpec, key: &str) -> Result<(f64, String), String> {
@@ -78,7 +80,7 @@ impl StressMonitor {
     pub fn from_spec(spec: &ElectricalSpec) -> Result<StressMonitor, String> {
         let (i_vdd, c1) = cite(spec, "abs_max.i_vdd_ma")?;
         let (i_vss, c2) = cite(spec, "abs_max.i_vss_ma")?;
-        Ok(StressMonitor { pin: PinSpec::from_spec(spec)?, vdd_max: cite(spec, "abs_max.vdd_v")?, i_vdd_max: (i_vdd * 1e-3, c1), i_vss_max: (i_vss * 1e-3, c2), active: HashSet::new() })
+        Ok(StressMonitor { pin: PinSpec::from_spec(spec)?, vdd_max: cite(spec, "abs_max.vdd_v")?, i_vdd_max: (i_vdd * 1e-3, c1), i_vss_max: (i_vss * 1e-3, c2), active: HashSet::new(), now: Vec::new() })
     }
 
     /// Mira una instantánea y devuelve los avisos **nuevos** (los que acaban de entrar en violación).
@@ -115,6 +117,7 @@ impl StressMonitor {
         for net in &s.contention {
             now.push((StressKind::Contention, Some(net.clone()), 0.0, 0.0, String::new()));
         }
+        self.now = now.clone();
         let keys: HashSet<_> = now.iter().map(|e| (e.0, e.1.clone())).collect();
         let fresh: Vec<StressEvent> = now
             .into_iter()

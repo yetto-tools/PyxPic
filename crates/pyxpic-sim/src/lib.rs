@@ -23,6 +23,7 @@ pub mod circuit;
 pub mod ccp;
 pub mod comparator;
 pub mod consumption;
+pub mod damage;
 pub mod core;
 pub mod eeprom;
 pub mod eusart;

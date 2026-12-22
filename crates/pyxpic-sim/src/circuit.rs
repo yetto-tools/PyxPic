@@ -131,6 +131,8 @@ pub enum DiagKind {
     AdcValidity,
     /// La unión supera TJ (150 °C, el dato del datasheet para el cálculo de la potencia derrateada). El PIC no se apaga por temperatura y el datasheet no da un tiempo de vida: es un aviso.
     JunctionOverTemp,
+    /// Un componente del chip cambió de estado de forma persistente (avería provocada, regla con fuente o sustitución).
+    ComponentDamaged,
     /// El chip disipa de forma sostenida más que la potencia máxima admisible (la menor entre la máxima absoluta y la derrateada, nota 3 de 17.6).
     PowerDissipation,
     /// Tiempo acumulado con la unión por encima de TJ (por décadas): información de exposición, no un criterio de daño.
@@ -195,11 +197,26 @@ pub struct CircuitBuilder<'a> {
     precharge: Vec<(String, f64)>,
     /// (paquete, capacidades térmicas J/K si se fijan, temperatura de arranque de la unión si ya venía caliente).
     thermal: Option<(String, Option<(f64, f64)>, Option<f64>)>,
+    mode: crate::damage::SimMode,
+    rules: Vec<crate::damage::Rule>,
 }
 
 impl<'a> CircuitBuilder<'a> {
     pub fn new(pack: &'a DevicePack, sim: &'a SimRegisters, electrical: &'a ElectricalSpec, seed: u64) -> Self {
-        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, consumption: None, ramp_s: 0.0, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new(), thermal: None }
+        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, consumption: None, ramp_s: 0.0, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new(), thermal: None, mode: crate::damage::SimMode::Preventive, rules: Vec::new() }
+    }
+
+    /// El modo de simulación del daño (M3r): `Preventive` (por omisión) solo registra exposiciones; `Physical` aplica las reglas con fuente; `FaultInjection` permite provocar averías.
+    pub fn sim_mode(&mut self, mode: crate::damage::SimMode) -> &mut Self {
+        self.mode = mode;
+        self
+    }
+
+    /// Un modelo de daño con su fuente (página del datasheet o medición): se aplica en el modo físico. Sin fuente se rechaza.
+    pub fn damage_rule(&mut self, rule: crate::damage::Rule) -> Result<&mut Self, String> {
+        rule.valid()?;
+        self.rules.push(rule);
+        Ok(self)
     }
 
     /// Activa el modelo térmico (M3q) con el paquete dado (`PDIP40`, `QFN44`, `TQFP44`): θJA y θJC del datasheet, capacidades térmicas estimadas (ver `thermal::default_capacities`). El
@@ -352,6 +369,7 @@ impl<'a> CircuitBuilder<'a> {
             }
             None => None,
         };
+        let n_pins = self.pins.len();
         let (vdd, idd_run, off_ohms) = self.power.ok_or("el montaje no conecta el pin VDD del chip: use pic_power")?;
         let mut sys = System::new_with(self.pack, self.sim, Some(self.electrical), Fill::Zero)?;
         sys.realistic_startup = false;
@@ -444,6 +462,15 @@ impl<'a> CircuitBuilder<'a> {
             last_idd: idd_run,
             thermal,
             heat_w: 0.0,
+            mode: self.mode,
+            rules: self.rules.clone(),
+            rules_done: Vec::new(),
+            pin_faults: vec![Vec::new(); n_pins],
+            core_fault: None,
+            tracker: Default::default(),
+            damage_log: Vec::new(),
+            generation: 0,
+            damage_seq: 0,
             last_supply_amps: (0.0, 0.0),
             exposure_decade: i32::MIN,
             off_ohms,
@@ -497,6 +524,18 @@ pub struct CircuitSim {
     /// El modelo térmico (M3q), si el montaje lo pide, y la potencia que se disipó dentro del chip en el último paso.
     thermal: Option<crate::thermal::Thermal>,
     heat_w: f64,
+    mode: crate::damage::SimMode,
+    rules: Vec<crate::damage::Rule>,
+    /// Qué regla ya se aplicó a qué componente.
+    rules_done: Vec<(usize, String)>,
+    /// Las averías de cada pin (en el orden de `pins`) y la del núcleo.
+    pin_faults: Vec<Vec<crate::damage::PinFault>>,
+    core_fault: Option<crate::damage::CoreFault>,
+    tracker: crate::damage::Tracker,
+    damage_log: Vec<crate::damage::DamageEvent>,
+    /// Cuántas veces se sustituyó el chip: la exposición solo cuenta dentro de una generación.
+    generation: u32,
+    damage_seq: u32,
     /// Las corrientes que entraron por VDD y salieron por VSS en el último paso (A), con las de los pines y las del bus I2C.
     last_supply_amps: (f64, f64),
     /// Década de exposición a TJ ya avisada.
@@ -678,6 +717,192 @@ impl CircuitSim {
                 self.report(at, DiagKind::ThermalExposure, format!("PIC TJ {decade}"), None, format!("lleva {over_s:.3} s acumulados con la unión por encima de TJ = {tj_max:.0} °C (ahora {tj:.1} °C): el datasheet no da una vida en función de la exposición, es información y no un criterio de daño"));
             }
         }
+    }
+
+    /// Registra las exposiciones de este paso (cada límite del datasheet superado, con su historial) y aplica las reglas con fuente si el modo es el físico.
+    fn track_exposure(&mut self, at: SimTime, dt: f64, snap: &Snapshot, heat: f64) {
+        use crate::damage::{Active, ExposureKind};
+        let mut active: Vec<Active> = Vec::new();
+        for (kind, subject, value, limit, cite) in self.monitor.now.clone() {
+            if kind == StressKind::Contention {
+                continue;
+            }
+            let (component, net, volts, amps) = match &subject {
+                Some(s) => {
+                    let pin = snap.pins.iter().find(|p| &p.name == s);
+                    (format!("PIC {s}"), self.pins.iter().find(|p| &p.name == s).map(|p| self.net_name(p.net)), pin.map_or(0.0, |p| p.volts), pin.map_or(0.0, |p| p.amps))
+                }
+                None => ("PIC alimentación".to_string(), Some(self.net_name(self.vdd)), snap.vdd, if kind == StressKind::VssCurrent { snap.i_vss } else { snap.i_vdd }),
+            };
+            active.push(Active { kind: ExposureKind::Stress(kind), component, net, cause: format!("{kind:?}: {value:.4} contra el límite {limit:.4} ({cite})"), limit, value, volts, amps });
+        }
+        let tj = self.thermal.as_ref().map(|t| t.junction_c());
+        if let Some(th) = &self.thermal {
+            let ta = self.sys.analog.temp_c;
+            if th.junction_c() > th.tj_max_c {
+                active.push(Active { kind: ExposureKind::JunctionOverTemp, component: "PIC unión".into(), net: None, cause: format!("la unión está a {:.1} °C, por encima de TJ = {:.0} °C (TH03)", th.junction_c(), th.tj_max_c), limit: th.tj_max_c, value: th.junction_c(), volts: snap.vdd, amps: snap.i_vdd });
+            }
+            if th.sustained_power_w() > th.power_limit_w(ta) {
+                active.push(Active { kind: ExposureKind::PowerDissipation, component: "PIC unión".into(), net: None, cause: format!("{:.2} W sostenidos contra {:.2} W admisibles a {ta:.0} °C", th.sustained_power_w(), th.power_limit_w(ta)), limit: th.power_limit_w(ta), value: th.sustained_power_w(), volts: snap.vdd, amps: snap.i_vdd });
+            }
+        }
+        self.tracker.update(at, dt, active, heat, tj, self.generation);
+        if self.mode == crate::damage::SimMode::Physical && !self.rules.is_empty() {
+            self.apply_rules(at);
+        }
+    }
+
+    /// Aplica las reglas (con su fuente) cuya exposición acumulada ya llegó a su tiempo.
+    fn apply_rules(&mut self, at: SimTime) {
+        use crate::damage::{Effect, Validation};
+        let rules = self.rules.clone();
+        for (i, r) in rules.iter().enumerate() {
+            let mut comps: Vec<String> = self.tracker.exposures.iter().filter(|e| e.kind == r.exposure && e.generation == self.generation).map(|e| e.component.clone()).collect();
+            comps.sort();
+            comps.dedup();
+            for comp in comps {
+                if r.component.as_ref().is_some_and(|c| *c != comp) || self.rules_done.contains(&(i, comp.clone())) {
+                    continue;
+                }
+                if self.tracker.seconds(&comp, r.exposure, self.generation) < r.min_seconds {
+                    continue;
+                }
+                self.rules_done.push((i, comp.clone()));
+                let exposure = self.tracker.exposures.iter().rev().find(|e| e.component == comp && e.kind == r.exposure && e.generation == self.generation).cloned();
+                let cause = exposure.as_ref().map_or(String::new(), |e| e.cause.clone());
+                let validation = Validation::Backed(r.source.clone());
+                let what = format!("regla «{}»: {:.3} s de exposición acumulada", r.name, self.tracker.seconds(&comp, r.exposure, self.generation));
+                match &r.effect {
+                    Effect::Pin(f) => {
+                        if let Some(pin) = comp.strip_prefix("PIC ") {
+                            let _ = self.set_pin_fault(at, pin, f.clone(), validation, what, cause, exposure);
+                        }
+                    }
+                    Effect::Core(f) => self.set_core_fault(at, f.clone(), validation, what, cause, exposure),
+                }
+            }
+        }
+    }
+
+    fn log_change(&mut self, at: SimTime, component: String, from: crate::damage::Health, to: crate::damage::Health, what: String, validation: crate::damage::Validation, exposure: Option<crate::damage::Exposure>, cause: String) {
+        self.damage_seq += 1;
+        let net = self.pins.iter().find(|p| format!("PIC {}", p.name) == component).map(|p| p.net);
+        self.report(at, DiagKind::ComponentDamaged, format!("{component} #{}", self.damage_seq), net, format!("{component}: {what} ({from:?} → {to:?}); causa original: {}", if cause.is_empty() { "sin exposición previa" } else { &cause }));
+        self.damage_log.push(crate::damage::DamageEvent { at, component, from, to, what, validation, exposure, cause });
+    }
+
+    fn set_pin_fault(&mut self, at: SimTime, pin: &str, fault: crate::damage::PinFault, validation: crate::damage::Validation, why: String, cause: String, exposure: Option<crate::damage::Exposure>) -> Result<(), String> {
+        fault.valid()?;
+        let k = self.pins.iter().position(|p| p.name.eq_ignore_ascii_case(pin)).ok_or_else(|| format!("el montaje no usa el pin {pin}"))?;
+        let comp = format!("PIC {}", self.pins[k].name);
+        let from = self.health(&comp);
+        self.pin_faults[k].push(fault.clone());
+        let to = self.health(&comp);
+        self.log_change(at, comp, from, to, format!("{} ({why})", fault.label()), validation, exposure, cause);
+        Ok(())
+    }
+
+    fn set_core_fault(&mut self, at: SimTime, fault: crate::damage::CoreFault, validation: crate::damage::Validation, why: String, cause: String, exposure: Option<crate::damage::Exposure>) {
+        let comp = "PIC núcleo".to_string();
+        let from = self.health(&comp);
+        let label = fault.label();
+        self.core_fault = Some(fault);
+        let to = self.health(&comp);
+        self.log_change(at, comp, from, to, format!("{label} ({why})"), validation, exposure, cause);
+    }
+
+    /// Provoca una avería de un pin (`RB0`): solo en los modos de inyección de fallas y físico. La red cambia en el paso siguiente.
+    pub fn inject_pin_fault(&mut self, pin: &str, fault: crate::damage::PinFault) -> Result<(), String> {
+        if self.mode == crate::damage::SimMode::Preventive {
+            return Err("el modo preventivo no altera el circuito: use FaultInjection o Physical".into());
+        }
+        let at = self.sys.cpu.time;
+        self.set_pin_fault(at, pin, fault, crate::damage::Validation::Injected, "avería provocada por el usuario".into(), String::new(), None)
+    }
+
+    /// Provoca una avería del núcleo (cortocircuito o fuga interna entre VDD y VSS).
+    pub fn inject_core_fault(&mut self, fault: crate::damage::CoreFault) -> Result<(), String> {
+        if self.mode == crate::damage::SimMode::Preventive {
+            return Err("el modo preventivo no altera el circuito: use FaultInjection o Physical".into());
+        }
+        fault.valid()?;
+        let at = self.sys.cpu.time;
+        self.set_core_fault(at, fault, crate::damage::Validation::Injected, "avería provocada por el usuario".into(), String::new(), None);
+        Ok(())
+    }
+
+    /// Cambia el chip por uno nuevo: sin averías, sin exposición acumulada, a la temperatura del ambiente. El historial (exposiciones y cambios de estado) se conserva.
+    pub fn replace_chip(&mut self) {
+        let at = self.sys.cpu.time;
+        let mut names: Vec<String> = self.pins.iter().map(|p| format!("PIC {}", p.name)).collect();
+        names.push("PIC núcleo".into());
+        for comp in names {
+            let from = self.health(&comp);
+            if from >= crate::damage::Health::Degraded {
+                self.damage_log.push(crate::damage::DamageEvent { at, component: comp, from, to: crate::damage::Health::Normal, what: "sustitución del chip".into(), validation: crate::damage::Validation::Injected, exposure: None, cause: String::new() });
+            }
+        }
+        for f in &mut self.pin_faults {
+            f.clear();
+        }
+        self.core_fault = None;
+        self.rules_done.clear();
+        self.tracker.close_all();
+        self.generation += 1;
+        let ta = self.sys.analog.temp_c;
+        if let Some(t) = &mut self.thermal {
+            t.soak(ta);
+        }
+    }
+
+    /// El estado de un componente (`PIC RB0`, `PIC núcleo`): la peor de sus averías, o `Overloaded` si ahora mismo está fuera de límites.
+    pub fn health(&self, component: &str) -> crate::damage::Health {
+        use crate::damage::Health;
+        let persistent = if component == "PIC núcleo" {
+            self.core_fault.as_ref().map_or(Health::Normal, |f| f.health())
+        } else {
+            self.pins.iter().position(|p| format!("PIC {}", p.name) == component).map_or(Health::Normal, |k| self.pin_faults[k].iter().map(|f| f.health()).max().unwrap_or(Health::Normal))
+        };
+        let stressed = self.tracker.exposures.iter().any(|e| e.open && e.component == component && e.generation == self.generation);
+        if stressed {
+            persistent.max(Health::Overloaded)
+        } else {
+            persistent
+        }
+    }
+
+    /// Todos los episodios de exposición (cerrados y abiertos), con su historial.
+    pub fn exposures(&self) -> &[crate::damage::Exposure] {
+        &self.tracker.exposures
+    }
+
+    /// Segundos acumulados por un componente en una condición, con el chip actual.
+    pub fn exposure_seconds(&self, component: &str, kind: crate::damage::ExposureKind) -> f64 {
+        self.tracker.seconds(component, kind, self.generation)
+    }
+
+    /// Los cambios de estado persistentes: qué, cuándo, de quién y por qué.
+    pub fn damage_log(&self) -> &[crate::damage::DamageEvent] {
+        &self.damage_log
+    }
+
+    /// Lo que podría dañarse según lo que ya pasó (modo preventivo): cada componente con su exposición acumulada y la aclaración de que es una consecuencia posible.
+    pub fn risk_report(&self) -> Vec<String> {
+        let mut by: Vec<(String, f64, f64, f64, usize)> = Vec::new();
+        for e in self.tracker.exposures.iter().filter(|e| e.generation == self.generation) {
+            match by.iter_mut().find(|b| b.0 == e.component) {
+                Some(b) => {
+                    b.1 += e.duration_s;
+                    b.2 = b.2.max(e.peak_amps);
+                    b.3 = b.3.max(e.peak_watts);
+                    b.4 += 1;
+                }
+                None => by.push((e.component.clone(), e.duration_s, e.peak_amps, e.peak_watts, 1)),
+            }
+        }
+        by.into_iter()
+            .map(|(c, s, a, w, n)| format!("{c}: {n} episodio(s) fuera de los límites del datasheet, {s:.6} s acumulados, pico de {:.1} mA y {w:.2} W; el fabricante advierte de daño permanente posible (DS40001291H p. 239) pero no da un umbral ni un tiempo: consecuencia posible, no una predicción validada", a * 1e3))
+            .collect()
     }
 
     /// El modelo térmico del chip, si el montaje lo activó (`pic_thermal`).
@@ -907,11 +1132,16 @@ impl CircuitSim {
             net.add(Element::Resistor { a: vdd_node, b: 0, ohms: self.off_ohms });
         }
         let vdd_guess = self.vdd_volts.max(0.0);
+        let pin_faults = self.pin_faults.clone();
+        let core_fault = self.core_fault.clone();
+        let core_idx = core_fault.as_ref().map(|f| net.add(Element::Resistor { a: vdd_node, b: 0, ohms: f.ohms() }));
         let clamp = |anode: usize, cathode: usize| Element::diode_through(anode, cathode, 0.7, 1e-3, 1.0);
         struct PinElems {
             driver: Option<(usize, bool)>,
             clamp_hi: usize,
             clamp_lo: usize,
+            /// Elementos de las averías del pin: (índice, hacia VDD o hacia masa).
+            extra: Vec<(usize, bool)>,
         }
         let mut elems: Vec<PinElems> = Vec::new();
         for p in &self.pins {
@@ -937,10 +1167,32 @@ impl CircuitSim {
             }
             let skip_driver = self.is_i2c_net(p.net);
             let mut driver = None;
+            // las averías de este pin (M3r): cambian los elementos de la red
+            let faults: &[crate::damage::PinFault] = pin_faults.get(elems.len()).map_or(&[], |f| f.as_slice());
+            let mut driver_open = false;
+            let mut r_factor = 1.0;
+            let (mut hi_open, mut hi_short, mut lo_open, mut lo_short) = (false, None, false, None);
+            let mut extra: Vec<(usize, bool)> = Vec::new();
+            for f in faults {
+                use crate::damage::PinFault as F;
+                match f {
+                    F::DriverOpen => driver_open = true,
+                    F::DriverDegraded { factor } | F::DriverHighResistance { factor } => r_factor *= factor,
+                    F::DriverShort { to_vdd, ohms } | F::Leak { to_vdd, ohms } => {
+                        let (a, b) = if *to_vdd { (vdd_node, n) } else { (n, 0) };
+                        extra.push((net.add(Element::Resistor { a, b, ohms: *ohms }), *to_vdd));
+                    }
+                    F::ClampOpen { high: true } => hi_open = true,
+                    F::ClampOpen { high: false } => lo_open = true,
+                    F::ClampShort { high: true, ohms } => hi_short = Some(*ohms),
+                    F::ClampShort { high: false, ohms } => lo_short = Some(*ohms),
+                }
+            }
             if running && !skip_driver {
                 match self.driven(p.port, p.bit, ts) {
+                    Some(_) if driver_open => {}
                     Some(hi) => {
-                        let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8));
+                        let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8)) * r_factor;
                         let (a, b) = if hi { (vdd_node, n) } else { (n, 0) };
                         driver = Some((net.add(Element::Resistor { a, b, ohms: r }), hi));
                     }
@@ -961,9 +1213,18 @@ impl CircuitSim {
             } else {
                 net.add(Element::Resistor { a: n, b: 0, ohms: PIN_LEAK_OHMS });
             }
-            let clamp_hi = net.add(clamp(n, vdd_node));
-            let clamp_lo = net.add(clamp(0, n));
-            elems.push(PinElems { driver, clamp_hi, clamp_lo });
+            let open = |a: usize, b: usize| Element::Resistor { a, b, ohms: 1e15 };
+            let clamp_hi = net.add(match (hi_open, hi_short) {
+                (_, Some(ohms)) => Element::Resistor { a: n, b: vdd_node, ohms },
+                (true, None) => open(n, vdd_node),
+                _ => clamp(n, vdd_node),
+            });
+            let clamp_lo = net.add(match (lo_open, lo_short) {
+                (_, Some(ohms)) => Element::Resistor { a: 0, b: n, ohms },
+                (true, None) => open(0, n),
+                _ => clamp(0, n),
+            });
+            elems.push(PinElems { driver, clamp_hi, clamp_lo, extra });
         }
         let mut solved = net.solve_dc();
         // una carga de corriente constante que hundiría su red por debajo de 1 V pasa a ser una resistencia (se resuelve otra vez)
@@ -1248,7 +1509,8 @@ impl CircuitSim {
         let mut snap = Snapshot { vdd: vdd_v, ..Snapshot::default() };
         let (mut i_out, mut i_in) = (0.0, 0.0);
         // el calor que se queda en el chip (TH04-TH06): el núcleo (IDD·VDD) y, de cada pin, la caída dentro de su driver y de sus diodos de protección; lo que sale al circuito no cuenta
-        let mut heat = vdd_v.max(0.0) * self.last_idd;
+        let i_core = core_idx.map_or(0.0, |i| net.current(i, &v));
+        let mut heat = vdd_v.max(0.0) * (self.last_idd + i_core);
         let mut sources: Vec<(NetId, f64)> = Vec::new();
         for (k, p) in self.pins.iter().enumerate() {
             let e = &elems[k];
@@ -1267,6 +1529,19 @@ impl CircuitSim {
             // (hacia VDD = entra al pin desde fuera = corriente de pin negativa)
             let diode_in = net.current(e.clamp_hi, &v) - net.current(e.clamp_lo, &v);
             let amps = amps - diode_in;
+            // las averías del pin: lo que conducen hacia VDD sale del pin y lo que conducen hacia masa entra
+            let mut fault_amps = 0.0;
+            for (i, to_vdd) in &e.extra {
+                let ia = net.current(*i, &v);
+                if *to_vdd {
+                    fault_amps += ia;
+                    heat += ia.abs() * (vdd_v - at(p.net.0)).abs();
+                } else {
+                    fault_amps -= ia;
+                    heat += ia.abs() * at(p.net.0).abs();
+                }
+            }
+            let amps = amps + fault_amps;
             // lo que carga o descarga la capacidad del propio pin no sale del pin: se queda dentro del chip (y el límite del datasheet es de corriente sostenida)
             let amps = if self.is_i2c_net(p.net) { amps } else { amps - self.pin.cap_f() / dt * (at(p.net.0) - prev_pin_v.get(k).copied().unwrap_or(0.0)) };
             if let Some((_, hi)) = e.driver {
@@ -1315,8 +1590,8 @@ impl CircuitSim {
         self.heat_w = heat;
         let real_dt = b.ps().saturating_sub(a.ps()) as f64 * 1e-12;
         self.advance_thermal(t, real_dt, heat);
-        snap.i_vdd = self.last_idd + i_out;
-        snap.i_vss = self.last_idd + i_in;
+        snap.i_vdd = self.last_idd + i_core + i_out;
+        snap.i_vss = self.last_idd + i_core + i_in;
         self.last_supply_amps = (snap.i_vdd, snap.i_vss);
         for ev in self.monitor.check(t, &snap) {
             let (component, net_id) = match &ev.subject {
@@ -1331,6 +1606,7 @@ impl CircuitSim {
             };
             self.report(ev.at, DiagKind::Stress(ev.kind), component, net_id, cause);
         }
+        self.track_exposure(t, real_dt, &snap, heat);
         for (i, name, max) in idx_led {
             let amps = net.current(i, &v);
             if amps > max {
