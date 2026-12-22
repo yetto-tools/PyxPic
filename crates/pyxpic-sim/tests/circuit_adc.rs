@@ -327,3 +327,160 @@ fn a_vdd_ripple_during_the_conversion_is_weighed_by_when_each_bit_is_decided() {
     // los bits altos se deciden pronto, con la referencia casi intacta: la lectura queda cerca de la de 5 V, no de la de 4,4 V
     assert!(during >= at_5v && during < at_5v + (at_4v4 - at_5v) / 2, "5 V: {at_5v}, 4,4 V: {at_4v4}, durante la conversión: {during}");
 }
+
+fn words_ec(p: &[u16]) -> Vec<(u32, u16)> {
+    p.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, 0x3CD3), (0x2008, 0x3FFF)]).collect()
+}
+
+fn base_at(ch: &Chip, vdd_volts: f64) -> CircuitBuilder<'_> {
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let vdd = b.net("VDD");
+    b.add(Part::Supply { name: "V1".into(), net: vdd, volts: vdd_volts, ohms: 0.2, ramp: None });
+    b.pic_power(vdd, 0.003, 1.0e6);
+    b
+}
+
+#[test]
+fn the_sampling_capacitor_is_connected_from_the_write_not_from_the_next_cycle() {
+    // a 4 MHz el ciclo dura 1 µs y la escritura de ADCON0 cae a ¾ de él: en los 250 ns que quedan CHOLD se carga por RIC + RSS (RSS crece al bajar VDD) desde un pin que un
+    // condensador externo grande sujeta a la tensión de la fuente
+    let ch = chip();
+    let sw = pyxpic_sim::adc::SamplingSwitch::from_spec(&ch.el).unwrap();
+    let after_first_cycle = |vdd: f64| {
+        let mut b = base_at(&ch, vdd);
+        channel(&mut b, "RA0", vdd, 100.0, 10e-6);
+        b.precharge("C_RA0", vdd);
+        b.program(words_ec(&Prog::new(0x01, 0, false).sample(0, 0, false).done()));
+        let mut c = b.build().unwrap();
+        c.sys.set_clock_hz(4_000_000);
+        while c.sys.analog.adc_sampling.is_none() && c.sys.cpu.time.ps() < 5 * MS {
+            c.step();
+        }
+        assert!(c.sys.analog.adc_sampling.is_some(), "el ADC conectó el canal");
+        c.sys.analog.v_hold
+    };
+    for vdd in [5.0, 3.0] {
+        let got = after_first_cycle(vdd);
+        let tau = sw.ohms(vdd) * sw.chold_f();
+        let (lo, hi) = (vdd * (1.0 - (-240e-9 / tau).exp()), vdd * (1.0 - (-260e-9 / tau).exp()));
+        assert!(got > lo * 0.97 && got < hi * 1.03, "a {vdd} V: CHOLD {got} V, esperado entre {lo} y {hi} (τ = {:.0} ns)", tau * 1e9);
+    }
+    // con más resistencia en el interruptor (VDD menor) CHOLD llega menos lejos en el mismo tiempo, en proporción a VDD
+    assert!(after_first_cycle(5.0) / 5.0 > after_first_cycle(3.0) / 3.0 * 1.05);
+}
+
+#[test]
+fn the_acquisition_warning_flips_at_half_an_lsb_of_difference_between_the_hold_capacitor_and_the_source() {
+    let ch = chip();
+    let lsb = 5.0 / 1024.0;
+    let run_with = |k: f64| {
+        let mut b = base_at(&ch, 5.0);
+        // la fuente da 2,5 V y el condensador externo (10 µF, que su fuente de 100 kΩ apenas mueve en un milisegundo) quedó `k` LSb por encima
+        channel(&mut b, "RA0", 2.5, 100_000.0, 10e-6);
+        b.pin_leak("RA0", 0.0).unwrap();
+        b.precharge("C_RA0", 2.5 + k * lsb);
+        b.program(words(&Prog::new(0x01, 0, false).sample(0, 60, false).done()));
+        run(b.build().unwrap(), 3).0
+    };
+    assert!(!acq_flag(&run_with(0.0)));
+    assert!(!acq_flag(&run_with(0.49)), "0,49 LSb está dentro");
+    assert!(acq_flag(&run_with(0.51)), "0,51 LSb está fuera");
+    assert!(acq_flag(&run_with(-0.51)), "y por debajo igual");
+    assert!(!acq_flag(&run_with(-0.49)));
+}
+
+/// Una conversión de 1,25 V contra VREF+ externa que parte de 5 V y baja a 2,5 V en `step_us` (µs absolutos, 50 ns de bajada); `None` = no baja. Devuelve ADRESH y la hora de GO (µs).
+fn ext_ref_reading(ch: &Chip, step_us: Option<f64>) -> (u8, f64) {
+    let mut b = base_at(ch, 5.0);
+    channel(&mut b, "RA0", 1.25, 1_000.0, 0.0);
+    let n = b.net("VREFP");
+    let ramp = match step_us {
+        None => None,
+        Some(t) => {
+            let at = |us: f64| SimTime::ZERO.plus_ps((us * US as f64) as u64);
+            Some(vec![(SimTime::ZERO, 5.0), (at(t), 5.0), (at(t + 0.05), 2.5), (at(10_000.0), 2.5)])
+        }
+    };
+    b.add(Part::Supply { name: "VREF".into(), net: n, volts: 5.0, ohms: 0.5, ramp });
+    b.pic_pin("RA3", n).unwrap();
+    b.program(words_ec(&Prog::new(0x09, 0x10, false).sample(0, 30, false).done()));
+    let mut c = b.build().unwrap();
+    c.sys.set_clock_hz(4_000_000);
+    let mut go = None;
+    while c.sys.cpu.time.ps() < 2 * MS {
+        c.step();
+        if go.is_none() && c.sys.bus.peek(0x1F) & 2 != 0 {
+            go = Some(c.sys.cpu.time.ps() as f64 / US as f64);
+        }
+    }
+    (c.sys.bus.peek(0x20), go.expect("GO"))
+}
+
+#[test]
+fn a_change_of_the_external_reference_weighs_by_the_bit_being_decided_when_it_happens() {
+    let ch = chip();
+    let (steady, go) = ext_ref_reading(&ch, None);
+    assert!((63..=65).contains(&steady), "1,25 V sobre 5 V: {steady}");
+    // antes de GO la referencia ya vale 2,5 V durante toda la conversión
+    let (early, _) = ext_ref_reading(&ch, Some(go - 3.0));
+    assert!((126..=130).contains(&early), "{early}");
+    // a mitad de la conversión (TAD = 2 µs) solo los bits bajos ven la referencia nueva: el bit más significativo manda
+    let (mid, _) = ext_ref_reading(&ch, Some(go + 10.0));
+    assert!((62..=70).contains(&mid), "{mid}");
+    let (late, _) = ext_ref_reading(&ch, Some(go + 19.0));
+    assert!((62..=66).contains(&late), "{late}");
+    let (first_bits, _) = ext_ref_reading(&ch, Some(go + 3.0));
+    assert!((69..=85).contains(&first_bits) && first_bits > mid + 3, "tras el primer bit: {first_bits} (a mitad {mid}, antes {early})");
+}
+
+#[test]
+fn the_input_leakage_current_shifts_a_reading_through_a_high_impedance_source_with_its_sign() {
+    let ch = chip();
+    let max_a = ch.el.param("adc.ileak_na").and_then(|p| p.max).unwrap() * 1e-9;
+    let read = |leak: f64| {
+        let mut b = base_at(&ch, 5.0);
+        channel(&mut b, "RA0", 2.5, 100_000.0, 0.0);
+        b.pin_leak("RA0", leak).unwrap();
+        b.program(words(&Prog::new(0x01, 0, false).sample(0, 100, false).done()));
+        run(b.build().unwrap(), 3).1[0]
+    };
+    let (none, out, into) = (read(0.0), read(max_a), read(-max_a));
+    // ±500 nA sobre 100 kΩ son ±50 mV = ±2,5 códigos de 8 bits
+    assert!((126..=129).contains(&none), "{none}");
+    assert!(out + 2 <= none && out + 3 >= none - 1, "hacia masa baja la lectura: {out} contra {none}");
+    assert!(into >= none + 2 && into <= none + 4, "hacia el pin la sube: {into} contra {none}");
+}
+
+#[test]
+fn go_ends_the_connection_of_the_hold_capacitor_at_the_instruction_that_sets_it() {
+    // a 20 MHz hay 200 ns entre la escritura que enciende el ADC y la que pone GO: lo que CHOLD tiene en ese momento (1 − e^(−200 ns/τ) de VDD) es lo que se convierte; si la
+    // red siguiera cargándolo 50 ns más (hasta el final del ciclo de GO) saldrían unos 10 códigos de más
+    let ch = chip();
+    let sw = pyxpic_sim::adc::SamplingSwitch::from_spec(&ch.el).unwrap();
+    let mut b = base_at(&ch, 5.0);
+    channel(&mut b, "RA1", 5.0, 100.0, 10e-6);
+    b.precharge("C_RA1", 5.0);
+    b.program(words_ec(&Prog::new(0x02, 0, false).sample(1, 0, false).done()));
+    let mut c = b.build().unwrap();
+    c.sys.set_clock_hz(20_000_000);
+    c.run_until(3 * MS);
+    let tau = sw.ohms(5.0) * sw.chold_f();
+    let want = 256.0 * (1.0 - (-200e-9 / tau).exp());
+    let got = f64::from(c.sys.bus.peek(0x20));
+    assert!((got - want).abs() <= 3.0, "ADRESH {got}, esperado {want:.1} (τ = {:.0} ns)", tau * 1e9);
+}
+
+#[test]
+fn a_channel_outside_the_circuit_keeps_its_residual_charge_between_conversions() {
+    // RA0 está en la red (el ADC es de red), pero RA1 y RA2 solo existen como fuentes equivalentes: el condensador sigue siendo uno solo y arrastra su carga de un canal al otro
+    let ch = chip();
+    let mut b = base_at(&ch, 5.0);
+    channel(&mut b, "RA0", 0.0, 1_000.0, 0.0);
+    b.program(words(&Prog::new(0x07, 0, false).sample(1, 250, false).sample(2, 1, false).done()));
+    let mut c = b.build().unwrap();
+    c.sys.analog.set_input(1, 5.0, 100_000.0);
+    c.sys.analog.set_input(2, 0.0, 100_000.0);
+    let (_, v) = run(c, 6);
+    assert!(v[0] >= 250, "{v:?}");
+    assert!((1..=20).contains(&v[1]), "tras unos 5 µs a 0 V por 100 kΩ (τ ≈ 1,1 µs) queda aún carga del canal anterior: {v:?}");
+}

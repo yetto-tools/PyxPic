@@ -122,6 +122,14 @@ impl SamplingSwitch {
     }
 }
 
+impl Ev {
+    fn time(&self) -> SimTime {
+        match *self {
+            Ev::On(t, _) | Ev::Chs(t, _) | Ev::GoSet(t) | Ev::GoClear(t) => t,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Ev {
     On(SimTime, bool),
@@ -293,11 +301,9 @@ impl Adc {
         // el tiempo que el condensador estuvo conectado antes de GO, comparado con lo que pide la ecuación 9-1
         let acquired_s = self.acq.map(|(_, since)| t.0.saturating_sub(since.0) as f64 * 1e-12).unwrap_or(0.0);
         self.settle(cx, t);
+        // en una red, CHOLD se soltó de ella en la hora de GO (la red parte el tramo ahí): lo que trae `v_hold` es lo que había en ese instante (cargas residuales, condensadores
+        // externos, fuente de alta impedancia); solo el disparo del CCP (que nace dentro del tick) se entera hasta un ciclo tarde
         let net = cx.analog.net_channel(usize::from(self.channel)) && self.acq.is_some();
-        if net {
-            // lo que CHOLD tenía en el instante de GO según la red (puede quedar atrás de la fuente: cargas residuales, condensadores externos, fuente de alta impedancia)
-            self.v_hold = cx.analog.hold_at(t);
-        }
         let (_, rs) = self.source(cx, self.channel);
         let vdd = cx.analog.vdd;
         let n = 10.0;
@@ -442,7 +448,10 @@ impl Adc {
                 self.events.push(Ev::GoSet(t));
             }
         }
-        for ev in std::mem::take(&mut self.events) {
+        // un evento fechado después de este ciclo (escritura de una instrucción de varios ciclos) espera al ciclo que lo contiene: la red aún no llegó a esa hora
+        let (now, later): (Vec<Ev>, Vec<Ev>) = std::mem::take(&mut self.events).into_iter().partition(|e| e.time() <= cx.t_end);
+        self.events = later;
+        for ev in now {
             match ev {
                 Ev::On(t, true) => {
                     self.powered = true;
@@ -509,6 +518,54 @@ impl Peripheral for Adc {
             (true, false) => self.events.push(Ev::GoClear(t)),
             _ => {}
         }
+    }
+
+    /// Las conexiones de CHOLD que salen de las escrituras en cola: ADON y CHS conectan el canal, GO lo suelta (la conversión usa lo muestreado) y el fin de la conversión
+    /// lo vuelve a conectar.
+    fn adc_plan(&self) -> Vec<(SimTime, Option<usize>)> {
+        let mut out = Vec::new();
+        let (mut powered, mut ch, mut conv_end) = (self.powered, self.channel, self.conv.map(|c| c.done_at));
+        for ev in &self.events {
+            if let Some(d) = conv_end.filter(|d| *d <= ev.time()) {
+                out.push((d, Some(usize::from(ch))));
+                conv_end = None;
+            }
+            match *ev {
+                Ev::On(t, true) => {
+                    powered = true;
+                    if conv_end.is_none() {
+                        out.push((t, Some(usize::from(ch))));
+                    }
+                }
+                Ev::On(t, false) => {
+                    powered = false;
+                    conv_end = None;
+                    out.push((t, None));
+                }
+                Ev::Chs(t, n) => {
+                    if powered && conv_end.is_none() {
+                        out.push((t, Some(usize::from(n))));
+                    }
+                    ch = n;
+                }
+                Ev::GoSet(t) => {
+                    if powered && conv_end.is_none() {
+                        out.push((t, None));
+                        conv_end = Some(SimTime(u64::MAX));
+                    }
+                }
+                Ev::GoClear(t) => {
+                    if powered && conv_end.take().is_some() {
+                        out.push((t, None));
+                    }
+                }
+            }
+        }
+        if let Some(d) = conv_end.filter(|d| d.0 != u64::MAX) {
+            out.push((d, Some(usize::from(ch))));
+        }
+        out.sort_by_key(|e| e.0);
+        out
     }
 
     fn on_sleep(&mut self, _t: SimTime) {

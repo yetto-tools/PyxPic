@@ -3,8 +3,6 @@
 //! Es provisional: cuando llegue la red de pines (M3) cada entrada será un nodo con su fuente y su impedancia, y esto se reemplaza. Mientras tanto una
 //! entrada es una fuente de tensión ideal con una resistencia en serie (`source_ohms`), que es lo que importa para cargar el condensador de muestreo del ADC.
 
-use crate::time::SimTime;
-
 /// Lo que hay conectado a una entrada analógica: una fuente con su resistencia serie.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnalogInput {
@@ -52,15 +50,13 @@ pub struct AnalogEnv {
     pub adc_sampling: Option<usize>,
     /// La tensión de CHOLD: la escribe la red mientras integra y el ADC en los demás casos.
     pub v_hold: f64,
-    /// Las últimas tensiones de CHOLD que integró la red con su hora: el ADC mira la que había al ordenar GO.
-    pub hold_trace: Vec<(SimTime, f64)>,
     /// El pin de referencia externa (VREF+, VREF−) existe en la red y no tiene nada que lo ate a un nivel.
     pub vref_floating: (bool, bool),
 }
 
 impl Default for AnalogEnv {
     fn default() -> Self {
-        AnalogEnv { vdd: 5.0, temp_c: 25.0, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, timing: TimingProfile::Typical, inputs: vec![None; 32], adc_net: false, adc_channels: Vec::new(), adc_sampling: None, v_hold: 0.0, hold_trace: Vec::new(), vref_floating: (false, false) }
+        AnalogEnv { vdd: 5.0, temp_c: 25.0, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, timing: TimingProfile::Typical, inputs: vec![None; 32], adc_net: false, adc_channels: Vec::new(), adc_sampling: None, v_hold: 0.0, vref_floating: (false, false) }
     }
 }
 
@@ -86,16 +82,6 @@ impl AnalogEnv {
     /// ¿La red física integra este canal?
     pub fn net_channel(&self, channel: usize) -> bool {
         self.adc_net && self.adc_channels.get(channel).copied().unwrap_or(false)
-    }
-
-    /// La tensión que tenía CHOLD en `t` según lo que integró la red (la última anotada hasta entonces).
-    pub fn hold_at(&self, t: SimTime) -> f64 {
-        let i = self.hold_trace.partition_point(|e| e.0 <= t);
-        if i == 0 {
-            self.hold_trace.first().map_or(self.v_hold, |e| e.1)
-        } else {
-            self.hold_trace[i - 1].1
-        }
     }
 
     pub fn input(&self, channel: usize) -> Option<AnalogInput> {

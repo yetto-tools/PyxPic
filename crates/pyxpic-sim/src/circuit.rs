@@ -153,6 +153,8 @@ struct PicPin {
     periph: Option<Buffer>,
     /// El canal analógico del pin (`ANn`), si lo tiene.
     an: Option<usize>,
+    /// La corriente de fuga del pin hacia masa (A; negativa = sale de masa hacia el pin) si quien arma el circuito la fija; sin ella se supone una resistencia de 100 MΩ (L46).
+    leak_a: Option<f64>,
 }
 
 /// Los buffers digitales de la tabla del fabricante (`AN`, `XTAL` y `HV` no son entradas digitales).
@@ -211,6 +213,15 @@ impl<'a> CircuitBuilder<'a> {
     }
 
     /// Conecta un pin del chip (`"RB0"`, `"RC3"`, `"GP2"`) a una red.
+    /// Fija la fuga del pin `name` (A, positiva hacia masa): el datasheet da solo un límite sin signo (DS40001291H, D060: ±1 µA en alta impedancia; Figura 9-4: ±500 nA en una
+    /// entrada analógica), de modo que el signo y el valor para un chip concreto los pone quien lo prueba (el peor caso es el máximo con el signo que más desvía). Falla si el pin no está.
+    pub fn pin_leak(&mut self, name: &str, amps: f64) -> Result<&mut Self, String> {
+        let up = name.to_ascii_uppercase();
+        let p = self.pins.iter_mut().find(|p| p.name == up).ok_or_else(|| format!("pin '{name}' sin declarar: pic_pin primero"))?;
+        p.leak_a = Some(amps);
+        Ok(self)
+    }
+
     pub fn pic_pin(&mut self, name: &str, net: NetId) -> Result<&mut Self, String> {
         let up = name.to_ascii_uppercase();
         let (port, bit) = if let Some(rest) = up.strip_prefix("GP") {
@@ -229,7 +240,7 @@ impl<'a> CircuitBuilder<'a> {
         let buffer = table.and_then(|t| buffer_of(&t.gpio));
         let periph = table.and_then(|t| t.functions.iter().filter_map(|(_, b)| buffer_of(b)).find(|b| Some(*b) != buffer));
         let an = functions.iter().find_map(|f| f.strip_prefix("AN").and_then(|n| n.parse::<usize>().ok()));
-        self.pins.push(PicPin { port, bit, net, name: up, buffer, periph, an });
+        self.pins.push(PicPin { port, bit, net, name: up, buffer, periph, an, leak_a: None });
         Ok(self)
     }
 
@@ -350,6 +361,7 @@ impl<'a> CircuitBuilder<'a> {
             }
         }
         Ok(CircuitSim {
+            adc_plan: Vec::new(),
             adc_switch,
             sys,
             nets: self.nets,
@@ -417,6 +429,8 @@ pub struct CircuitSim {
     pub vdd_volts: f64,
     pressed: HashSet<String>,
     bounces: Vec<(String, bool, Vec<SimTime>)>,
+    /// Las conexiones de CHOLD que el programa ya ordenó (hora, canal) y que la red aún no integró.
+    adc_plan: Vec<(SimTime, Option<usize>)>,
     /// CHOLD, RIC y RSS del ADC, si el chip los declara.
     adc_switch: Option<crate::adc::SamplingSwitch>,
     /// Hasta qué hora está resuelta la red.
@@ -484,9 +498,31 @@ impl CircuitSim {
         for (_, _, times) in &self.bounces {
             v.extend(times.iter().copied().filter(|t| *t >= a && *t < b));
         }
+        v.extend(self.adc_plan.iter().map(|e| e.0).filter(|t| *t >= a && *t < b));
         v.sort();
         v.dedup();
         v
+    }
+
+    /// El canal de la red que tiene CHOLD conectado en `t`: lo que el ADC publicó al terminar su último ciclo, con las conexiones ya ordenadas aplicadas hasta `t`.
+    fn sampling_at(&self, t: SimTime) -> Option<usize> {
+        let mut ch = self.sys.analog.adc_sampling;
+        for (when, c) in &self.adc_plan {
+            if *when <= t {
+                ch = c.filter(|c| self.sys.analog.net_channel(*c));
+            }
+        }
+        ch
+    }
+
+    /// El paso con que arranca la respuesta a un estímulo en `t`: el que pidió la última respuesta, salvo que el estímulo sea la conexión del condensador de muestreo (una constante de
+    /// tiempo de decenas de ns de la que nada se sabe aún): ahí se parte del mínimo y se crece.
+    fn restart_h(&self, t: SimTime) -> f64 {
+        if self.adc_plan.iter().any(|e| e.0 == t) {
+            H_MIN_S
+        } else {
+            self.h_event
+        }
     }
 
     /// Integra la red de `a` a `b`: los estímulos que cambian dentro parten el tramo, y cada trozo se avanza con un paso que deja el cambio de las tensiones de condensador en
@@ -505,12 +541,12 @@ impl CircuitSim {
         let mut count = 0u32;
         let mut fresh = event_at_start;
         if fresh {
-            self.step_h = self.h_event;
+            self.step_h = self.restart_h(a);
         }
         for (i, e) in cuts.into_iter().enumerate() {
             if i > 0 {
                 // un estímulo cambió en `s`: lo que pase después es nuevo; se parte del paso que pidió la última respuesta
-                self.step_h = self.h_event;
+                self.step_h = self.restart_h(s);
                 fresh = true;
             }
             while s < e {
@@ -559,12 +595,16 @@ impl CircuitSim {
         let cyc = match self.sys.step_pre() {
             StepPhase::Done(c) => c,
             StepPhase::Exec(mut plan) => {
+                self.adc_plan = self.sys.adc_plan();
                 for i in 1..=plan.cyc {
                     let end = self.sys.next_cycle_end(&plan);
                     let from = self.last_t.unwrap_or(end);
                     self.slice(from, end);
                     self.sys.step_cycle(&mut plan, i);
+                    let t = end;
+                    self.adc_plan.retain(|e| e.0 > t);
                 }
+                self.adc_plan.clear();
                 self.sys.step_post(plan)
             }
         };
@@ -597,7 +637,7 @@ impl CircuitSim {
         let vdd_node = self.vdd.0;
         let dt = (b.ps().saturating_sub(a.ps()) as f64 * 1e-12).max(1e-9);
         let n_esr = self.parts.iter().filter(|p| matches!(p, Part::Capacitor { esr, .. } if *esr > 0.0)).count();
-        let hold_pin = self.sys.analog.adc_sampling.and_then(|ch| self.pins.iter().position(|p| p.an == Some(ch) && !self.is_i2c_net(p.net))).filter(|_| self.adc_switch.is_some());
+        let hold_pin = self.sampling_at(a).and_then(|ch| self.pins.iter().position(|p| p.an == Some(ch) && !self.is_i2c_net(p.net))).filter(|_| self.adc_switch.is_some());
         let mut net = Net::new(self.nets.len() - 1 + n_esr + usize::from(hold_pin.is_some()));
         // los condensadores: Euler implícito (conductancia C/dt en paralelo con una fuente de corriente que recuerda la tensión anterior)
         let mut caps: Vec<(usize, usize)> = Vec::new();
@@ -710,7 +750,13 @@ impl CircuitSim {
                 }
             }
             // la entrada de un pin CMOS tiene una resistencia enorme a masa (supuesto, L46): sin ella un nodo sin nada más queda numéricamente indeterminado
-            net.add(Element::Resistor { a: n, b: 0, ohms: PIN_LEAK_OHMS });
+            if let Some(i) = p.leak_a {
+                // fuga declarada: una corriente constante hacia masa y, solo como ancla numérica, 10 GΩ (0,5 nA a 5 V)
+                net.add(Element::Current { node: n, amps: -i });
+                net.add(Element::Resistor { a: n, b: 0, ohms: 10.0e9 });
+            } else {
+                net.add(Element::Resistor { a: n, b: 0, ohms: PIN_LEAK_OHMS });
+            }
             let clamp_hi = net.add(clamp(n, vdd_node));
             let clamp_lo = net.add(clamp(0, n));
             elems.push(PinElems { driver, clamp_hi, clamp_lo });
@@ -767,12 +813,8 @@ impl CircuitSim {
             }
         }
         if let Some(x) = hold_node {
+            max_dv = max_dv.max((at(x) - self.sys.analog.v_hold).abs());
             self.sys.analog.v_hold = at(x);
-            let tr = &mut self.sys.analog.hold_trace;
-            tr.push((b, at(x)));
-            if tr.len() > 512 {
-                tr.drain(..256);
-            }
         }
         // los pines de referencia externa del ADC (RA3 = VREF+, RA2 = VREF−): su tensión es la referencia, y sin nada que los ate a un nivel flotan
         for p in &self.pins {

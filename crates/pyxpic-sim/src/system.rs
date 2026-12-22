@@ -650,6 +650,11 @@ impl System {
     }
 
     /// El ciclo `i` (1, 2...) de la instrucción: lo que ocurre en los periféricos mientras pasa.
+    /// Las conexiones del condensador de muestreo del ADC que el programa ya ordenó y que ocurren a partir de ahora, con su hora.
+    pub fn adc_plan(&self) -> Vec<(SimTime, Option<usize>)> {
+        self.periph.iter().flat_map(|p| p.adc_plan()).collect()
+    }
+
     pub fn step_cycle(&mut self, plan: &mut ExecPlan, i: u32) {
         plan.t_end = plan.t_end.plus_ps(self.tcy_ps());
         self.tick(plan.start + u64::from(i), plan.t_end, &mut plan.req);

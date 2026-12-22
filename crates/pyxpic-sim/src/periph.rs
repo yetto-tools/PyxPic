@@ -65,6 +65,11 @@ pub trait Peripheral {
     fn nvm(&mut self) -> Option<Nvm<'_>> {
         None
     }
+    /// Lo que el periférico ya sabe que va a conectar o soltar en las entradas analógicas (hora, canal conectado desde entonces) por las escrituras que el programa acaba de hacer
+    /// y aún no ha procesado: la red parte el tramo en esas horas en vez de enterarse un ciclo después.
+    fn adc_plan(&self) -> Vec<(SimTime, Option<usize>)> {
+        Vec::new()
+    }
     fn on_sleep(&mut self, _t: SimTime) {}
     /// Cambió un fusible de configuración (`"WDTE"`...) a ON (`true`) u OFF.
     fn on_config(&mut self, _field: &str, _on: bool) {}
