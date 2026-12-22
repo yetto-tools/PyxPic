@@ -421,3 +421,62 @@ fn what_the_chip_sinks_on_an_i2c_line_is_heat_in_its_output_transistor() {
 fn near_abs(got: f64, want: f64, tol: f64) {
     assert!((got - want).abs() <= want * tol, "{got} A contra {want} A");
 }
+
+/// Un dispositivo que, tras un Start, retiene SCL en bajo cuando el maestro ya la bajó tras el Start (estira el reloj): con el maestro también bajándola, los dos transistores conducen a la vez.
+struct HoldScl {
+    prev: (bool, bool),
+    armed: bool,
+    hold: bool,
+}
+
+impl I2cDevice for HoldScl {
+    fn on_bus(&mut self, _t: SimTime, sda: bool, scl: bool) -> Drive {
+        let (ps, pc) = self.prev;
+        self.prev = (sda, scl);
+        if pc && scl && ps && !sda {
+            self.armed = true;
+        } else if self.armed && pc && !scl {
+            // el maestro ya bajó SCL tras el Start: el dispositivo la retiene también
+            self.hold = true;
+        }
+        Drive { sda_low: false, scl_low: self.hold }
+    }
+}
+
+#[test]
+fn with_two_transistors_pulling_the_same_line_the_chip_carries_only_its_own_share() {
+    let ch = chip();
+    let mut bu = standard(&ch, 2_200.0);
+    bu.b.i2c_device(HoldScl { prev: (true, true), armed: false, hold: false });
+    bu.b.pic_thermal("PDIP40");
+    bu.b.program(words(&program()));
+    let mut c = bu.b.build().unwrap();
+    // se busca el instante en que el chip y el dispositivo bajan SCL a la vez
+    // (la red se resuelve antes de que el chip viva el ciclo: se toma una medida cuando el estado es el mismo en dos pasos seguidos)
+    let mut seen = None;
+    let mut before = None;
+    while c.sys.cpu.time.ps() < 3 * MS && seen.is_none() {
+        c.step();
+        let now = (c.sys.lines.i2c.pulled_by(0), c.sys.lines.i2c.pulled_by(1));
+        if before == Some(now) && now.1 == (true, true) {
+            seen = Some((c.supply_amps().1, c.chip_heat_w() - c.vdd_volts * 0.003, now.0));
+        }
+        before = Some(now);
+    }
+    let (vss, heat, sda_pulled) = seen.expect("los dos transistores conducen a la vez en algún momento");
+    let e = c.i2c_elec.expect("el bus tiene su modelo eléctrico");
+    let (r_mcu, r_dev) = (e[1].r_low_mcu, e[1].r_low_dev);
+    let r_par = r_mcu * r_dev / (r_mcu + r_dev);
+    let v_scl = 5.0 * r_par / (2_200.0 + r_par);
+    // SDA la baja solo el chip (el Start) y SCL el chip y el dispositivo
+    assert_eq!(sda_pulled, (true, false));
+    let v_sda = 5.0 * r_mcu / (2_200.0 + r_mcu);
+    // lo que sale por VSS por el chip es VOL/R_mcu (la parte del dispositivo no pasa por el chip), no la corriente total de la línea
+    let chip_amps = (v_sda + v_scl) / r_mcu;
+    let total = v_scl / r_par;
+    assert!(total > 1.2 * v_scl / r_mcu, "el caso de dos transistores distingue la parte del chip de la total");
+    assert!((vss - 0.003 - chip_amps).abs() < 0.05 * chip_amps, "{} A contra {chip_amps} A (total {total} A)", vss - 0.003);
+    // y el calor del chip es VOL²/R_mcu
+    let want = (v_sda * v_sda + v_scl * v_scl) / r_mcu;
+    assert!((heat - want).abs() < 0.05 * want, "{heat} W contra {want} W");
+}
