@@ -572,7 +572,9 @@ impl CircuitSim {
                 crate::consumption::Activity::Reset => "en reset",
             };
             let at = self.sys.cpu.time;
-            self.report(at, DiagKind::EstimatedConsumption, format!("PIC consumo {what} ({:?})", d.confidence), None, format!("el consumo del chip {what} ({:.3} mA a {vdd:.2} V) es una estimación del simulador ({:?}), no un dato del fabricante: ver la laguna L54", d.amps * 1e3, d.confidence));
+            // con el típico se da también el máximo a esta temperatura: es la cota superior que el datasheet sí documenta
+            let bound = (*case == crate::consumption::Case::Typical).then(|| model.draw(act, &mods, vdd, self.sys.analog.temp_c, crate::consumption::Case::Maximum)).flatten().map(|m| format!("; el máximo a {:.0} °C es {:.3} mA", self.sys.analog.temp_c, m.amps * 1e3)).unwrap_or_default();
+            self.report(at, DiagKind::EstimatedConsumption, format!("PIC consumo {what} ({:?})", d.confidence), None, format!("el consumo del chip {what} ({:.3} mA a {vdd:.2} V) no es un dato del fabricante a esta temperatura ({:?}){bound}: ver la laguna L54", d.amps * 1e3, d.confidence));
         }
         let amps = match self.ramp {
             Some((t0, from)) if self.ramp_s > 0.0 => {

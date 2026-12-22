@@ -124,8 +124,8 @@ pub struct Draw {
 #[derive(Clone, Debug)]
 struct Series {
     x: f64,
-    pts: Vec<(f64, f64)>,
-    conf: Confidence,
+    /// (frecuencia en MHz, corriente en A, de dónde sale ese punto): los puntos de tabla mandan donde los hay y los de gráfica completan el resto.
+    pts: Vec<(f64, f64, Confidence)>,
 }
 
 /// Una tabla `y(VDD)` en amperios con su fiabilidad.
@@ -178,6 +178,34 @@ fn interp(pts: &[(f64, f64)], x: f64) -> (f64, bool) {
     (b.1 + (x - b.0) * (b.1 - a.1) / (b.0 - a.0), x > b.0 + 1e-9)
 }
 
+/// Como `interp` con la procedencia de cada punto: en un punto exacto vale la de ese punto, entre dos puntos la peor de las dos (si uno pesa menos de un 0,2 % no cuenta) y fuera
+/// del rango siempre *Estimated* como mucho.
+fn interp_c(pts: &[(f64, f64, Confidence)], x: f64) -> (f64, Confidence, bool) {
+    if pts.len() == 1 {
+        let out = (x - pts[0].0).abs() > 1e-9;
+        return (pts[0].1, if out { worse(pts[0].2, Confidence::Estimated) } else { pts[0].2 }, out);
+    }
+    if x <= pts[0].0 + 1e-9 {
+        let out = x < pts[0].0 - 1e-9;
+        return (pts[0].1, if out { worse(pts[0].2, Confidence::Estimated) } else { pts[0].2 }, out);
+    }
+    for w in pts.windows(2) {
+        if x <= w[1].0 + 1e-9 {
+            let f = ((x - w[0].0) / (w[1].0 - w[0].0)).clamp(0.0, 1.0);
+            let conf = if f < 0.002 {
+                w[0].2
+            } else if f > 0.998 {
+                w[1].2
+            } else {
+                worse(w[0].2, w[1].2)
+            };
+            return (w[0].1 + f * (w[1].1 - w[0].1), conf, false);
+        }
+    }
+    let (a, b) = (pts[pts.len() - 2], pts[pts.len() - 1]);
+    (b.1 + (x - b.0) * (b.1 - a.1) / (b.0 - a.0), worse(worse(a.2, b.2), Confidence::Estimated), true)
+}
+
 fn worse(a: Confidence, b: Confidence) -> Confidence {
     let rank = |c: Confidence| match c {
         Confidence::Measured => 0,
@@ -195,24 +223,27 @@ fn worse(a: Confidence, b: Confidence) -> Confidence {
 impl Consumption {
     /// Las curvas de `electrical.json`; `None` si el chip no trae ninguna `idd.*`.
     pub fn from_spec(spec: &ElectricalSpec) -> Option<Consumption> {
-        let mut idd: HashMap<(Mode, Case), Vec<Series>> = HashMap::new();
+        // por (modo, caso, VDD) se juntan los puntos de gráfica (estimados) y de tabla (documentados); donde coinciden en frecuencia manda la tabla
+        let mut raw: HashMap<(Mode, Case, u64), (f64, Vec<(f64, f64, Confidence)>)> = HashMap::new();
         let mut ipd: HashMap<&'static str, Ipd> = HashMap::new();
+        let modes = [Mode::Ec, Mode::Xt, Mode::Hs, Mode::Lp, Mode::ExtRc, Mode::Hfintosc, Mode::Lfintosc];
+        let parse_v = |vdd: &str| vdd.strip_prefix('v').and_then(|s| s.replace('p', ".").parse::<f64>().ok());
         for (key, c) in &spec.curves {
             let parts: Vec<&str> = key.split('.').collect();
             let scale = unit_scale(&c.y);
-            let pts: Vec<(f64, f64)> = c.points.iter().map(|p| (p[0], p[1] * scale)).collect();
             match parts.as_slice() {
                 ["idd", mode, case, vdd, src] => {
-                    let Some(m) = [Mode::Ec, Mode::Xt, Mode::Hs, Mode::Lp, Mode::ExtRc, Mode::Hfintosc, Mode::Lfintosc].into_iter().find(|m| m.key() == *mode) else { continue };
+                    let Some(m) = modes.into_iter().find(|m| m.key() == *mode) else { continue };
                     let case = if *case == "max" { Case::Maximum } else { Case::Typical };
-                    let Some(v) = vdd.strip_prefix('v').and_then(|s| s.replace('p', ".").parse::<f64>().ok()) else { continue };
+                    let Some(v) = parse_v(vdd) else { continue };
                     let conf = if *src == "graph" { Confidence::Estimated } else { Confidence::Documented };
-                    idd.entry((m, case)).or_default().push(Series { x: v, pts, conf });
+                    let e = raw.entry((m, case, v.to_bits())).or_insert_with(|| (v, Vec::new()));
+                    e.1.extend(c.points.iter().map(|p| (p[0], p[1] * scale, conf)));
                 }
                 ["ipd", module, case, _] => {
                     let Some(k) = std::iter::once("base").chain(Module::ALL.iter().map(|m| m.key())).find(|k| k == module) else { continue };
                     let e = ipd.entry(k).or_default();
-                    let t = Table { pts };
+                    let t = Table { pts: c.points.iter().map(|p| (p[0], p[1] * scale)).collect() };
                     match *case {
                         "typ" => e.typ = Some(t),
                         "max85" => e.max85 = Some(t),
@@ -223,29 +254,33 @@ impl Consumption {
                 _ => {}
             }
         }
-        // los modos que la tabla da con una sola frecuencia (`idd.<modo>.f<n>khz|mhz.v<vdd>`) forman una serie de un punto por VDD
+        // los modos que la tabla da con una sola frecuencia (`idd.<modo>.f<n>khz|mhz.v<vdd>`)
         for (key, p) in &spec.params {
             let parts: Vec<&str> = key.split('.').collect();
             let ["idd", mode, f, vdd] = parts.as_slice() else { continue };
-            let Some(m) = [Mode::Ec, Mode::Xt, Mode::Hs, Mode::Lp, Mode::ExtRc, Mode::Hfintosc, Mode::Lfintosc].into_iter().find(|m| m.key() == *mode) else { continue };
-            let Some(v) = vdd.strip_prefix('v').and_then(|s| s.replace('p', ".").parse::<f64>().ok()) else { continue };
+            let Some(m) = modes.into_iter().find(|m| m.key() == *mode) else { continue };
+            let Some(v) = parse_v(vdd) else { continue };
             let mhz = if let Some(k) = f.strip_prefix('f').and_then(|s| s.strip_suffix("khz")) { k.parse::<f64>().ok().map(|k| k / 1000.0) } else { f.strip_prefix('f').and_then(|s| s.strip_suffix("mhz")).and_then(|s| s.parse::<f64>().ok()) };
             let Some(mhz) = mhz else { continue };
             let scale = unit_scale(&p.unit);
             for (case, val) in [(Case::Typical, p.typ), (Case::Maximum, p.max)] {
                 if let Some(val) = val {
-                    idd.entry((m, case)).or_default().push(Series { x: v, pts: vec![(mhz, val * scale)], conf: Confidence::Documented });
+                    raw.entry((m, case, v.to_bits())).or_insert_with(|| (v, Vec::new())).1.push((mhz, val * scale, Confidence::Documented));
                 }
             }
+        }
+        let mut idd: HashMap<(Mode, Case), Vec<Series>> = HashMap::new();
+        for ((m, case, _), (v, mut pts)) in raw {
+            // la tabla sustituye al punto de la gráfica que cae en su misma frecuencia
+            let tables: Vec<f64> = pts.iter().filter(|p| p.2 == Confidence::Documented).map(|p| p.0).collect();
+            pts.retain(|p| p.2 == Confidence::Documented || !tables.iter().any(|f| (f - p.0).abs() < 1e-9));
+            pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            idd.entry((m, case)).or_default().push(Series { x: v, pts });
         }
         if idd.is_empty() {
             return None;
         }
-        // por modo se quedan solo las series de gráfica si las hay (cubren más frecuencias) y si no las de tabla
         for list in idd.values_mut() {
-            if list.iter().any(|s| s.conf == Confidence::Estimated) {
-                list.retain(|s| s.conf == Confidence::Estimated);
-            }
             list.sort_by(|a, b| a.x.total_cmp(&b.x));
         }
         Some(Consumption { idd, ipd })
@@ -253,34 +288,33 @@ impl Consumption {
 
     /// IDD con el reloj de `mode` a `hz` y esta VDD. Por debajo de 2 V baja linealmente hasta 0 (el datasheet no llega: estimado); fuera de las frecuencias de la curva se prolonga
     /// la pendiente (estimado).
-    pub fn idd(&self, mode: Mode, hz: f64, vdd: f64, case: Case) -> Option<Draw> {
+    pub fn idd(&self, mode: Mode, hz: f64, vdd: f64, case: Case, temp_c: f64) -> Option<Draw> {
         let series = self.idd.get(&(mode, case)).or_else(|| self.idd.get(&(mode, Case::Typical)))?;
         let mhz = hz / 1e6;
-        let mut conf = series.first()?.conf;
-        let mut at: Vec<(f64, f64)> = Vec::new();
+        let mut conf = Confidence::Documented;
+        let mut at: Vec<(f64, f64, Confidence)> = Vec::new();
         for s in series {
-            let (y, out) = interp(&s.pts, mhz);
-            if out {
-                conf = worse(conf, Confidence::Estimated);
-            }
-            at.push((s.x, y));
+            let (y, c, _) = interp_c(&s.pts, mhz);
+            at.push((s.x, y, c));
         }
         let lo = at[0].0;
         let amps = if vdd < lo {
             conf = worse(conf, Confidence::Estimated);
-            interp(&at, lo).0 * (vdd / lo).clamp(0.0, 1.0)
+            interp_c(&at, lo).0 * (vdd / lo).clamp(0.0, 1.0)
         } else {
-            let (y, out) = interp(&at, vdd);
-            if out {
-                conf = worse(conf, Confidence::Estimated);
-            }
+            let (y, c, _) = interp_c(&at, vdd);
+            conf = worse(conf, c);
             y
         };
+        // el típico es a 25 °C y el datasheet no da cómo cambia IDD con la temperatura: a otra temperatura es una estimación (el máximo ya cubre el peor caso)
+        if case == Case::Typical && (temp_c - 25.0).abs() > 1e-9 {
+            conf = worse(conf, Confidence::Estimated);
+        }
         Some(Draw { amps: amps.max(0.0), confidence: conf })
     }
 
-    /// Un valor de IPD (base o de un módulo) a esta VDD y temperatura. Típico a 25 °C y máximo a 85 y 125 °C son datos de tabla; entre ellos y fuera de ellos se calcula (crece
-    /// como una exponencial entre el típico de 25 °C y el máximo de 85 °C, y entre éste y el de 125 °C): estimado.
+    /// Un valor de IPD (base o de un módulo) a esta VDD y temperatura. Los datos de tabla son el típico a 25 °C y el máximo a 85 y 125 °C; los dos perfiles se mantienen separados
+    /// (ver abajo) y el típico no se deduce del máximo.
     fn ipd_at(&self, key: &str, vdd: f64, temp_c: f64, case: Case) -> Option<Draw> {
         let e = self.ipd.get(key)?;
         let val = |t: &Option<Table>| -> Option<(f64, bool)> {
@@ -293,26 +327,24 @@ impl Consumption {
         if typ.1 || max85.1 || max125.1 {
             conf = Confidence::Estimated;
         }
+        // Perfiles separados. Típico: el fabricante da el IPD típico **solo a 25 °C**; a otra temperatura no hay dato (el máximo a 85 y 125 °C incluye 3σ y el peor caso, no es el
+        // típico a esa temperatura) y se mantiene el de 25 °C como *Unknown*: es una cota inferior, no una estimación de lo que ocurre. Máximo: el de 85 °C vale de -40 a 85 °C
+        // (documentado); de 85 a 125 °C se interpola geométricamente con el de 125 °C (estimado) y fuera de -40 a 125 °C se sujeta al extremo (estimado).
         let amps = match case {
             Case::Typical => {
-                if (temp_c - 25.0).abs() < 1e-9 {
-                    typ.0
-                } else if temp_c < 25.0 {
-                    conf = Confidence::Estimated;
-                    typ.0
-                } else if temp_c <= 85.0 {
-                    conf = Confidence::Estimated;
-                    typ.0 * (max85.0 / typ.0.max(1e-15)).powf((temp_c - 25.0) / 60.0)
-                } else {
-                    conf = Confidence::Estimated;
-                    max85.0 * (max125.0 / max85.0.max(1e-15)).powf(((temp_c - 85.0) / 40.0).min(1.0))
+                if (temp_c - 25.0).abs() > 1e-9 {
+                    conf = Confidence::Unknown;
                 }
+                typ.0
             }
             Case::Maximum => {
                 if temp_c <= 85.0 {
+                    if temp_c < -40.0 {
+                        conf = worse(conf, Confidence::Estimated);
+                    }
                     max85.0
                 } else {
-                    conf = Confidence::Estimated;
+                    conf = worse(conf, Confidence::Estimated);
                     max85.0 * (max125.0 / max85.0.max(1e-15)).powf(((temp_c - 85.0) / 40.0).min(1.0))
                 }
             }
@@ -369,10 +401,10 @@ impl Consumption {
             Activity::Run { mode, hz } => {
                 let Some(mode) = mode else {
                     // sin origen conocido se toma el de EC y se dice que se adivina
-                    let d = self.idd(Mode::Ec, hz, vdd, case)?;
+                    let d = self.idd(Mode::Ec, hz, vdd, case, temp_c)?;
                     return Some(Draw { amps: d.amps + mods.amps, confidence: worse(worse(d.confidence, mods.confidence), Confidence::Unknown) });
                 };
-                self.idd(mode, hz, vdd, case)?
+                self.idd(mode, hz, vdd, case, temp_c)?
             }
             Activity::Sleep => self.ipd_at("base", vdd, temp_c, case)?,
             Activity::Reset => {

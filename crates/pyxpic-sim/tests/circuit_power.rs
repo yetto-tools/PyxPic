@@ -59,19 +59,73 @@ fn near(got: f64, want: f64, tol: f64, what: &str) {
 #[test]
 fn the_current_follows_the_manufacturers_curve_with_the_clock_frequency() {
     let ch = chip();
-    // Figura 18-1 (EC, típico, 5 V): 1 MHz 0,27 mA, 4 MHz 0,85 mA, 16 MHz 2,61 mA, 20 MHz 3,10 mA; entre 4 y 16 MHz la curva es una recta
-    for (hz, ma) in [(1_000_000, 0.27), (4_000_000, 0.85), (10_000_000, 1.73), (16_000_000, 2.61), (20_000_000, 3.10)] {
+    // EC, típico, 5 V: donde la tabla (D013, D014) da el punto manda la tabla y es documentado (1 MHz 0,47 mA, 4 MHz 0,85 mA); el resto sale de la Figura 18-1 (2 MHz 0,47 mA,
+    // 10 MHz 1,73, 16 MHz 2,61, 20 MHz 3,10) y es una estimación
+    for (hz, ma, conf) in [
+        (1_000_000, 0.47, Confidence::Documented),
+        (2_000_000, 0.47, Confidence::Estimated),
+        (4_000_000, 0.85, Confidence::Documented),
+        (10_000_000, 1.73, Confidence::Estimated),
+        (16_000_000, 2.61, Confidence::Estimated),
+        (20_000_000, 3.10, Confidence::Estimated),
+    ] {
         let mut c = ec(&ch, hz, 0.2, 5.0, Case::Typical, &IDLE, false, 0);
         c.run_until(300 * US);
-        let (a, conf) = amps(&mut c);
+        let (a, got) = amps(&mut c);
         near(a, ma * 1e-3, 0.02, &format!("{} MHz", hz / 1_000_000));
-        assert_eq!(conf, Confidence::Estimated, "una curva leída de una gráfica es una estimación");
+        assert_eq!(got, conf, "{hz} Hz");
     }
-    // el máximo (Figura 18-2) a 20 MHz y 5 V: 4,65 mA
-    let mut c = ec(&ch, 20_000_000, 0.2, 5.0, Case::Maximum, &IDLE, false, 0);
-    c.run_until(300 * US);
-    near(amps(&mut c).0, 4.65e-3, 0.02, "máximo a 20 MHz");
-    assert!(c.diagnostics.iter().any(|d| d.kind == DiagKind::EstimatedConsumption), "{:?}", c.diagnostics);
+    // el máximo: 1 MHz 0,69 mA (D013) y 20 MHz 4,65 mA (Figura 18-2)
+    for (hz, ma) in [(1_000_000, 0.69), (20_000_000, 4.65)] {
+        let mut c = ec(&ch, hz, 0.2, 5.0, Case::Maximum, &IDLE, false, 0);
+        c.run_until(300 * US);
+        near(amps(&mut c).0, ma * 1e-3, 0.02, &format!("máximo a {hz} Hz"));
+        if hz == 20_000_000 {
+            assert!(c.diagnostics.iter().any(|d| d.kind == DiagKind::EstimatedConsumption), "{:?}", c.diagnostics);
+        }
+    }
+}
+
+#[test]
+fn the_table_wins_over_the_graph_where_they_disagree_and_the_graph_fills_the_gaps() {
+    let ch = chip();
+    // EC a 1 MHz y 5 V: la tabla dice 0,47 mA (típico) y 0,69 mA (máximo), la gráfica 0,27 y 0,42: el simulador usa la tabla
+    let at = |hz: u64, volts: f64, case: Case| {
+        let mut c = ec(&ch, hz, 0.01, volts, case, &IDLE, false, 0);
+        c.run_until(300 * US);
+        amps(&mut c)
+    };
+    near(at(1_000_000, 5.0, Case::Typical).0, 0.47e-3, 0.02, "tabla típica");
+    near(at(1_000_000, 5.0, Case::Maximum).0, 0.69e-3, 0.02, "tabla máxima");
+    // a 3 V la tabla D013 da 0,28 mA a 1 MHz y a 2 V 0,17 mA
+    near(at(1_000_000, 3.0, Case::Typical).0, 0.28e-3, 0.02, "tabla 3 V");
+    near(at(1_000_000, 2.0, Case::Typical).0, 0.17e-3, 0.03, "tabla 2 V");
+    // a 4 V no hay tabla: manda la gráfica (0,22 mA) y se dice
+    let (a4, c4) = at(1_000_000, 4.0, Case::Typical);
+    near(a4, 0.22e-3, 0.03, "gráfica 4 V");
+    assert_eq!(c4, Confidence::Estimated);
+    // entre 1 y 4 MHz a 5 V la recta une el punto de tabla con el de la gráfica de 2 MHz y éste con la tabla de 4 MHz: a 3 MHz (0,47 + 0,85)/2 = 0,66 mA, estimado
+    let (a3, c3) = at(3_000_000, 5.0, Case::Typical);
+    near(a3, 0.66e-3, 0.02, "3 MHz");
+    assert_eq!(c3, Confidence::Estimated);
+    // justo por encima de 3 V (tabla) y por debajo de 4 V (gráfica) el peso es casi todo de la tabla: sigue siendo documentado
+    let (a3v, c3v) = at(1_000_000, 3.0005, Case::Typical);
+    near(a3v, 0.28e-3, 0.02, "3,0005 V");
+    assert_eq!(c3v, Confidence::Documented);
+    // IDD típico a otra temperatura: el datasheet no da la dependencia; se mantiene el valor y se estima
+    let mut hot = ec(&ch, 4_000_000, 0.01, 5.0, Case::Typical, &IDLE, false, 0);
+    hot.sys.analog.temp_c = 85.0;
+    hot.run_until(300 * US);
+    let (ah, ch_) = amps(&mut hot);
+    near(ah, 0.85e-3, 0.02, "4 MHz a 85 °C");
+    assert_eq!(ch_, Confidence::Estimated);
+    // la curva sigue siendo continua y no decrece al pasar de la tabla a la gráfica
+    let mut prev = 0.0;
+    for mhz in 1..=20u64 {
+        let a = at(mhz * 1_000_000, 5.0, Case::Typical).0;
+        assert!(a >= prev - 1e-9, "{mhz} MHz: {a:e} tras {prev:e}");
+        prev = a;
+    }
 }
 
 #[test]
@@ -176,20 +230,39 @@ fn the_brown_out_detector_adds_current_except_in_sleep_when_it_is_configured_tha
 }
 
 #[test]
-fn the_power_down_current_grows_with_temperature_from_the_documented_points() {
+fn the_power_down_current_keeps_the_typical_and_maximum_profiles_apart() {
     let ch = chip();
     let at = |t: f64, case: Case| {
         let mut c = ec(&ch, 4_000_000, 0.2, 5.0, case, &SLEEP, false, 0);
         c.sys.analog.temp_c = t;
         c.run_until(100 * US);
-        amps(&mut c)
+        let r = amps(&mut c);
+        (r.0, r.1, c.diagnostics.iter().find(|d| d.kind == DiagKind::EstimatedConsumption).map(|d| d.cause.clone()))
     };
-    near(at(25.0, Case::Typical).0, 0.35e-6, 0.03, "25 °C típico");
-    assert_eq!(at(25.0, Case::Typical).1, Confidence::Documented);
+    // típico a 25 °C: dato de tabla
+    let (a, conf, diag) = at(25.0, Case::Typical);
+    near(a, 0.35e-6, 0.03, "25 °C típico");
+    assert_eq!((conf, diag), (Confidence::Documented, None));
+    // típico a otra temperatura: el datasheet no lo da. Se mantiene el de 25 °C (cota inferior) como *Unknown* y el aviso cita el máximo, que no se confunde con el típico
+    for t in [55.0, 85.0, 105.0] {
+        let (a, conf, diag) = at(t, Case::Typical);
+        near(a, 0.35e-6, 0.03, &format!("{t} °C típico"));
+        assert_eq!(conf, Confidence::Unknown, "{t} °C");
+        assert!(diag.unwrap().contains("el máximo a"), "el aviso da la cota superior");
+    }
+    // máximo: el de 85 °C vale de -40 a 85 °C y es documentado; de 85 a 125 °C se interpola entre los dos máximos (estimado)
+    let (a, conf, _) = at(55.0, Case::Maximum);
+    near(a, 1.8e-6, 0.03, "55 °C máximo");
+    assert_eq!(conf, Confidence::Documented);
     near(at(85.0, Case::Maximum).0, 1.8e-6, 0.03, "85 °C máximo");
+    let (a, conf, _) = at(105.0, Case::Maximum);
+    near(a, 1.8e-6 * (15.0f64 / 1.8).sqrt(), 0.03, "105 °C máximo");
+    assert_eq!(conf, Confidence::Estimated);
     near(at(125.0, Case::Maximum).0, 15e-6, 0.03, "125 °C máximo");
-    let (mid, conf) = at(55.0, Case::Typical);
-    assert!(mid > 0.35e-6 && mid < 1.8e-6 && conf == Confidence::Estimated, "{mid:e} {conf:?}");
+    // y los dos perfiles no se tocan en ningún punto
+    for t in [25.0, 55.0, 85.0, 125.0] {
+        assert!(at(t, Case::Typical).0 < at(t, Case::Maximum).0, "{t} °C");
+    }
 }
 
 #[test]
@@ -247,7 +320,7 @@ fn a_pic_fed_only_through_a_pin_draws_its_real_consumption_from_the_pin() {
     let v_stiff = stiff.net_volts("VDD").unwrap();
     assert!((4.0..4.6).contains(&v_stiff), "{v_stiff}");
     let (a_stiff, _) = amps(&mut stiff);
-    near(a_stiff, 0.25e-3, 0.15, "IDD a 1 MHz y ~4,3 V");
+    near(a_stiff, 0.30e-3, 0.10, "IDD a 1 MHz y ~4,3 V (entre la gráfica de 4 V y la tabla de 5 V)");
     assert!(stiff.diagnostics.iter().any(|d| d.kind == DiagKind::ParasiticPower));
     // con 2 kΩ la misma corriente cae 0,5 V más en la resistencia del módulo: VDD baja con el consumo real y no con un valor puesto a mano
     let mut weak = build(2_000.0);
@@ -363,21 +436,6 @@ fn outside_the_curves_the_current_is_extended_and_flagged_as_an_estimate() {
     low.run_until(200 * US);
     assert!(!low.sys.in_reset());
     near(amps(&mut low).0, 0.28e-3 * 0.9, 0.05, "1,8 V");
-}
-
-#[test]
-fn the_power_down_current_between_the_documented_temperatures_is_an_exponential_estimate() {
-    let ch = chip();
-    let at = |t: f64, case: Case| {
-        let mut c = ec(&ch, 4_000_000, 0.2, 5.0, case, &SLEEP, false, 0);
-        c.sys.analog.temp_c = t;
-        c.run_until(100 * US);
-        amps(&mut c).0
-    };
-    // típico: 0,35 µA · (1,8/0,35)^((T−25)/60) = 0,794 µA a 55 °C; máximo: el de 85 °C hasta 85 °C y de ahí a 125 °C crece hasta 15 µA
-    near(at(55.0, Case::Typical), 0.794e-6, 0.03, "55 °C típico");
-    near(at(55.0, Case::Maximum), 1.8e-6, 0.03, "55 °C máximo");
-    near(at(105.0, Case::Maximum), 1.8e-6 * (15.0f64 / 1.8).sqrt(), 0.03, "105 °C máximo");
 }
 
 #[test]
