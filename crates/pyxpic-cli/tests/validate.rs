@@ -66,7 +66,7 @@ fn external_references_are_listed_apart_and_missing_tools_are_unsupported() {
     assert!(out.contains("[PASS] RC de 10 kΩ y 1 nF contra la solución cerrada"), "{out}");
     assert!(out.contains("[PASS] control negativo"), "{out}");
     // sin ngspice ni mdb instalados no hay comparación externa y no se finge una
-    for tool in ["RC contra ngspice", "MPLAB X SIM (mdb)"] {
+    for tool in ["RC contra ngspice", "contra MPLAB X SIM"] {
         let line = out.lines().find(|l| l.contains(tool)).unwrap_or_else(|| panic!("falta {tool}: {out}"));
         assert!(line.starts_with("[UNSUPPORTED]") || line.starts_with("[PASS]") || line.starts_with("[FAIL]") || line.starts_with("[INCONCLUSIVE]"), "{line}");
     }
