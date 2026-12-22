@@ -54,11 +54,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p evidencia
-          cargo run -q --locked -p pyxpic-cli -- validate report --json evidencia/validacion.json > evidencia/validacion.txt || echo "validate terminó con error" >> evidencia/validacion.txt
-          cargo run -q --locked -p pyxpic-cli -- validate external > evidencia/referencias-externas.txt || true
-          cp crates/pyxpic-sim-conformance/corpus/manifest.json evidencia/corpus-manifest.json
           git rev-parse HEAD > evidencia/commit.txt
           rustc --version > evidencia/rustc.txt
+          cp crates/pyxpic-sim-conformance/corpus/manifest.json evidencia/corpus-manifest.json
+          # la evidencia se guarda siempre, pero el paso falla si cualquiera de los informes falla
+          rc=0
+          cargo run -q --locked -p pyxpic-cli -- validate report --json evidencia/validacion.json > evidencia/validacion.txt || rc=$?
+          cargo run -q --locked -p pyxpic-cli -- validate external > evidencia/referencias-externas.txt || rc=$?
+          exit $rc
       - name: Subir la evidencia
         if: always()
         uses: actions/upload-artifact@v4

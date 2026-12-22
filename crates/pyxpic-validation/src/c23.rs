@@ -46,7 +46,8 @@ pub fn fit_curves(points: &[Point], source: &str) -> Result<Vec<(String, Curve)>
             (v[n / 2 - 1] + v[n / 2]) / 2.0
         }
     };
-    let mut series: Vec<(bool, i64, Vec<(f64, f64)>)> = Vec::new();
+    type Series = (bool, i64, Vec<(f64, f64)>);
+    let mut series: Vec<Series> = Vec::new();
     for &(high, vk, rb) in &keys {
         let reps: Vec<&Point> = points.iter().filter(|p| p.high == high && (p.vdd * 100.0).round() as i64 == vk && p.r_ohm.to_bits() == rb).collect();
         let r = f64::from_bits(rb);
@@ -258,7 +259,19 @@ fn evaluate(dev: &Device, files: &[&C23File], firmware: &[(u32, u16)], origin: O
             if extrapolated && status == Status::Pass {
                 status = Status::Inconclusive; // el simulador trabajó fuera de lo medido: resultado estimado
             }
-            points.push(PointResult { file: f.path.clone(), sample: f.sample.clone(), origin, high: p.high, vdd: p.vdd, r_ohm: p.r_ohm, measured_v: p.v_pin, simulated_v: sim, error_v: e, extrapolated, status });
+            points.push(PointResult {
+                file: f.path.clone(),
+                sample: f.sample.clone(),
+                origin,
+                high: p.high,
+                vdd: p.vdd,
+                r_ohm: p.r_ohm,
+                measured_v: p.v_pin,
+                simulated_v: sim,
+                error_v: e,
+                extrapolated,
+                status,
+            });
         }
     }
     let status = if points.iter().any(|p| p.status == Status::Fail) {

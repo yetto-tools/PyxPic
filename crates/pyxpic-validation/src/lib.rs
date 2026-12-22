@@ -9,10 +9,10 @@ pub mod c23;
 pub mod external;
 pub mod hex;
 pub mod mdb;
-pub mod ngspice;
-pub mod trace;
 pub mod measurement;
+pub mod ngspice;
 pub mod report;
+pub mod trace;
 
 use std::fmt;
 

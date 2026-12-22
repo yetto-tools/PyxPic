@@ -62,10 +62,20 @@ fn analytic_result(dev: &Device) -> Vec<ExtResult> {
     let sim = sim_rc(dev, 2e-6, 20);
     let (trace, cx) = match sim {
         Ok(x) => x,
-        Err(e) => return vec![ExtResult { id: "N2-RC-analitica", name: "RC contra la solución cerrada".into(), level: "N2", kind: "analytic", reference: "V·(1−e^(−t/τ))".into(), status: Status::Fail, detail: e }],
+        Err(e) => {
+            return vec![ExtResult {
+                id: "N2-RC-analitica",
+                name: "RC contra la solución cerrada".into(),
+                level: "N2",
+                kind: "analytic",
+                reference: "V·(1−e^(−t/τ))".into(),
+                status: Status::Fail,
+                detail: e,
+            }]
+        }
     };
     let reference = analytic_rc(&trace.t, cx, 1.0).unwrap();
-    let d = compare(&reference, &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
+    let d = compare(&reference, &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 }).unwrap();
     out.push(ExtResult {
         id: "N2-RC-analitica",
         name: "RC de 10 kΩ y 1 nF contra la solución cerrada".into(),
@@ -73,7 +83,14 @@ fn analytic_result(dev: &Device) -> Vec<ExtResult> {
         kind: "analytic",
         reference: format!("V·(1−e^(−t/τ)), τ = R·(C + {:.1} pF del pin)", cx * 1e12),
         status: d.status,
-        detail: format!("{} muestras, error máximo {:.2} mV, medio {:.2} mV, tolerancia {:.0} mV{}", d.samples, d.max_abs * 1e3, d.mean_abs * 1e3, RC_TOL_VOLTS * 1e3, d.first_divergence.as_ref().map(|x| format!("; primera divergencia a {:.2} µs: {:.3} V contra {:.3} V", x.t * 1e6, x.got, x.reference)).unwrap_or_default()),
+        detail: format!(
+            "{} muestras, error máximo {:.2} mV, medio {:.2} mV, tolerancia {:.0} mV{}",
+            d.samples,
+            d.max_abs * 1e3,
+            d.mean_abs * 1e3,
+            RC_TOL_VOLTS * 1e3,
+            d.first_divergence.as_ref().map(|x| format!("; primera divergencia a {:.2} µs: {:.3} V contra {:.3} V", x.t * 1e6, x.got, x.reference)).unwrap_or_default()
+        ),
     });
     out.push(negative_control(&trace, cx, 2.0));
     out
@@ -82,7 +99,7 @@ fn analytic_result(dev: &Device) -> Vec<ExtResult> {
 /// Control negativo: una referencia con la capacidad multiplicada por `c_scale` tiene que **fallar** (con su primer instante de divergencia); si no falla, el control falla.
 pub fn negative_control(trace: &Trace, c_extra: f64, c_scale: f64) -> ExtResult {
     let wrong = analytic_rc(&trace.t, c_extra, c_scale).unwrap();
-    let neg = compare(&wrong, trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
+    let neg = compare(&wrong, trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 }).unwrap();
     ExtResult {
         id: "N2-RC-control-negativo",
         name: format!("control negativo: la referencia con la capacidad × {c_scale} se detecta"),
@@ -102,21 +119,30 @@ fn ngspice_result(dev: &Device) -> ExtResult {
         Err(e) => return ExtResult { id, name, level: "N4", kind: "external-simulator", reference: "ngspice".into(), status: Status::Fail, detail: e },
     };
     // ngspice recibe la capacidad total (condensador + pin): la misma red
-    match ngspice::run_rc(RC_VOLTS, RC_OHMS, RC_FARADS + cx, 0.0, *trace.t.last().unwrap(), 2e-8) {
+    ngspice_result_from(id, name, ngspice::run_rc(RC_VOLTS, RC_OHMS, RC_FARADS + cx, 0.0, *trace.t.last().unwrap(), 2e-8), &trace)
+}
+
+/// Clasifica lo que pasó con ngspice: ausente → `UNSUPPORTED`; instalado que falla o deja una salida inválida → `FAIL`; trazas que no se pueden decidir → `INCONCLUSIVE`; si no, la comparación.
+pub fn ngspice_result_from(id: &'static str, name: String, run: Result<(Trace, String), ngspice::RunError>, trace: &Trace) -> ExtResult {
+    let mk = |status, reference: String, detail: String| ExtResult { id, name: name.clone(), level: "N4", kind: "external-simulator", reference, status, detail };
+    match run {
         Ok((reference, version)) => {
-            let d = compare(&reference, &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
-            ExtResult {
-                id,
-                name,
-                level: "N4",
-                kind: "external-simulator",
-                reference: version,
-                status: d.status,
-                detail: format!("{} muestras, error máximo {:.2} mV{}", d.samples, d.max_abs * 1e3, d.first_divergence.map(|x| format!("; primera divergencia a {:.2} µs", x.t * 1e6)).unwrap_or_default()),
-            }
+            let d = match compare(&reference, trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 }) {
+                Ok(d) => d,
+                Err(e) => return mk(Status::Fail, version, e),
+            };
+            let detail = format!(
+                "{} muestras ({} sin contraparte), error máximo {:.2} mV{}",
+                d.samples,
+                d.uncovered,
+                d.max_abs * 1e3,
+                d.first_divergence.as_ref().map(|x| format!("; primera divergencia a {:.2} µs", x.t * 1e6)).unwrap_or_default()
+            );
+            mk(d.status, version, detail)
         }
-        Err(Err(why)) => ExtResult { id, name, level: "N4", kind: "external-simulator", reference: "ngspice".into(), status: Status::Unsupported, detail: why },
-        Err(Ok(_)) => unreachable!(),
+        Err(ngspice::RunError::Missing(why)) => mk(Status::Unsupported, "ngspice".into(), why),
+        Err(ngspice::RunError::Failed(why)) => mk(Status::Fail, "ngspice".into(), format!("ngspice está instalado y falló: {why}")),
+        Err(ngspice::RunError::Invalid(why)) => mk(Status::Fail, "ngspice".into(), format!("salida de ngspice inválida o incompleta: {why}")),
     }
 }
 
@@ -132,7 +158,9 @@ fn mdb_results(root: &Path) -> Vec<ExtResult> {
             status: Status::Unsupported,
             detail: "mdb está disponible, pero todavía no hay un caso del PIC16F887 con su guion y su evidencia: ejecutarlo queda para V4 (ver tests/mplab-x)".into(),
         },
-        mdb::Availability::Missing(why) => ExtResult { id: "N4-mdb-disponible", name: "MPLAB X SIM (mdb)".into(), level: "N4", kind: "external-simulator", reference: "MPLAB X SIM".into(), status: Status::Unsupported, detail: why },
+        mdb::Availability::Missing(why) => {
+            ExtResult { id: "N4-mdb-disponible", name: "MPLAB X SIM (mdb)".into(), level: "N4", kind: "external-simulator", reference: "MPLAB X SIM".into(), status: Status::Unsupported, detail: why }
+        }
     };
     out.push(status_tool);
     // la evidencia que ya existe es del PIC16F873A, que el simulador de circuitos no tiene (no hay simregs.json de ese dispositivo)

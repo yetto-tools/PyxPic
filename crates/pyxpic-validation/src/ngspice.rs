@@ -54,20 +54,40 @@ pub fn parse_wrdata(name: &str, text: &str) -> Result<Trace, String> {
     Trace::new(name, "V", t, v)
 }
 
-/// Ejecuta la red RC en ngspice. `Err(Availability::Missing)` si no está instalado.
-pub fn run_rc(volts: f64, r_ohm: f64, farads: f64, v0: f64, tstop_s: f64, tstep_s: f64) -> Result<(Trace, String), Result<String, String>> {
-    let Availability::Available { path, version } = locate() else {
-        let Availability::Missing(why) = locate() else { unreachable!() };
-        return Err(Err(why));
+/// Por qué no hay una traza de ngspice: la herramienta **no está** (`UNSUPPORTED`), está y **falló** (`FAIL`) o dejó una salida inválida o incompleta (`FAIL`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum RunError {
+    Missing(String),
+    Failed(String),
+    Invalid(String),
+}
+
+/// Ejecuta la red RC con el ngspice que indica `NGSPICE` (o el del PATH).
+pub fn run_rc(volts: f64, r_ohm: f64, farads: f64, v0: f64, tstop_s: f64, tstep_s: f64) -> Result<(Trace, String), RunError> {
+    run_rc_with(&std::env::var("NGSPICE").unwrap_or_else(|_| "ngspice".into()), volts, r_ohm, farads, v0, tstop_s, tstep_s)
+}
+
+static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn run_rc_with(exe: &str, volts: f64, r_ohm: f64, farads: f64, v0: f64, tstop_s: f64, tstep_s: f64) -> Result<(Trace, String), RunError> {
+    let (path, version) = match locate_exe(exe) {
+        Availability::Available { path, version } => (path, version),
+        Availability::Missing(why) => return Err(RunError::Missing(why)),
     };
-    let dir = std::env::temp_dir().join(format!("pyxpic-ngspice-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| Err(e.to_string()))?;
+    let dir = std::env::temp_dir().join(format!("pyxpic-ngspice-{}-{}", std::process::id(), RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).map_err(|e| RunError::Failed(format!("no se pudo crear {}: {e}", dir.display())))?;
     let (cir, out) = (dir.join("rc.cir"), dir.join("rc.dat"));
-    std::fs::write(&cir, rc_netlist(volts, r_ohm, farads, v0, tstop_s, tstep_s, &out.display().to_string().replace('\\', "/"))).map_err(|e| Err(e.to_string()))?;
-    let o = Command::new(&path).arg("-b").arg(&cir).output().map_err(|e| Err(e.to_string()))?;
+    std::fs::write(&cir, rc_netlist(volts, r_ohm, farads, v0, tstop_s, tstep_s, &out.display().to_string().replace('\\', "/"))).map_err(|e| RunError::Failed(e.to_string()))?;
+    let o = Command::new(&path).arg("-b").arg(&cir).output().map_err(|e| RunError::Failed(format!("no se pudo lanzar ngspice: {e}")))?;
+    let log = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     if !o.status.success() {
-        return Err(Err(format!("ngspice terminó con {}: {}", o.status, String::from_utf8_lossy(&o.stderr))));
+        return Err(RunError::Failed(format!("ngspice terminó con {}: {}", o.status, log.trim())));
     }
-    let text = std::fs::read_to_string(&out).map_err(|e| Err(format!("ngspice no escribió {}: {e}", out.display())))?;
-    parse_wrdata("v(n)", &text).map(|t| (t, version)).map_err(Err)
+    // ngspice en lote puede terminar con código 0 aunque la simulación fallara: se mira el texto y, sobre todo, el archivo de resultados
+    let text = std::fs::read_to_string(&out).map_err(|e| RunError::Invalid(format!("ngspice terminó bien pero no escribió {}: {e}; salida: {}", out.display(), log.trim())))?;
+    let trace = parse_wrdata("v(n)", &text).map_err(RunError::Invalid)?;
+    if *trace.t.last().unwrap() < tstop_s * 0.99 {
+        return Err(RunError::Invalid(format!("la traza termina en {:.3e} s y se pidieron {:.3e} s (simulación incompleta)", trace.t.last().unwrap(), tstop_s)));
+    }
+    Ok((trace, version))
 }

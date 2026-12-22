@@ -215,6 +215,8 @@ pub fn cli(args: &[String]) -> i32 {
             return 2;
         }
     }
-    let failed = rep.json["experiments"].as_array().is_some_and(|e| e.iter().any(|x| x["physical"]["status"] == "FAIL")) || rep.c23.checks.iter().any(|k| k.status == Status::Fail) || rep.ext.iter().any(|e| e.status == Status::Fail);
+    let failed = rep.json["experiments"].as_array().is_some_and(|e| e.iter().any(|x| x["physical"]["status"] == "FAIL"))
+        || rep.c23.checks.iter().any(|k| k.status == Status::Fail)
+        || rep.ext.iter().any(|e| e.status == Status::Fail);
     i32::from(failed)
 }

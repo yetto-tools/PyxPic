@@ -17,6 +17,14 @@ fn ramp(name: &str, f: impl Fn(f64) -> f64) -> Trace {
     Trace::new(name, "V", t, v).unwrap()
 }
 
+fn cmp(r: &Trace, g: &Trace, t: Tolerance) -> pyxpic_validation::trace::TraceDiff {
+    compare(r, g, t).unwrap()
+}
+
+fn cmpe(r: &Trace, g: &Trace, th: f64, tol: f64) -> pyxpic_validation::trace::EdgeDiff {
+    compare_edges(r, g, th, tol).unwrap()
+}
+
 const TOL: Tolerance = Tolerance { abs: 0.01, rel: 0.0 };
 
 #[test]
@@ -36,27 +44,27 @@ fn a_trace_is_validated_and_interpolated() {
 #[test]
 fn the_first_divergence_is_the_first_sample_out_of_tolerance_and_a_shift_is_not_hidden() {
     let reference = ramp("ref", |t| 5.0 * (1.0 - (-t / 20e-6).exp()));
-    let same = compare(&reference, &reference, TOL);
+    let same = cmp(&reference, &reference, TOL);
     assert_eq!((same.status, same.max_abs, same.first_divergence.clone()), (Status::Pass, 0.0, None));
     // un error que crece desde 40 µs: la primera divergencia es la primera muestra que excede 10 mV
     let drift = ramp("drift", |t| 5.0 * (1.0 - (-t / 20e-6).exp()) + if t >= 40e-6 { (t - 40e-6) * 1000.0 } else { 0.0 });
-    let d = compare(&reference, &drift, TOL);
+    let d = cmp(&reference, &drift, TOL);
     assert_eq!(d.status, Status::Fail);
     let first = d.first_divergence.unwrap();
     assert!((first.t - 51e-6).abs() < 1e-12, "{}", first.t); // (51−40) µs · 1000 V/s = 11 mV > 10 mV; a 50 µs hay exactamente 10 mV
     assert!((first.error - 0.011).abs() < 1e-9);
     // un retardo de 5 µs en toda la traza no se compensa: diverge
     let late = ramp("late", |t| 5.0 * (1.0 - (-(t - 5e-6).max(0.0) / 20e-6).exp()));
-    assert_eq!(compare(&reference, &late, TOL).status, Status::Fail);
+    assert_eq!(cmp(&reference, &late, TOL).status, Status::Fail);
     // muestras fuera del rango de la referencia: no se puede decidir
     let short = Trace::new("short", "V", reference.t[..=10].to_vec(), reference.v[..=10].to_vec()).unwrap();
-    let u = compare(&short, &reference, TOL);
+    let u = cmp(&short, &reference, TOL);
     assert_eq!(u.status, Status::Inconclusive);
     assert_eq!(u.uncovered, 90);
     // la tolerancia relativa ensancha el margen con la magnitud
     let off = ramp("off", |t| 1.02 * 5.0 * (1.0 - (-t / 20e-6).exp()));
-    assert_eq!(compare(&reference, &off, Tolerance { abs: 0.0, rel: 0.01 }).status, Status::Fail);
-    assert_eq!(compare(&reference, &off, Tolerance { abs: 0.0, rel: 0.03 }).status, Status::Pass);
+    assert_eq!(cmp(&reference, &off, Tolerance { abs: 0.0, rel: 0.01 }).status, Status::Fail);
+    assert_eq!(cmp(&reference, &off, Tolerance { abs: 0.0, rel: 0.03 }).status, Status::Pass);
 }
 
 #[test]
@@ -69,22 +77,22 @@ fn missing_and_extra_edges_are_reported() {
     };
     let a = sq(10e-6, 5e-6, 400);
     assert_eq!(a.edges(2.5).len(), 4);
-    assert_eq!(compare_edges(&a, &a, 2.5, 1e-7).status, Status::Pass);
+    assert_eq!(cmpe(&a, &a, 2.5, 1e-7).status, Status::Pass);
     // la segunda traza termina antes y pierde los últimos flancos
     let short = sq(10e-6, 5e-6, 250);
-    let m = compare_edges(&a, &short, 2.5, 1e-7);
+    let m = cmpe(&a, &short, 2.5, 1e-7);
     assert_eq!(m.status, Status::Fail);
     assert!(!m.missing.is_empty() && m.extra.is_empty(), "{m:?}");
     // la evaluada oscila el doble de rápido: flancos añadidos
     let fast = sq(5e-6, 5e-6, 400);
-    assert!(!compare_edges(&a, &fast, 2.5, 1e-7).extra.is_empty());
+    assert!(!cmpe(&a, &fast, 2.5, 1e-7).extra.is_empty());
     // un retardo de 3 µs mayor que la tolerancia deja flancos perdidos y añadidos
     let late = sq(10e-6, 8e-6, 400);
-    let l = compare_edges(&a, &late, 2.5, 1e-6);
+    let l = cmpe(&a, &late, 2.5, 1e-6);
     assert_eq!(l.status, Status::Fail);
     assert!(!l.missing.is_empty() && !l.extra.is_empty());
     // dentro de la tolerancia se acepta y se informa el desplazamiento (no se oculta)
-    let ok = compare_edges(&a, &late, 2.5, 4e-6);
+    let ok = cmpe(&a, &late, 2.5, 4e-6);
     assert_eq!(ok.status, Status::Pass);
     assert!((ok.max_shift_s - 3e-6).abs() < 2e-7, "{}", ok.max_shift_s);
 }
@@ -111,7 +119,9 @@ fn the_mdb_script_and_the_evidence_are_read_and_compared_register_by_register() 
         Phase { label: "RA0 ALTO".into(), stimuli: vec!["write pin RA0 high".into()], steps: 60, registers: vec![0x05, 0x06] },
     ];
     let s = script("PIC16F887", 4, "C:/x/c23.hex", &phases);
-    for want in ["device PIC16F887", "hwtool sim", "set oscillator.frequency 4", "program C:/x/c23.hex", "reset MCLR", "echo === INIT", "stepi 60", "x /1xb 0x85", "write pin RA0 high", "x /1xb 0x6", "quit"] {
+    for want in
+        ["device PIC16F887", "hwtool sim", "set oscillator.frequency 4", "program C:/x/c23.hex", "reset MCLR", "echo === INIT", "stepi 60", "x /1xb 0x85", "write pin RA0 high", "x /1xb 0x6", "quit"]
+    {
         assert!(s.contains(want), "falta `{want}`:\n{s}");
     }
     // la evidencia real de mdb que hay en el repositorio (PIC16F873A) se lee
@@ -142,11 +152,11 @@ fn the_rc_network_follows_the_closed_form_within_one_percent_of_the_step_and_a_w
     let dev = pyxpic_validation::c23::load_device(&root()).unwrap();
     let (trace, cx) = sim_rc(&dev, 2e-6, 20).unwrap();
     assert!((cx - 50e-12).abs() < 1e-12, "capacidad del pin {cx}");
-    let good = compare(&analytic_rc(&trace.t, cx, 1.0).unwrap(), &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
+    let good = cmp(&analytic_rc(&trace.t, cx, 1.0).unwrap(), &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
     assert_eq!(good.status, Status::Pass, "{good:?}");
     assert!(good.max_abs < 0.02, "{}", good.max_abs);
     for scale in [0.5, 2.0] {
-        let bad = compare(&analytic_rc(&trace.t, cx, scale).unwrap(), &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
+        let bad = cmp(&analytic_rc(&trace.t, cx, scale).unwrap(), &trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 });
         assert_eq!(bad.status, Status::Fail, "τ × {scale}");
         assert!(bad.first_divergence.unwrap().t <= 6e-6, "la divergencia aparece en los primeros microsegundos");
     }
@@ -193,26 +203,146 @@ fn tolerance_edges_polarity_and_reuse_are_exact() {
     // el error exactamente igual a la tolerancia (valores representables) no es una divergencia
     let r = mk(vec![0.0, 1.0], vec![0.0, 0.0]);
     let g = mk(vec![0.0, 1.0], vec![0.0, 0.5]);
-    assert_eq!(compare(&r, &g, Tolerance { abs: 0.5, rel: 0.0 }).status, Status::Pass);
-    assert_eq!(compare(&r, &g, Tolerance { abs: 0.25, rel: 0.0 }).status, Status::Fail);
+    assert_eq!(cmp(&r, &g, Tolerance { abs: 0.5, rel: 0.0 }).status, Status::Pass);
+    assert_eq!(cmp(&r, &g, Tolerance { abs: 0.25, rel: 0.0 }).status, Status::Fail);
     // la tolerancia relativa usa la magnitud de la referencia, también si es negativa
     let rn = mk(vec![0.0, 1.0], vec![-4.0, -4.0]);
     let gn = mk(vec![0.0, 1.0], vec![-4.0, -3.5]);
-    assert_eq!(compare(&rn, &gn, Tolerance { abs: 0.0, rel: 0.25 }).status, Status::Pass);
+    assert_eq!(cmp(&rn, &gn, Tolerance { abs: 0.0, rel: 0.25 }).status, Status::Pass);
     // un flanco de subida de la referencia no se empareja con uno de bajada del mismo instante
     let up = mk(vec![0.0, 1.0, 2.0], vec![0.0, 0.0, 5.0]);
     let down = mk(vec![0.0, 1.0, 2.0], vec![5.0, 5.0, 0.0]);
-    let e = compare_edges(&up, &down, 2.5, 0.5);
+    let e = cmpe(&up, &down, 2.5, 0.5);
     assert_eq!((e.status, e.missing.len(), e.extra.len()), (Status::Fail, 1, 1));
     // un flanco evaluado no sirve para dos flancos de la referencia
     let two = mk(vec![0.0, 1.0, 2.0, 3.0, 4.0], vec![0.0, 5.0, 0.0, 5.0, 5.0]); // sube 0,5; baja 1,5; sube 2,5
     let one = mk(vec![0.0, 1.0, 2.0, 3.0, 4.0], vec![0.0, 0.0, 0.0, 5.0, 5.0]); // solo sube 2,5
-    let e = compare_edges(&two, &one, 2.5, 2.1);
+    let e = cmpe(&two, &one, 2.5, 2.1);
     assert_eq!(e.status, Status::Fail);
     assert_eq!(e.missing.len(), 2, "{e:?}");
     // solo flancos añadidos también es un fallo
     let flat = mk(vec![0.0, 1.0, 2.0], vec![0.0, 0.0, 0.0]);
     let blip = mk(vec![0.0, 1.0, 2.0], vec![0.0, 5.0, 5.0]);
-    let e = compare_edges(&flat, &blip, 2.5, 0.5);
+    let e = cmpe(&flat, &blip, 2.5, 0.5);
     assert_eq!((e.status, e.missing.len(), e.extra.len()), (Status::Fail, 0, 1));
+}
+
+#[test]
+fn a_disturbance_between_the_samples_of_one_trace_is_seen_by_the_other_and_units_must_match() {
+    // la referencia está muestreada cada 1 µs y trae un pulso de 0,5 V a los 10,5 µs; la evaluada cada 4 µs no lo ve, pero la referencia sí: se compara en las dos mallas
+    let t: Vec<f64> = (0..=40).map(|i| i as f64 * 1e-6).collect();
+    let mut v = vec![1.0; t.len()];
+    v[10] = 1.5; // 10 µs
+    let fine = Trace::new("fino", "V", t.clone(), v).unwrap();
+    let coarse = Trace::new("grueso", "V", (0..=10).map(|i| i as f64 * 4e-6).collect(), vec![1.0; 11]).unwrap();
+    let d = cmp(&fine, &coarse, TOL);
+    assert_eq!(d.status, Status::Fail, "{d:?}");
+    assert!((d.first_divergence.unwrap().t - 10e-6).abs() < 1e-12);
+    // y al revés: la fina es la evaluada
+    assert_eq!(cmp(&coarse, &fine, TOL).status, Status::Fail);
+    // la perturbación es más corta que ambas mallas: no se puede ver y se dice (límite de resolución, no una falsa garantía)
+    let blind = Trace::new("ciego", "V", t.clone(), vec![1.0; t.len()]).unwrap();
+    assert_eq!(cmp(&blind, &coarse, TOL).status, Status::Pass);
+    // un pulso estrecho resuelto por una malla fina de 0,1 µs dentro del intervalo se detecta aunque la otra sea de 5 µs
+    let tf: Vec<f64> = (0..=500).map(|i| i as f64 * 1e-7).collect();
+    let vf: Vec<f64> = tf.iter().map(|x| if (*x - 2.5e-6).abs() < 1.5e-7 { 3.0 } else { 0.0 }).collect();
+    let pulse = Trace::new("pulso", "V", tf, vf).unwrap();
+    let sparse = Trace::new("ralo", "V", vec![0.0, 5e-6, 10e-6, 15e-6, 20e-6, 25e-6, 30e-6, 35e-6, 40e-6, 45e-6, 50e-6], vec![0.0; 11]).unwrap();
+    assert_eq!(cmp(&sparse, &pulse, TOL).status, Status::Fail);
+    assert_eq!(cmp(&pulse, &sparse, TOL).status, Status::Fail);
+    // la evaluada dura menos que la referencia: las muestras de la referencia sin contraparte dan INCONCLUSIVE
+    let short = Trace::new("corto", "V", vec![0.0, 20e-6], vec![1.0, 1.0]).unwrap();
+    let r = cmp(&coarse, &short, TOL);
+    assert_eq!(r.status, Status::Inconclusive);
+    assert!(r.uncovered >= 5, "{r:?}");
+    // unidades incompatibles: no se compara
+    let ma = Trace::new("corriente", "mA", t.clone(), vec![1.0; t.len()]).unwrap();
+    assert!(compare(&blind, &ma, TOL).unwrap_err().contains("unidades incompatibles"));
+    assert!(compare_edges(&blind, &ma, 0.5, 1e-6).is_err());
+}
+
+#[cfg(windows)]
+fn fake_tool(name: &str, _unix: &str, win: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pyxpic-fake-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(format!("{name}.cmd"));
+    std::fs::write(&p, format!("@echo off\r\nif \"%1\"==\"--version\" (echo ngspice-99 falso & exit /b 0)\r\n{win}\r\n")).unwrap();
+    p
+}
+
+#[cfg(not(windows))]
+fn fake_tool(name: &str, unix: &str, _win: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("pyxpic-fake-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo ngspice-99 falso; exit 0; fi\n{unix}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn an_installed_ngspice_that_fails_is_a_fail_not_unsupported() {
+    use pyxpic_validation::external::ngspice_result_from;
+    use pyxpic_validation::ngspice::{run_rc_with, RunError};
+    let trace = Trace::new("sim", "V", vec![0.0, 1e-6], vec![0.0, 0.1]).unwrap();
+    let go = |exe: &Path| run_rc_with(exe.to_str().unwrap(), 5.0, 1e4, 1e-9, 0.0, 1e-6, 1e-8);
+    // ausente
+    let missing = run_rc_with("pyxpic-no-existe-ngspice", 5.0, 1e4, 1e-9, 0.0, 1e-6, 1e-8);
+    assert!(matches!(missing, Err(RunError::Missing(_))));
+    assert_eq!(ngspice_result_from("x", "n".into(), missing, &trace).status, Status::Unsupported);
+    // instalado y termina con error
+    let bad = fake_tool("ng-falla", "echo 'Error: fallo' >&2; exit 3", "echo Error: fallo 1>&2 & exit /b 3");
+    let r = go(&bad);
+    assert!(matches!(r, Err(RunError::Failed(_))), "{r:?}");
+    assert_eq!(ngspice_result_from("x", "n".into(), r, &trace).status, Status::Fail);
+    // instalado, código 0 y sin archivo de resultados
+    let empty = fake_tool("ng-vacio", "exit 0", "exit /b 0");
+    let r = go(&empty);
+    assert!(matches!(r, Err(RunError::Invalid(_))), "{r:?}");
+    let res = ngspice_result_from("x", "n".into(), r, &trace);
+    assert_eq!(res.status, Status::Fail);
+    assert!(res.detail.contains("inválida"), "{}", res.detail);
+    // salida que no es numérica
+    let junk = fake_tool(
+        "ng-basura",
+        "f=$(grep -o 'wrdata [^ ]*' \"$2\" | cut -d' ' -f2); echo 'abc def' > \"$f\"; exit 0",
+        "for /f \"tokens=2\" %%a in ('findstr wrdata %2') do >%%a echo abc def\r\nexit /b 0",
+    );
+    assert!(matches!(go(&junk), Err(RunError::Invalid(_))), "{:?}", go(&junk));
+    // traza numérica válida pero que termina a la mitad de lo pedido: incompleta
+    let half = fake_tool(
+        "ng-media",
+        "f=$(grep -o 'wrdata [^ ]*' \"$2\" | cut -d' ' -f2); printf '0 0\\n1e-7 0.1\\n' > \"$f\"; exit 0",
+        "for /f \"tokens=2\" %%a in ('findstr wrdata %2') do (>%%a echo 0 0& >>%%a echo 1e-7 0.1)\r\nexit /b 0",
+    );
+    let r = run_rc_with(half.to_str().unwrap(), 5.0, 1e4, 1e-9, 0.0, 1e-6, 1e-8);
+    match r {
+        Err(RunError::Invalid(why)) => assert!(why.contains("incompleta"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    // y si termina en lo pedido, se acepta
+    let full = fake_tool(
+        "ng-completo",
+        "f=$(grep -o 'wrdata [^ ]*' \"$2\" | cut -d' ' -f2); printf '0 0\\n1e-6 0.1\\n' > \"$f\"; exit 0",
+        "for /f \"tokens=2\" %%a in ('findstr wrdata %2') do (>%%a echo 0 0& >>%%a echo 1e-6 0.1)\r\nexit /b 0",
+    );
+    let (t, v) = run_rc_with(full.to_str().unwrap(), 5.0, 1e4, 1e-9, 0.0, 1e-6, 1e-8).unwrap();
+    assert_eq!((t.t.len(), v.as_str()), (2, "ngspice-99 falso"));
+}
+
+#[test]
+fn an_incomplete_ngspice_trace_and_a_good_one_are_classified() {
+    use pyxpic_validation::external::ngspice_result_from;
+    let trace = Trace::new("sim", "V", vec![0.0, 1e-6, 2e-6], vec![0.0, 1.0, 2.0]).unwrap();
+    let same = (trace.clone(), "ngspice-99".to_string());
+    assert_eq!(ngspice_result_from("x", "n".into(), Ok(same), &trace).status, Status::Pass);
+    let off = (Trace::new("ref", "V", vec![0.0, 1e-6, 2e-6], vec![0.0, 1.0, 2.5]).unwrap(), "ngspice-99".to_string());
+    let r = ngspice_result_from("x", "n".into(), Ok(off), &trace);
+    assert_eq!(r.status, Status::Fail);
+    assert!(r.detail.contains("primera divergencia a 2.00"), "{}", r.detail);
+    let short = (Trace::new("ref", "V", vec![0.0, 1e-6], vec![0.0, 1.0]).unwrap(), "ngspice-99".to_string());
+    assert_eq!(ngspice_result_from("x", "n".into(), Ok(short), &trace).status, Status::Inconclusive);
+    let units = (Trace::new("ref", "mV", vec![0.0, 1e-6, 2e-6], vec![0.0, 1.0, 2.0]).unwrap(), "ngspice-99".to_string());
+    assert_eq!(ngspice_result_from("x", "n".into(), Ok(units), &trace).status, Status::Fail);
 }
