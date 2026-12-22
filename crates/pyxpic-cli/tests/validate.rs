@@ -42,3 +42,18 @@ fn unknown_experiments_and_subcommands_are_errors_not_passes() {
     let (code, _) = pyxpic(&["validate", "frobnicate", "--root", r.to_str().unwrap()]);
     assert_eq!(code, 2);
 }
+
+#[test]
+fn another_device_is_refused_and_the_pic16f887_is_accepted_by_either_name() {
+    let r = root();
+    for d in ["PIC16F527", "16F527", "PIC18F4550"] {
+        let (code, out) = pyxpic(&["validate", "run", "--device", d, "--root", r.to_str().unwrap()]);
+        assert_eq!(code, 2, "{d}: {out}");
+        assert!(out.contains("solo evalúa el PIC16F887"), "{out}");
+        assert!(!out.contains("PASS"), "{out}");
+    }
+    for d in ["PIC16F887", "16f887"] {
+        let (code, _) = pyxpic(&["validate", "run", "--device", d, "--root", r.to_str().unwrap()]);
+        assert_eq!(code, 0, "{d}");
+    }
+}

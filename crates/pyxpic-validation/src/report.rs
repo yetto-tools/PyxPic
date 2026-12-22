@@ -75,7 +75,12 @@ pub struct Report {
 }
 
 pub fn build(root: &Path) -> Result<Report, String> {
-    let c = c23::run(root)?;
+    build_at(root, &root.join("hardware/calibracion/C23-pines-voh-vol/resultados"))
+}
+
+/// Como [`build`] con la carpeta de resultados de C23 indicada.
+pub fn build_at(root: &Path, c23_results: &Path) -> Result<Report, String> {
+    let c = c23::run_at(root, c23_results)?;
     let sw: Vec<_> = c.checks.iter().filter(|k| k.origin == "software").collect();
     let sw_pass = sw.iter().filter(|k| k.status == Status::Pass).count();
     let mut exps = Vec::new();
@@ -119,7 +124,7 @@ pub fn build(root: &Path) -> Result<Report, String> {
         text.push_str(&format!("  ERROR {}: {e}\n", p.display()));
     }
     text.push_str("\nResto de experimentos: ver el JSON (estado por experimento).\n");
-    let points: Vec<Value> = c.points.iter().map(|p| json!({"file": p.file.display().to_string(), "sample": p.sample, "level": if p.high {"high"} else {"low"}, "vdd_v": p.vdd, "r_ohm": p.r_ohm, "measured_v": p.measured_v, "simulated_v": p.simulated_v, "error_v": p.error_v, "status": p.status.as_str()})).collect();
+    let points: Vec<Value> = c.points.iter().map(|p| json!({"file": p.file.display().to_string(), "sample": p.sample, "level": if p.high {"high"} else {"low"}, "vdd_v": p.vdd, "r_ohm": p.r_ohm, "measured_v": p.measured_v, "simulated_v": p.simulated_v, "error_v": p.error_v, "origin": if p.origin == crate::measurement::Origin::Physical { "physical" } else { "synthetic" }, "estimated": p.extrapolated, "status": p.status.as_str()})).collect();
     let json = json!({
         "schema_version": 1,
         "device": "PIC16F887",
@@ -128,7 +133,7 @@ pub fn build(root: &Path) -> Result<Report, String> {
         "physical": {"experiments_total": total, "passed_with_independent_evidence": physical_pass, "not_measured": not_measured},
         "c23": {
             "checks": c.checks.iter().map(|k| json!({"name": k.name, "level": k.level, "origin": k.origin, "status": k.status.as_str(), "detail": k.detail})).collect::<Vec<_>>(),
-            "physical": {"status": c.physical.as_str(), "reason": c.physical_reason, "calibration_files": c.calibration_files, "validation_files": c.validation_files, "templates": c.templates, "fitted_curves": c.fitted, "tolerance_v": c23::TOL_VOLTS},
+            "physical": {"status": c.physical.as_str(), "reason": c.physical_reason, "calibration_files": c.calibration_files, "validation_files": c.validation_files, "synthetic_files": c.synthetic_files, "templates": c.templates, "fitted_curves": c.fitted, "tolerance_v": c23::TOL_VOLTS},
             "points": points,
             "errors": c.errors.iter().map(|(p, e)| json!({"file": p.display().to_string(), "error": e})).collect::<Vec<_>>(),
         },
@@ -142,6 +147,7 @@ pub fn cli(args: &[String]) -> i32 {
     let mut root = std::path::PathBuf::from(".");
     let mut json_out = None;
     let mut test = None;
+    let mut device: Option<String> = None;
     let mut cmd = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -149,14 +155,19 @@ pub fn cli(args: &[String]) -> i32 {
             "--root" => root = it.next().map(Into::into).unwrap_or(root),
             "--json" => json_out = it.next().cloned(),
             "--test" => test = it.next().cloned(),
-            "--device" => {
-                it.next();
-            }
+            "--device" => device = it.next().cloned(),
             c if cmd.is_none() => cmd = Some(c.to_string()),
             other => {
                 eprintln!("argumento desconocido: {other}");
                 return 2;
             }
+        }
+    }
+    if let Some(d) = &device {
+        let n = d.to_ascii_uppercase();
+        if n.trim_start_matches("PIC") != "16F887" {
+            eprintln!("{d}: este validador solo evalúa el PIC16F887; otro dispositivo necesita su propio perfil, referencias y resultados (V9)");
+            return 2;
         }
     }
     if let Some(t) = &test {

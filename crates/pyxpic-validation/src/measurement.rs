@@ -23,9 +23,22 @@ pub struct Point {
     pub vdd: f64,
 }
 
+/// El origen de los datos: solo una captura de banco (`Physical`) puede acreditar un resultado físico; lo sintético prueba el software.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Physical,
+    Synthetic,
+}
+
+/// El dispositivo que este validador evalúa. Una captura de otro PIC no puede aprobarlo ni ajustarlo.
+pub const DEVICE: &str = "PIC16F887";
+
 #[derive(Clone, Debug)]
 pub struct C23File {
     pub path: PathBuf,
+    pub origin: Origin,
+    /// El HEX con que se hizo la captura (archivo y SHA-256): obligatorio en una captura física.
+    pub firmware: Option<(String, String)>,
     pub role: Role,
     pub sample: String,
     pub chip: String,
@@ -67,6 +80,29 @@ pub fn parse_c23(path: &Path, v: &Value) -> Result<C23File, String> {
     if v.get("test").and_then(Value::as_str) != Some("C23") {
         return Err("`test` debe ser \"C23\"".into());
     }
+    let device = text(v, "device")?;
+    if !device.eq_ignore_ascii_case(DEVICE) {
+        return Err(format!("`device` es {device:?}: este validador evalúa el {DEVICE} y una captura de otro dispositivo no lo aprueba ni lo ajusta"));
+    }
+    if !text(v, "chip")?.to_ascii_uppercase().contains("16F887") {
+        return Err(format!("`chip` ({:?}) no es un PIC16F887: la captura no es de este dispositivo", text(v, "chip")?));
+    }
+    let origin = match v.get("origin").and_then(Value::as_str) {
+        Some("physical") => Origin::Physical,
+        Some("synthetic") => Origin::Synthetic,
+        other => return Err(format!("`origin` debe ser \"physical\" o \"synthetic\" (hay {other:?})")),
+    };
+    let firmware = match v.get("firmware") {
+        Some(f) => {
+            let (file, sha) = (text(f, "file")?, text(f, "sha256")?);
+            if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("`firmware.sha256` debe ser un SHA-256 de 64 dígitos hexadecimales".into());
+            }
+            Some((file, sha.to_ascii_lowercase()))
+        }
+        None if origin == Origin::Physical => return Err("una captura física exige `firmware` {file, sha256}: sin el HEX no se puede reproducir en el simulador".into()),
+        None => None,
+    };
     let role = match v.get("role").and_then(Value::as_str) {
         Some("calibration") => Role::Calibration,
         Some("validation") => Role::Validation,
@@ -98,6 +134,8 @@ pub fn parse_c23(path: &Path, v: &Value) -> Result<C23File, String> {
         points.push(Point { high, r_ohm, v_pin, vdd });
     }
     Ok(C23File {
+        origin,
+        firmware,
         path: path.to_path_buf(),
         role,
         sample: text(v, "sample")?,

@@ -12,6 +12,8 @@ TCY_LF_US = 4e6 / 31000.0  # ciclo de instrucción a 31 kHz
 
 
 def cite(r, what):
+    if r.get("origin") == "synthetic":
+        return {"doc": f"SINTÉTICO {r['test']} (no es una medida)", "page": 1, "table": what}
     return {"doc": f"MEDIDA {r['test']} {r.get('chip', r.get('chips', [{}])[0].get('chip', '?'))} {r['date']}", "page": 1, "table": what}
 
 
@@ -117,6 +119,20 @@ def main():
     if r.get("example"):
         print("es una plantilla (\"example\": true): rellénala antes de aplicarla")
         return 1
+    if r.get("test") == "C23":
+        # los datos reservados para validar no pueden ajustar el modelo, y lo sintético ni es una medida ni entra al catálogo
+        if r.get("role") != "calibration":
+            print(f"role = {r.get('role')!r}: solo un archivo con role \"calibration\" puede generar parámetros (los de validación se reservan para evaluar el modelo)")
+            return 1
+        if r.get("origin") not in ("physical", "synthetic"):
+            print("falta `origin` (\"physical\" o \"synthetic\")")
+            return 1
+        if r.get("device") != "PIC16F887":
+            print(f"device = {r.get('device')!r}: este catálogo es del PIC16F887")
+            return 1
+        if r["origin"] == "synthetic" and "--write" in sys.argv:
+            print("origin = synthetic: un dato sintético no se escribe en el catálogo del dispositivo")
+            return 1
     frag = HANDLERS[r["test"]](r)
     if "--write" in sys.argv:
         path = sys.argv[sys.argv.index("--write") + 1]

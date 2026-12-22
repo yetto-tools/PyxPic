@@ -249,8 +249,8 @@ fn c23_check(r: &Value) -> Result<(), String> {
         if !(-0.3..=vdd + 0.3).contains(&v) {
             return Err(format!("{v} V fuera de 0..VDD ({vdd} V): medida o montaje mal"));
         }
-        // D080 y D090 se midieron a VDD = 4,5 V (DS40001291H p.245): solo se aplican en la banda de 4,5 a 5,5 V de ese datasheet; a otra tensión no hay un límite que exigir
-        let in_spec_vdd = (4.5..=5.5).contains(&vdd);
+        // D080 y D090 se midieron a VDD = 4,5 V (DS40001291H p.245): solo se aplican a esa VDD (4,5 V ± 50 mV); a otra tensión el datasheet no da el límite y no se extiende
+        let in_spec_vdd = (4.45..=4.55).contains(&vdd);
         match p.get("level").and_then(Value::as_str) {
             Some("high") => {
                 let i = v / rl * 1e3; // mA que entrega
@@ -272,12 +272,15 @@ fn c23_check(r: &Value) -> Result<(), String> {
 
 #[test]
 fn c23_checker_enforces_the_datasheet_points() {
-    let ok = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":4.8,"vdd":5.0}, {"level":"low","r_ohm":1000.0,"v_pin":0.2,"vdd":5.0}]});
+    let ok = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":4.3,"vdd":4.5}, {"level":"low","r_ohm":1000.0,"v_pin":0.2,"vdd":4.5}]});
     assert!(c23_check(&ok).is_ok());
-    let bad_high = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":4.0,"vdd":5.0}]});
+    let bad_high = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":3.5,"vdd":4.5}]});
     assert!(c23_check(&bad_high).unwrap_err().contains("D090"));
-    let bad_low = json!({"points": [{"level":"low","r_ohm":1000.0,"v_pin":0.9,"vdd":5.0}]});
+    let bad_low = json!({"points": [{"level":"low","r_ohm":1000.0,"v_pin":0.9,"vdd":4.5}]});
     assert!(c23_check(&bad_low).unwrap_err().contains("D080"));
+    // a 5,0 V y a 3,3 V el datasheet no da D080/D090: el mismo punto no es una violación
+    let at_5v = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":3.5,"vdd":5.0}, {"level":"low","r_ohm":1000.0,"v_pin":0.9,"vdd":5.0}]});
+    assert!(c23_check(&at_5v).is_ok());
     // a 3,3 V el datasheet no da D080/D090: el mismo punto no es una violación
     let low_vdd = json!({"points": [{"level":"high","r_ohm":2200.0,"v_pin":2.4,"vdd":3.3}, {"level":"low","r_ohm":330.0,"v_pin":0.9,"vdd":3.3}]});
     assert!(c23_check(&low_vdd).is_ok());

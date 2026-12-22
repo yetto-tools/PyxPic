@@ -101,6 +101,8 @@ pub enum DiagKind {
     I2cDeviceLevel,
     /// Una entrada digital se queda de forma sostenida entre VIL y VIH (p. ej. una salida de 3,3 V en un pin de 5 V): su lectura no está definida.
     IndeterminateInput,
+    /// El driver trabaja por encima de la mayor corriente medida de su curva: la tensión es una extrapolación lineal, un resultado estimado.
+    CurveExtrapolated,
     /// El chip corre a una frecuencia que su VDD no permite según el gráfico tensión-frecuencia del datasheet (fuera de las condiciones de funcionamiento).
     OutOfRangeClock,
     /// La retención de datos de SDA del maestro es menor que la que exige un dispositivo.
@@ -484,6 +486,7 @@ impl<'a> CircuitBuilder<'a> {
             diagnostics: diags,
             seen: HashSet::new(),
             last_level: Vec::new(),
+            extrap_since: Vec::new(),
             last_periph: Vec::new(),
             indet_since: Vec::new(),
             driven_ext: Vec::new(),
@@ -556,6 +559,8 @@ pub struct CircuitSim {
     pub diagnostics: Vec<Diagnostic>,
     seen: HashSet<(DiagKind, String)>,
     last_level: Vec<bool>,
+    /// Desde cuándo trabaja el driver de cada pin por encima de la corriente medida de su curva.
+    extrap_since: Vec<Option<SimTime>>,
     last_periph: Vec<Option<bool>>,
     /// Desde cuándo está cada pin de entrada con una tensión entre VIL y VIH (zona indeterminada).
     indet_since: Vec<Option<SimTime>>,
@@ -1278,6 +1283,38 @@ impl CircuitSim {
                     break;
                 }
                 solved = net.solve_dc();
+            }
+        }
+        if self.pin.has_curves() {
+            // fuera de lo medido el resultado es una estimación; un transitorio corto (descarga de la capacidad del pin) no cuenta: se avisa si dura INDETERMINATE_REPORT_PS
+            let mut out_of_range = Vec::new();
+            let mut state = vec![false; elems.len()];
+            for (k, e) in elems.iter().enumerate() {
+                if let (Some((i, hi)), Ok(v0)) = (e.driver, &solved) {
+                    if let Some(s) = self.pin.series(hi, vdd_guess.max(1.8)) {
+                        let a = net.current(i, v0).abs();
+                        if a > s.max_amps() * 1.0001 {
+                            state[k] = true;
+                            out_of_range.push((k, a, s.max_amps()));
+                        }
+                    }
+                }
+            }
+            if self.extrap_since.len() != state.len() {
+                self.extrap_since = vec![None; state.len()];
+            }
+            for (k, over) in state.iter().enumerate() {
+                if !over {
+                    self.extrap_since[k] = None;
+                }
+            }
+            for (k, a, max) in out_of_range {
+                let since = *self.extrap_since[k].get_or_insert(t);
+                if t.ps() - since.ps() < INDETERMINATE_REPORT_PS {
+                    continue;
+                }
+                let (comp, net_id) = (format!("PIC {}", self.pins[k].name), self.pins[k].net);
+                self.report(t, DiagKind::CurveExtrapolated, comp, Some(net_id), format!("el driver entrega {:.1} mA y la curva medida llega a {:.1} mA: por encima la tensión es una extrapolación lineal (resultado estimado, no medido)", a * 1e3, max * 1e3));
             }
         }
         let v = match solved {

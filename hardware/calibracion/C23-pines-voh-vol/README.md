@@ -15,11 +15,11 @@ El modelo de pines del simulador (M3) necesita `R_salida(VDD)` y la forma de la 
 1. Firmware `referencia/c23_pin_load.c`.
 2. Sin carga, anota VOH y VOL (y VDD). Con cada resistencia: espera 5 s, anota `V(RA0)` y `VDD`. Mide el valor real de cada resistencia con el mismo multímetro si tienes forma, o anota su tolerancia nominal.
 3. No mantengas cargas de más de 10 mA más de unos segundos (calienta el chip; deja enfriar).
-4. Rellena el JSON (plantilla en `resultados/plantilla.json`): `role` (`calibration` ajusta el modelo, `validation` lo evalúa sin ajustarlo), `sample` (el ejemplar: una muestra no puede tener los dos roles), `instrument`, `u_volts` (incertidumbre expandida de la tensión, opcional) y una entrada por punto con `level` (`"high"` o `"low"`), `r_ohm`, `v_pin`, `vdd`. Cada repetición es una entrada (se agregan con la mediana).
+4. Rellena el JSON (plantilla en `resultados/plantilla.json`): `device` (`PIC16F887`), `origin` (`physical` para una captura de banco, `synthetic` para pruebas de software), `firmware` (`file` y `sha256` del HEX con que se midió: obligatorio si es física; se compara con `_hex/C23-pin-carga.hex`), `role` (`calibration` ajusta el modelo, `validation` lo evalúa sin ajustarlo), `sample` (el ejemplar: una muestra no puede tener los dos roles), `instrument`, `u_volts` (incertidumbre expandida de la tensión, opcional) y una entrada por punto con `level` (`"high"` o `"low"`), `r_ohm`, `v_pin`, `vdd`. Cada repetición es una entrada (se agregan con la mediana).
 
 ## Validez
 
-`calibracion.rs` comprueba cada punto con la corriente `I = V/R` **contra el datasheet** solo en la banda de VDD en que el datasheet lo garantiza (4,5 a 5,5 V): si `I ≤ 3 mA` en alto, `V ≥ VDD − 0,7` (D090); si `I ≤ 8,5 mA` en bajo, `V ≤ 0,6` (D080). A otra VDD no hay límite del datasheet que exigir. Un punto fuera es un chip defectuoso, un montaje mal medido o un dato mal anotado.
+`calibracion.rs` comprueba cada punto con la corriente `I = V/R` **contra el datasheet** solo a la VDD en que el datasheet lo da (4,5 V, p. 245): si `I ≤ 3 mA` en alto, `V ≥ VDD − 0,7` (D090); si `I ≤ 8,5 mA` en bajo, `V ≤ 0,6` (D080). A otra VDD no hay límite del datasheet que exigir y no se extiende la garantía. Un punto fuera es un chip defectuoso, un montaje mal medido o un dato mal anotado.
 
 ## Cómo entra al simulador
 

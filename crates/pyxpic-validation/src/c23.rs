@@ -7,7 +7,7 @@ use pyxpic_sim::circuit::{CircuitBuilder, Part, GND};
 use pyxpic_sim::consumption::Case;
 use pyxpic_sim::pin::PinSpec;
 
-use crate::measurement::{scan_c23, C23File, Point, Role};
+use crate::measurement::{scan_c23, C23File, Origin, Point, Role};
 use crate::{decide, Status};
 
 /// La tolerancia inicial de tensión de un GPIO (plan §6): una meta de ingeniería, no una garantía del fabricante.
@@ -80,22 +80,40 @@ pub fn fit_curves(points: &[Point], source: &str) -> Result<Vec<(String, Curve)>
     Ok(out)
 }
 
-/// El PIC con RB0 en `high`, VDD ideal de `vdd` voltios y una resistencia `r_ohm` del pin a masa (alto) o a VDD (bajo); devuelve la tensión del pin.
-///
-/// El firmware es el de las pruebas del simulador (TRISB = 0 y PORTB = nivel): lo que se valida aquí es la red con el driver del modelo, no el compilador.
-pub fn simulate_point(dev: &Device, el: &ElectricalSpec, vdd: f64, high: bool, r_ohm: f64) -> Result<f64, String> {
-    let level: u16 = if high { 0xFF } else { 0 };
-    let words: Vec<(u32, u16)> =
-        [0x1683u16, 0x0186, 0x1283, 0x3000 | level, 0x0086, 0x2806, 0x2806, 0x2806].iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, 0x3CD3), (0x2008, 0x3FFF)]).collect();
+/// El programa de `referencia/c23_pin_load.c` ensamblado a mano (ANSEL = ANSELH = 0, TRISA = 0xFE, TRISB = 0xFF, sin pull-ups y `for (;;) RA0 = RB0;`), con la configuración
+/// INTRC_NOCLKOUT, sin WDT, PWRT ni BOR. **Solo para las comprobaciones de software**: una comparación física usa el HEX de la captura, identificado por su SHA-256.
+pub fn equivalent_words() -> Vec<(u32, u16)> {
+    let code: [u16; 18] = [0x1683, 0x1703, 0x0188, 0x0189, 0x1303, 0x30FE, 0x0085, 0x30FF, 0x0086, 0x1781, 0x0195, 0x1283, 0x1806, 0x2810, 0x1005, 0x280C, 0x1405, 0x280C];
+    code.iter().enumerate().map(|(i, w)| (i as u32, *w)).chain([(0x2007, 0x20F4), (0x2008, 0x3EFF)]).collect()
+}
+
+/// El HEX de referencia de C23 del repositorio (`hardware/calibracion/_hex/C23-pin-carga.hex`), si está, con su SHA-256.
+pub fn reference_hex(root: &Path) -> Option<(Vec<(u32, u16)>, String)> {
+    let bytes = std::fs::read(root.join("hardware/calibracion/_hex/C23-pin-carga.hex")).ok()?;
+    let words = crate::hex::parse_hex(&String::from_utf8_lossy(&bytes)).ok()?;
+    Some((words, crate::hex::sha256_hex(&bytes)))
+}
+
+/// El montaje del protocolo C23: RA0 es la salida bajo prueba con la carga `r_ohm` a masa (`high`) o a VDD, y **RB0 elige el nivel** con un puente a VDD o a GND; el firmware
+/// copia RB0 a RA0. Devuelve la tensión de RA0 y si el driver trabajó por encima de lo medido (resultado estimado: aviso `CurveExtrapolated`).
+pub fn simulate_full(dev: &Device, el: &ElectricalSpec, vdd: f64, high: bool, r_ohm: f64, firmware: &[(u32, u16)]) -> Result<(f64, bool), String> {
     let mut b = CircuitBuilder::new(&dev.pack, &dev.sim, el, 1);
-    let (v, n) = (b.net("VDD"), b.net("RB0N"));
+    let (v, ra0, rb0) = (b.net("VDD"), b.net("RA0N"), b.net("RB0N"));
     b.add(Part::Supply { name: "V1".into(), net: v, volts: vdd, ohms: 0.001, ramp: None });
-    b.pic_power_datasheet(v, 1.0e6, Case::Typical).pic_pin("RB0", n)?.program(words);
-    b.add(Part::Resistor { name: "RL".into(), a: n, b: if high { GND } else { v }, ohms: r_ohm, tol: 0.0 });
+    b.pic_power_datasheet(v, 1.0e6, Case::Typical).pic_pin("RA0", ra0)?.pic_pin("RB0", rb0)?.program(firmware.iter().copied());
+    // el puente de selección de nivel (a VDD o a GND) y la carga del pin bajo prueba
+    b.add(Part::Resistor { name: "SEL".into(), a: rb0, b: if high { v } else { GND }, ohms: 0.01, tol: 0.0 });
+    b.add(Part::Resistor { name: "RL".into(), a: ra0, b: if high { GND } else { v }, ohms: r_ohm, tol: 0.0 });
     let mut c = b.build()?;
     c.sys.set_clock_hz(4_000_000);
-    c.run_until(400_000_000);
-    c.net_volts("RB0N").ok_or_else(|| "sin tensión en RB0N".to_string())
+    c.run_until(2_000_000_000);
+    let extrapolated = c.diagnostics.iter().any(|d| d.kind == pyxpic_sim::circuit::DiagKind::CurveExtrapolated);
+    Ok((c.net_volts("RA0N").ok_or_else(|| "sin tensión en RA0N".to_string())?, extrapolated))
+}
+
+/// Como [`simulate_full`] con el programa equivalente (comprobaciones de software).
+pub fn simulate_point(dev: &Device, el: &ElectricalSpec, vdd: f64, high: bool, r_ohm: f64) -> Result<f64, String> {
+    simulate_full(dev, el, vdd, high, r_ohm, &equivalent_words()).map(|r| r.0)
 }
 
 /// El modelo con las curvas ajustadas con los datos de calibración.
@@ -116,6 +134,7 @@ pub fn calibrated_spec(dev: &Device, cal: &[&C23File]) -> Result<(ElectricalSpec
 pub struct PointResult {
     pub file: PathBuf,
     pub sample: String,
+    pub origin: Origin,
     pub high: bool,
     pub vdd: f64,
     pub r_ohm: f64,
@@ -123,6 +142,8 @@ pub struct PointResult {
     pub simulated_v: f64,
     /// simulado − medido (V)
     pub error_v: f64,
+    /// El driver trabajó por encima de la corriente medida de su curva: el resultado es una estimación.
+    pub extrapolated: bool,
     pub status: Status,
 }
 
@@ -143,6 +164,7 @@ pub struct C23Result {
     pub physical_reason: String,
     pub calibration_files: usize,
     pub validation_files: usize,
+    pub synthetic_files: usize,
     pub templates: usize,
     pub errors: Vec<(PathBuf, String)>,
     pub fitted: Vec<String>,
@@ -207,62 +229,118 @@ pub fn synthetic_checks(dev: &Device) -> Vec<Check> {
     out
 }
 
-/// Ejecuta C23: los controles de software y, si hay capturas reales, la comparación.
+/// Ejecuta C23: los controles de software y, si hay capturas, la comparación. **Solo las capturas físicas** (`origin: physical`, con el HEX identificado) pueden dar un resultado
+/// físico; las sintéticas se evalúan aparte como una comprobación de software.
 pub fn run(root: &Path) -> Result<C23Result, String> {
     run_at(root, &root.join("hardware/calibracion/C23-pines-voh-vol/resultados"))
 }
 
+struct Eval {
+    points: Vec<PointResult>,
+    status: Status,
+    reason: String,
+    fitted: Vec<String>,
+}
+
+fn evaluate(dev: &Device, files: &[&C23File], firmware: &[(u32, u16)], origin: Origin) -> Result<Eval, String> {
+    let cal: Vec<&C23File> = files.iter().copied().filter(|f| f.role == Role::Calibration).collect();
+    let val: Vec<&C23File> = files.iter().copied().filter(|f| f.role == Role::Validation).collect();
+    if val.is_empty() {
+        return Ok(Eval { points: vec![], status: Status::NotMeasured, reason: "no hay ninguna muestra reservada para validar: el ajuste no se evalúa con los mismos datos".into(), fitted: vec![] });
+    }
+    let (el, fitted) = if cal.is_empty() { (dev.el.clone(), Vec::new()) } else { calibrated_spec(dev, &cal)? };
+    let mut points = Vec::new();
+    for f in &val {
+        for p in &f.points {
+            let (sim, extrapolated) = simulate_full(dev, &el, p.vdd, p.high, p.r_ohm, firmware)?;
+            let e = sim - p.v_pin;
+            let mut status = decide(e.abs(), f.u_volts, TOL_VOLTS);
+            if extrapolated && status == Status::Pass {
+                status = Status::Inconclusive; // el simulador trabajó fuera de lo medido: resultado estimado
+            }
+            points.push(PointResult { file: f.path.clone(), sample: f.sample.clone(), origin, high: p.high, vdd: p.vdd, r_ohm: p.r_ohm, measured_v: p.v_pin, simulated_v: sim, error_v: e, extrapolated, status });
+        }
+    }
+    let status = if points.iter().any(|p| p.status == Status::Fail) {
+        Status::Fail
+    } else if points.iter().any(|p| p.status == Status::Inconclusive) {
+        Status::Inconclusive
+    } else {
+        Status::Pass
+    };
+    let est = points.iter().filter(|p| p.extrapolated).count();
+    let reason = format!(
+        "{} puntos de {} archivo(s) de validación contra un modelo ajustado con {} archivo(s) de calibración{}",
+        points.len(),
+        val.len(),
+        cal.len(),
+        if est > 0 { format!("; {est} punto(s) fuera de la corriente medida (estimados)") } else { String::new() }
+    );
+    Ok(Eval { points, status, reason, fitted })
+}
+
 /// Como [`run`] con la carpeta de resultados indicada (las pruebas usan carpetas temporales con datos sintéticos).
 pub fn run_at(root: &Path, results: &Path) -> Result<C23Result, String> {
+    run_with_hex(root, results, reference_hex(root))
+}
+
+/// Como [`run_at`] con el HEX de referencia (palabras y SHA-256) dado explícitamente.
+pub fn run_with_hex(root: &Path, results: &Path, hex: Option<(Vec<(u32, u16)>, String)>) -> Result<C23Result, String> {
     let dev = load_device(root)?;
     let mut checks = synthetic_checks(&dev);
     let found = scan_c23(results);
-    let cal: Vec<&C23File> = found.files.iter().filter(|f| f.role == Role::Calibration).collect();
-    let val: Vec<&C23File> = found.files.iter().filter(|f| f.role == Role::Validation).collect();
+    let phys: Vec<&C23File> = found.files.iter().filter(|f| f.origin == Origin::Physical).collect();
+    let synth: Vec<&C23File> = found.files.iter().filter(|f| f.origin == Origin::Synthetic).collect();
     let mut points = Vec::new();
     let mut fitted = Vec::new();
+    if !synth.is_empty() {
+        let ev = evaluate(&dev, &synth, &equivalent_words(), Origin::Synthetic)?;
+        checks.push(Check { name: "comparación con capturas sintéticas (no es evidencia física)".into(), level: "N5", status: ev.status, detail: ev.reason, origin: "software" });
+        points.extend(ev.points);
+    }
     let (physical, reason);
     if !found.errors.is_empty() {
         physical = Status::Fail;
         reason = format!("{} archivo(s) de resultados ilegibles o inválidos", found.errors.len());
-    } else if found.files.is_empty() {
+    } else if phys.is_empty() {
         physical = Status::NotMeasured;
-        reason =
-            if found.templates.is_empty() { "no hay capturas de banco".into() } else { format!("solo hay {} plantilla(s) (`example: true`): una plantilla no es evidencia", found.templates.len()) };
-    } else if val.is_empty() {
-        physical = Status::NotMeasured;
-        reason = "hay datos de calibración pero ninguna muestra reservada para validar: el ajuste no se evalúa con los mismos datos".into();
+        reason = match (found.templates.len(), synth.len()) {
+            (0, 0) => "no hay capturas de banco".to_string(),
+            (t, 0) => format!("solo hay {t} plantilla(s) (`example: true`): una plantilla no es evidencia"),
+            (_, n) => format!("solo hay {n} captura(s) sintética(s): lo sintético prueba el software, no el chip"),
+        };
     } else {
-        let (el, names) = if cal.is_empty() { (dev.el.clone(), Vec::new()) } else { calibrated_spec(&dev, &cal)? };
-        fitted = names;
-        for f in &val {
-            for p in &f.points {
-                let sim = simulate_point(&dev, &el, p.vdd, p.high, p.r_ohm)?;
-                let e = sim - p.v_pin;
-                points.push(PointResult {
-                    file: f.path.clone(),
-                    sample: f.sample.clone(),
-                    high: p.high,
-                    vdd: p.vdd,
-                    r_ohm: p.r_ohm,
-                    measured_v: p.v_pin,
-                    simulated_v: sim,
-                    error_v: e,
-                    status: decide(e.abs(), f.u_volts, TOL_VOLTS),
-                });
+        match hex {
+            None => {
+                physical = Status::Inconclusive;
+                reason = "falta el HEX de referencia de C23 (hardware/calibracion/_hex/C23-pin-carga.hex): sin él no se puede reproducir el montaje en el simulador".into();
+            }
+            Some((words, sha)) => {
+                if let Some(f) = phys.iter().find(|f| f.firmware.as_ref().map(|x| x.1.as_str()) != Some(sha.as_str())) {
+                    physical = Status::Fail;
+                    reason = format!("{}: la captura se hizo con otro firmware (SHA-256 {:?}) que el HEX de referencia ({sha})", f.path.display(), f.firmware.as_ref().map(|x| &x.1));
+                } else {
+                    let ev = evaluate(&dev, &phys, &words, Origin::Physical)?;
+                    physical = ev.status;
+                    reason = ev.reason;
+                    fitted = ev.fitted;
+                    points.extend(ev.points);
+                }
             }
         }
-        physical = if points.iter().any(|p| p.status == Status::Fail) {
-            Status::Fail
-        } else if points.iter().any(|p| p.status == Status::Inconclusive) {
-            Status::Inconclusive
-        } else {
-            Status::Pass
-        };
-        reason = format!("{} puntos de {} archivo(s) de validación contra un modelo ajustado con {} archivo(s) de calibración", points.len(), val.len(), cal.len());
     }
-    for (name, status, detail) in [("comparación física de VOH/VOL (N6)", physical, reason.clone())] {
-        checks.push(Check { name: name.into(), level: "N6", status, detail, origin: "físico" });
-    }
-    Ok(C23Result { checks, points, physical, physical_reason: reason, calibration_files: cal.len(), validation_files: val.len(), templates: found.templates.len(), errors: found.errors, fitted })
+    checks.push(Check { name: "comparación física de VOH/VOL (N6)".into(), level: "N6", status: physical, detail: reason.clone(), origin: "físico" });
+    let count = |fs: &[&C23File], r: Role| fs.iter().filter(|f| f.role == r).count();
+    Ok(C23Result {
+        checks,
+        points,
+        physical,
+        physical_reason: reason,
+        calibration_files: count(&phys, Role::Calibration),
+        validation_files: count(&phys, Role::Validation),
+        synthetic_files: synth.len(),
+        templates: found.templates.len(),
+        errors: found.errors,
+        fitted,
+    })
 }

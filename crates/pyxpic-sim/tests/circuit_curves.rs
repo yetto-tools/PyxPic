@@ -197,3 +197,17 @@ fn a_curve_with_a_changing_slope_is_solved_to_its_self_consistent_point() {
     // V = −0,2 + 300·I con I = (5 − V)/2000  →  V = 0,4783 V
     assert!((v - 0.4783).abs() < 0.003, "{v}");
 }
+
+#[test]
+fn working_beyond_the_measured_curve_is_reported_as_an_estimate() {
+    use pyxpic_sim::circuit::DiagKind;
+    let ch = chip();
+    let el = el_with(&ch, &[vol5()]); // medida hasta 2 mA
+    let (inside, _) = run(&el, &ch, 5.0, 0, Some(3_000.0)); // ≈ 1,6 mA
+    assert!(!inside.diagnostics.iter().any(|d| d.kind == DiagKind::CurveExtrapolated), "{:?}", inside.diagnostics.iter().filter(|d| d.kind == DiagKind::CurveExtrapolated).map(|d| (d.at, d.cause.clone())).collect::<Vec<_>>());
+    let (outside, _) = run(&el, &ch, 5.0, 0, Some(500.0)); // ≈ 8 mA
+    let d: Vec<_> = outside.diagnostics.iter().filter(|d| d.kind == DiagKind::CurveExtrapolated).collect();
+    assert_eq!(d.len(), 1, "{:?}", outside.diagnostics.iter().map(|d| d.kind).collect::<Vec<_>>());
+    assert_eq!(d[0].component, "PIC RB0");
+    assert!(d[0].cause.contains("estimado"), "{}", d[0].cause);
+}

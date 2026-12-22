@@ -1,6 +1,9 @@
 {
   "example": true,
   "test": "C23",
+  "device": "PIC16F887",
+  "origin": "physical",
+  "firmware": {"file": "C23-pin-carga.hex", "sha256": "SHA-256 del HEX con que se midió"},
   "role": "calibration",
   "sample": "ID del ejemplar (A, B, C para calibrar; D, E reservados para validar)",
   "chip": "PIC16F887-I/P (código de fecha)",
