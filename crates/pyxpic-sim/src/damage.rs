@@ -226,6 +226,8 @@ pub(crate) struct Active {
     pub value: f64,
     pub volts: f64,
     pub amps: f64,
+    /// Los segundos de este paso que cuentan como exposición (el paso entero, o la parte que el modelo térmico calcula por encima de TJ).
+    pub dt: f64,
 }
 
 /// Un episodio de exposición de un componente: mientras la condición se mantiene, y con todo lo que pasó.
@@ -296,8 +298,8 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
-    /// Un paso de `dt` segundos en `now` con estas condiciones activas, la potencia disipada y la temperatura de unión.
-    pub fn update(&mut self, now: SimTime, dt: f64, active: Vec<Active>, watts: f64, tj: Option<f64>, generation: u32) {
+    /// Un paso en `now` con estas condiciones activas (cada una con sus segundos de exposición), la potencia disipada y la temperatura de unión.
+    pub fn update(&mut self, now: SimTime, active: Vec<Active>, watts: f64, tj: Option<f64>, generation: u32) {
         let keys: Vec<(ExposureKind, String)> = active.iter().map(|a| (a.kind, a.component.clone())).collect();
         // cierra lo que ya no está activo
         let mut closed = Vec::new();
@@ -342,7 +344,7 @@ impl Tracker {
                 }
             };
             let e = &mut self.exposures[idx];
-            e.duration_s += dt;
+            e.duration_s += a.dt;
             e.last = now;
             e.peak_value = e.peak_value.max(a.value);
             e.peak_volts = if a.volts.abs() > e.peak_volts.abs() { a.volts } else { e.peak_volts };

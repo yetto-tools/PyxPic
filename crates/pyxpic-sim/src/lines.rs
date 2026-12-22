@@ -89,6 +89,9 @@ pub struct DevElec {
 #[derive(Clone)]
 pub struct I2cBus {
     mcu: Drive,
+    /// Lo que el MSSP pide y las líneas cuyo transistor del chip no puede conducir (una avería): `mcu` es lo pedido sin lo bloqueado.
+    mcu_asked: Drive,
+    mcu_blocked: [bool; 2],
     ext_now: Drive,
     ext: [Vec<(SimTime, bool)>; 2],
     devs: Vec<(Device, Drive)>,
@@ -194,7 +197,7 @@ impl I2cPullups {
 
 impl Default for I2cBus {
     fn default() -> Self {
-        I2cBus { mcu: Drive::default(), ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), dev_elec: Vec::new(), dev_name: Vec::new(), dev_seen: Vec::new(), dev_cross: Vec::new(), data_hold: (DATA_HOLD_PS, Confidence::Estimated), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real([LineElec::from_pullup(&I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }, 0); 2]), declared: false, cross_at: [None, None], vstate: [VState::default(); 2], phys_init: false }
+        I2cBus { mcu: Drive::default(), mcu_asked: Drive::default(), mcu_blocked: [false; 2], ext_now: Drive::default(), ext: [Vec::new(), Vec::new()], devs: Vec::new(), dev_elec: Vec::new(), dev_name: Vec::new(), dev_seen: Vec::new(), dev_cross: Vec::new(), data_hold: (DATA_HOLD_PS, Confidence::Estimated), sda_hist: Vec::new(), scl_hist: Vec::new(), pullup: Pullups::Real([LineElec::from_pullup(&I2cPullups { ohms: [None, None], farads: [0.0, 0.0], vih_frac: 0.7 }, 0); 2]), declared: false, cross_at: [None, None], vstate: [VState::default(); 2], phys_init: false }
     }
 }
 
@@ -299,7 +302,18 @@ impl I2cBus {
 
     /// El chip pasa a tirar de SDA/SCL (o a soltarlas) a la hora `t`. Devuelve los niveles nuevos si algo cambió.
     pub fn set_mcu(&mut self, t: SimTime, sda_low: bool, scl_low: bool) -> Option<(bool, bool)> {
-        self.mcu = Drive { sda_low, scl_low };
+        self.mcu_asked = Drive { sda_low, scl_low };
+        self.mcu = Drive { sda_low: sda_low && !self.mcu_blocked[0], scl_low: scl_low && !self.mcu_blocked[1] };
+        self.recompute(t)
+    }
+
+    /// El transistor de salida del chip no puede bajar SDA y/o SCL (avería, M3r): lo que pide el MSSP no llega a la línea.
+    pub fn set_mcu_blocked(&mut self, t: SimTime, sda: bool, scl: bool) -> Option<(bool, bool)> {
+        if self.mcu_blocked == [sda, scl] {
+            return None;
+        }
+        self.mcu_blocked = [sda, scl];
+        self.mcu = Drive { sda_low: self.mcu_asked.sda_low && !sda, scl_low: self.mcu_asked.scl_low && !scl };
         self.recompute(t)
     }
 

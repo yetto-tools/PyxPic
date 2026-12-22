@@ -536,3 +536,93 @@ fn what_a_pin_conducts_into_its_own_internal_short_is_heat_and_not_current_to_th
     let (_, c) = run(5.0);
     assert!(!c.diagnostics.iter().any(|d| d.kind == DiagKind::Stress(StressKind::PinSource)), "{:?}", c.diagnostics);
 }
+
+#[test]
+fn a_degraded_driver_dissipates_in_its_effective_resistance() {
+    let ch = chip();
+    let r = chip_driver(&ch);
+    for factor in [1.0, 2.0, 10.0] {
+        let mut rg = rig(&ch, SimMode::FaultInjection, 0.01);
+        let n = rg.rb0;
+        rg.b.add(Part::Resistor { name: "R".into(), a: n, b: GND, ohms: 100.0, tol: 0.0 });
+        let mut c = go(rg);
+        c.run_until(50 * US);
+        if factor > 1.0 {
+            c.inject_pin_fault("RB0", PinFault::DriverDegraded { factor }).unwrap();
+        }
+        c.run_until(300 * US);
+        let core = c.vdd_volts * c.chip_current().unwrap().0;
+        let i = 5.0 / (100.0 + factor * r);
+        near(c.chip_heat_w() - core, i * i * factor * r, 0.05, &format!("×{factor}"));
+    }
+}
+
+fn overheat(ch: &Chip, mode: SimMode) -> CircuitSim {
+    // fuente rígida y cortocircuito interno de 1 Ω: ≈ 20 W dentro del chip (capacidades pequeñas)
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let vdd = b.net("VDD");
+    b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.1, ramp: None });
+    b.pic_power_datasheet(vdd, 1.0e6, Case::Typical).pic_thermal("PDIP40").thermal_capacities(1.0e-6, 1.0e-6).sim_mode(mode).program(words(&[0x2800]));
+    let mut c = b.build().unwrap();
+    c.sys.set_clock_hz(4_000_000);
+    c.run_until(50 * US);
+    c
+}
+
+#[test]
+fn a_replaced_chip_starts_with_none_of_the_thermal_history_of_the_old_one() {
+    let ch = chip();
+    let mut c = overheat(&ch, SimMode::FaultInjection);
+    c.inject_core_fault(CoreFault::Short { ohms: 1.0 }).unwrap();
+    c.run_until(2_000 * US);
+    let th = c.thermal().unwrap();
+    assert!(th.junction_c() > 150.0 && th.seconds_over_tj > 0.0 && th.energy_j > 0.0 && th.sustained_power_w() > 1.0);
+    let count = |c: &CircuitSim, k: DiagKind| c.diagnostics.iter().filter(|d| d.kind == k).count();
+    assert_eq!(count(&c, DiagKind::JunctionOverTemp), 1);
+    c.replace_chip();
+    let th = c.thermal().unwrap();
+    assert_eq!((th.seconds_over_tj, th.energy_j, th.sustained_power_w(), th.elapsed_s), (0.0, 0.0, 0.0, 0.0));
+    assert_eq!((th.junction_c(), th.case_c(), th.peak_tj_c), (25.0, 25.0, 25.0));
+    assert_eq!(c.exposure_seconds("PIC unión", ExposureKind::JunctionOverTemp), 0.0);
+    c.run_until(2_200 * US);
+    // sin la avería el chip nuevo no hereda ningún aviso ni se calienta con la potencia del viejo
+    assert!(c.junction_temp_c().unwrap() < 26.0, "{}", c.junction_temp_c().unwrap());
+    assert!(c.thermal().unwrap().seconds_over_tj == 0.0 && c.thermal().unwrap().peak_tj_c < 26.0);
+    // si el montaje lo vuelve a averiar, sus avisos son suyos (los del viejo no los ocultan) y la exposición cuenta desde cero
+    c.inject_core_fault(CoreFault::Short { ohms: 1.0 }).unwrap();
+    c.run_until(3_400 * US);
+    assert_eq!(count(&c, DiagKind::JunctionOverTemp), 2);
+    assert_eq!(c.diagnostics.iter().filter(|d| d.kind == DiagKind::ThermalExposure && d.component == "PIC TJ 0").count(), 2);
+    // la segunda exposición es más corta que la primera y cuenta exactamente lo que el modelo térmico cuenta del chip nuevo
+    let (new_s, th_s) = (c.exposure_seconds("PIC unión", ExposureKind::JunctionOverTemp), c.thermal().unwrap().seconds_over_tj);
+    assert!(th_s > 0.0 && (new_s - th_s).abs() < 1e-12, "{new_s} contra {th_s}");
+}
+
+#[test]
+fn the_exposure_above_tj_is_the_time_the_thermal_model_computes_and_the_damage_log_agrees() {
+    let ch = chip();
+    let mut c = overheat(&ch, SimMode::Physical);
+    let rule = Rule { name: "unión".into(), exposure: ExposureKind::JunctionOverTemp, component: None, min_seconds: 150e-6, effect: Effect::Core(CoreFault::Leak { ohms: 1e6 }), source: bench() };
+    // la regla se añade al montaje antes de construirlo: aquí se rehace con ella
+    drop(c);
+    let mut b = CircuitBuilder::new(&ch.pack, &ch.sim, &ch.el, 1);
+    let vdd = b.net("VDD");
+    b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.1, ramp: None });
+    b.pic_power_datasheet(vdd, 1.0e6, Case::Typical).pic_thermal("PDIP40").thermal_capacities(1.0e-6, 1.0e-6).sim_mode(SimMode::Physical).program(words(&[0x2800]));
+    b.damage_rule(rule).unwrap();
+    c = b.build().unwrap();
+    c.sys.set_clock_hz(4_000_000);
+    c.run_until(50 * US);
+    // la avería de fuera de la regla se provoca con otro camino: el núcleo se calienta con un cortocircuito inyectado
+    c.inject_core_fault(CoreFault::Short { ohms: 1.0 }).unwrap();
+    c.run_until(1_000 * US);
+    let over = c.thermal().unwrap().seconds_over_tj;
+    assert!(over > 0.0);
+    let total: f64 = c.exposures().iter().filter(|e| e.kind == ExposureKind::JunctionOverTemp).map(|e| e.duration_s).sum();
+    assert!((total - over).abs() < 1e-12, "{total} contra {over}");
+    // la exposición que la regla vio al dispararse ya cumplía su tiempo y no más del que el modelo térmico había contado
+    let ev = c.damage_log().iter().find(|e| e.what.contains("regla «unión»")).expect("la regla se aplicó");
+    let seen = ev.exposure.as_ref().unwrap().duration_s;
+    assert!(seen >= 150e-6 && seen <= over + 1e-12, "{seen} contra {over}");
+    assert_eq!(ev.component, "PIC núcleo");
+}

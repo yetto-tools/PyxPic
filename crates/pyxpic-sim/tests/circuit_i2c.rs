@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use pyxpic_device::{DevicePack, ElectricalSpec, SimRegisters};
 use pyxpic_sim::circuit::{CircuitBuilder, CircuitSim, Confidence, DevElec, DiagKind, NetId, Param, Part, GND};
+use pyxpic_sim::damage::{Health, PinFault, SimMode};
 use pyxpic_sim::lines::{Drive, I2cDevice};
 use pyxpic_sim::stress::StressKind;
 use pyxpic_sim::time::SimTime;
@@ -479,4 +480,97 @@ fn with_two_transistors_pulling_the_same_line_the_chip_carries_only_its_own_shar
     // y el calor del chip es VOL²/R_mcu
     let want = (v_sda * v_sda + v_scl * v_scl) / r_mcu;
     assert!((heat - want).abs() < 0.05 * want, "{heat} W contra {want} W");
+}
+
+fn faulty_bus(ch: &Chip, pin: &str, fault: PinFault) -> CircuitSim {
+    let mut bu = standard(ch, 2_200.0);
+    bu.b.sim_mode(SimMode::FaultInjection);
+    bu.b.program(words(&program()));
+    let mut c = bu.b.build().unwrap();
+    c.inject_pin_fault(pin, fault).unwrap();
+    c
+}
+
+#[test]
+fn an_open_driver_on_sda_leaves_the_chip_unable_to_pull_the_line_down() {
+    let ch = chip();
+    let mut healthy = standard(&ch, 2_200.0);
+    healthy.b.program(words(&program()));
+    let mut h = healthy.b.build().unwrap();
+    h.run_until(20 * MS);
+    assert!(acked(&h) && h.sys.lines.i2c.sda_hist.iter().any(|e| !e.1), "el chip sano baja SDA");
+    let mut c = faulty_bus(&ch, "RC4", PinFault::DriverOpen);
+    c.run_until(20 * MS);
+    assert!(!acked(&c));
+    assert!(c.sys.lines.i2c.sda_hist.iter().all(|e| e.1), "SDA nunca baja: {:?}", c.sys.lines.i2c.sda_hist);
+    assert_eq!(c.health("PIC RC4"), Health::DamagedOpen);
+    assert_eq!(c.health("PIC RC3"), Health::Normal);
+    // SDA no baja y no calienta; SCL, sana, sí: solo su transistor disipa (VOL²/r de una línea)
+    let r = c.pin_driver_ohms(false, 5.0);
+    let vol = 5.0 * r / (2_200.0 + r);
+    let heat = c.chip_heat_w() - c.vdd_volts * 0.003;
+    assert!(heat < 1.1 * vol * vol / r, "{heat} W: solo una línea");
+}
+
+#[test]
+fn a_degraded_driver_on_scl_changes_the_low_level_and_the_current_the_chip_carries() {
+    let ch = chip();
+    let r_nom = {
+        let b = standard(&ch, 2_200.0);
+        let mut b = b;
+        b.b.program(words(&program()));
+        b.b.build().unwrap().pin_driver_ohms(false, 5.0)
+    };
+    let sink_peak = |fault: Option<PinFault>| {
+        let mut bu = standard(&ch, 2_200.0);
+        bu.b.sim_mode(SimMode::FaultInjection);
+        bu.b.program(words(&program()));
+        let mut c = bu.b.build().unwrap();
+        if let Some(f) = fault {
+            c.inject_pin_fault("RC3", f).unwrap();
+        }
+        let mut most: f64 = 0.0;
+        let mut heat: f64 = 0.0;
+        while c.sys.cpu.time.ps() < 20 * MS && !done(&c) {
+            c.step();
+            most = most.max(c.supply_amps().1 - 0.003);
+            heat = heat.max(c.chip_heat_w() - c.vdd_volts * 0.003);
+        }
+        let e = c.i2c_elec.unwrap();
+        (most, heat, e[0].r_low_mcu, e[1].r_low_mcu)
+    };
+    let (i0, h0, sda0, scl0) = sink_peak(None);
+    let (i1, h1, sda1, scl1) = sink_peak(Some(PinFault::DriverDegraded { factor: 3.0 }));
+    near_abs2(sda0, r_nom, 1e-3, "SDA sana");
+    near_abs2(scl0, r_nom, 1e-3, "SCL sana");
+    near_abs2(sda1, r_nom, 1e-3, "SDA no cambia");
+    near_abs2(scl1, 3.0 * r_nom, 1e-3, "SCL con ×3");
+    // con las dos líneas en bajo: sana 2·VOL/r; con SCL ×3: VOL_sda/r + VOL_scl/(3r), con VOL = 5·R/(2200 + R)
+    let vol = |r: f64| 5.0 * r / (2_200.0 + r);
+    near_abs2(i0, 2.0 * vol(r_nom) / r_nom, 0.1, "corriente sana");
+    near_abs2(i1, vol(r_nom) / r_nom + vol(3.0 * r_nom) / (3.0 * r_nom), 0.1, "corriente con SCL degradada");
+    near_abs2(h0, 2.0 * vol(r_nom).powi(2) / r_nom, 0.1, "calor sano");
+    near_abs2(h1, vol(r_nom).powi(2) / r_nom + vol(3.0 * r_nom).powi(2) / (3.0 * r_nom), 0.1, "calor con SCL degradada");
+    assert!(vol(3.0 * r_nom) > 2.5 * vol(r_nom), "VOL sube con la resistencia");
+}
+
+fn near_abs2(got: f64, want: f64, tol: f64, what: &str) {
+    assert!((got - want).abs() <= want.abs() * tol, "{what}: {got} contra {want}");
+}
+
+#[test]
+fn a_driver_that_fails_while_the_chip_holds_the_line_releases_it_at_once() {
+    let ch = chip();
+    let mut bu = standard(&ch, 2_200.0);
+    bu.b.sim_mode(SimMode::FaultInjection);
+    bu.b.program(words(&program()));
+    let mut c = bu.b.build().unwrap();
+    while !(c.sys.lines.i2c.pulled_by(0).0 && c.sys.cpu.time.ps() > 10 * US) && c.sys.cpu.time.ps() < 5 * MS {
+        c.step();
+    }
+    assert!(c.sys.lines.i2c.pulled_by(0).0, "el chip llegó a bajar SDA");
+    c.inject_pin_fault("RC4", PinFault::DriverOpen).unwrap();
+    c.step();
+    c.step();
+    assert!(!c.sys.lines.i2c.pulled_by(0).0, "el transistor averiado ya no la sujeta");
 }

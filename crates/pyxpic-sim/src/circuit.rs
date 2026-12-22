@@ -473,6 +473,7 @@ impl<'a> CircuitBuilder<'a> {
             damage_seq: 0,
             last_supply_amps: (0.0, 0.0),
             exposure_decade: i32::MIN,
+            last_over_s: 0.0,
             off_ohms,
             fosc_limits: [(4.0e6, "op.vdd_min_fosc_4mhz_v"), (10.0e6, "op.vdd_min_fosc_10mhz_v"), (20.0e6, "op.vdd_min_fosc_20mhz_v")].into_iter().filter_map(|(hz, k)| self.electrical.param(k).and_then(|p| p.min).map(|v| (hz, v))).collect(),
             fosc_8mhz: self.electrical.param("op.vdd_min_fosc_8mhz_hfintosc_ec_v").and_then(|p| p.min),
@@ -540,6 +541,8 @@ pub struct CircuitSim {
     last_supply_amps: (f64, f64),
     /// Década de exposición a TJ ya avisada.
     exposure_decade: i32,
+    /// `seconds_over_tj` del modelo térmico en el paso anterior.
+    last_over_s: f64,
     /// (frecuencia máxima, VDD mínima) del datasheet; vacío si el chip no trae la tabla.
     fosc_limits: Vec<(f64, f64)>,
     /// VDD mínima con FOSC ≤ 8 MHz si el reloj es el HFINTOSC o EC (D001): con otro origen a esa frecuencia manda la de ≤ 10 MHz.
@@ -734,19 +737,22 @@ impl CircuitSim {
                 }
                 None => ("PIC alimentación".to_string(), Some(self.net_name(self.vdd)), snap.vdd, if kind == StressKind::VssCurrent { snap.i_vss } else { snap.i_vdd }),
             };
-            active.push(Active { kind: ExposureKind::Stress(kind), component, net, cause: format!("{kind:?}: {value:.4} contra el límite {limit:.4} ({cite})"), limit, value, volts, amps });
+            active.push(Active { kind: ExposureKind::Stress(kind), component, net, cause: format!("{kind:?}: {value:.4} contra el límite {limit:.4} ({cite})"), limit, value, volts, amps, dt });
         }
         let tj = self.thermal.as_ref().map(|t| t.junction_c());
         if let Some(th) = &self.thermal {
             let ta = self.sys.analog.temp_c;
-            if th.junction_c() > th.tj_max_c {
-                active.push(Active { kind: ExposureKind::JunctionOverTemp, component: "PIC unión".into(), net: None, cause: format!("la unión está a {:.1} °C, por encima de TJ = {:.0} °C (TH03)", th.junction_c(), th.tj_max_c), limit: th.tj_max_c, value: th.junction_c(), volts: snap.vdd, amps: snap.i_vdd });
+            // el tiempo por encima de TJ es el que calcula el modelo térmico (con la hora del cruce dentro del paso), el mismo que `Thermal::seconds_over_tj`
+            let over_dt = (th.seconds_over_tj - self.last_over_s).max(0.0);
+            self.last_over_s = th.seconds_over_tj;
+            if th.junction_c() > th.tj_max_c || over_dt > 0.0 {
+                active.push(Active { kind: ExposureKind::JunctionOverTemp, component: "PIC unión".into(), net: None, cause: format!("la unión está a {:.1} °C, por encima de TJ = {:.0} °C (TH03)", th.junction_c(), th.tj_max_c), limit: th.tj_max_c, value: th.junction_c(), volts: snap.vdd, amps: snap.i_vdd, dt: over_dt });
             }
             if th.sustained_power_w() > th.power_limit_w(ta) {
-                active.push(Active { kind: ExposureKind::PowerDissipation, component: "PIC unión".into(), net: None, cause: format!("{:.2} W sostenidos contra {:.2} W admisibles a {ta:.0} °C", th.sustained_power_w(), th.power_limit_w(ta)), limit: th.power_limit_w(ta), value: th.sustained_power_w(), volts: snap.vdd, amps: snap.i_vdd });
+                active.push(Active { kind: ExposureKind::PowerDissipation, component: "PIC unión".into(), net: None, cause: format!("{:.2} W sostenidos contra {:.2} W admisibles a {ta:.0} °C", th.sustained_power_w(), th.power_limit_w(ta)), limit: th.power_limit_w(ta), value: th.sustained_power_w(), volts: snap.vdd, amps: snap.i_vdd, dt });
             }
         }
-        self.tracker.update(at, dt, active, heat, tj, self.generation);
+        self.tracker.update(at, active, heat, tj, self.generation);
         if self.mode == crate::damage::SimMode::Physical && !self.rules.is_empty() {
             self.apply_rules(at);
         }
@@ -849,10 +855,15 @@ impl CircuitSim {
         self.rules_done.clear();
         self.tracker.close_all();
         self.generation += 1;
+        // un ejemplar nuevo: su estado físico no hereda nada del anterior (la historia queda en el registro del montaje) y sus avisos son suyos
         let ta = self.sys.analog.temp_c;
         if let Some(t) = &mut self.thermal {
-            t.soak(ta);
+            t.replace(ta);
         }
+        self.sys.analog.die_temp_c = self.thermal.as_ref().map(|t| t.junction_c());
+        self.last_over_s = 0.0;
+        self.exposure_decade = i32::MIN;
+        self.seen.retain(|(k, _)| !matches!(k, DiagKind::JunctionOverTemp | DiagKind::PowerDissipation | DiagKind::ThermalExposure | DiagKind::Stress(_)));
     }
 
     /// El estado de un componente (`PIC RB0`, `PIC núcleo`): la peor de sus averías, o `Overloaded` si ahora mismo está fuera de límites.
@@ -1142,6 +1153,8 @@ impl CircuitSim {
             clamp_lo: usize,
             /// Elementos de las averías del pin: (índice, hacia VDD o hacia masa).
             extra: Vec<(usize, bool)>,
+            /// La resistencia con que el driver participa en la red (con la avería aplicada).
+            r_driver: f64,
         }
         let mut elems: Vec<PinElems> = Vec::new();
         for p in &self.pins {
@@ -1170,6 +1183,7 @@ impl CircuitSim {
             // las averías de este pin (M3r): cambian los elementos de la red
             let faults: &[crate::damage::PinFault] = pin_faults.get(elems.len()).map_or(&[], |f| f.as_slice());
             let mut driver_open = false;
+            let mut r_driver = 0.0;
             let mut r_factor = 1.0;
             let (mut hi_open, mut hi_short, mut lo_open, mut lo_short) = (false, None, false, None);
             let mut extra: Vec<(usize, bool)> = Vec::new();
@@ -1193,6 +1207,7 @@ impl CircuitSim {
                     Some(_) if driver_open => {}
                     Some(hi) => {
                         let r = self.pin.driver_ohms(hi, vdd_guess.max(1.8)) * r_factor;
+                        r_driver = r;
                         let (a, b) = if hi { (vdd_node, n) } else { (n, 0) };
                         driver = Some((net.add(Element::Resistor { a, b, ohms: r }), hi));
                     }
@@ -1224,7 +1239,7 @@ impl CircuitSim {
                 (true, None) => open(0, n),
                 _ => clamp(0, n),
             });
-            elems.push(PinElems { driver, clamp_hi, clamp_lo, extra });
+            elems.push(PinElems { driver, clamp_hi, clamp_lo, extra, r_driver });
         }
         let mut solved = net.solve_dc();
         // una carga de corriente constante que hundiría su red por debajo de 1 V pasa a ser una resistencia (se resuelve otra vez)
@@ -1403,9 +1418,26 @@ impl CircuitSim {
         let mut i2c_heat = [0.0f64; 2];
         if let Some((sda, scl)) = self.i2c {
             let vref = vdd_v.max(1.0);
-            let r_mcu = self.pin.driver_ohms(false, vref.max(1.8));
+            let r_nominal = self.pin.driver_ohms(false, vref.max(1.8));
+            // las averías de los pines de SDA y SCL: un driver abierto no baja la línea y uno degradado la baja con más resistencia
+            let mut r_line = [r_nominal; 2];
+            let mut blocked = [false; 2];
+            for (i, n) in [sda, scl].into_iter().enumerate() {
+                if let Some(k) = self.pins.iter().position(|p| p.net == n) {
+                    for f in &pin_faults[k] {
+                        match f {
+                            crate::damage::PinFault::DriverOpen => blocked[i] = true,
+                            crate::damage::PinFault::DriverDegraded { factor } | crate::damage::PinFault::DriverHighResistance { factor } => r_line[i] *= factor,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            self.sys.lines.i2c.set_mcu_blocked(ts, blocked[0], blocked[1]);
+            let r_mcu = r_nominal;
             let mut e = [LineElec { v_up: 0.0, r_up: None, r_low_mcu: r_mcu, r_low_dev: DEVICE_ROL_OHMS, farads: 0.0, v_ih: 0.7 * vref, v_il: 0.3 * vref }; 2];
             for (i, n) in [sda, scl].into_iter().enumerate() {
+                e[i].r_low_mcu = r_line[i];
                 let (voc, rth) = net.thevenin(n.0).unwrap_or((at(n.0), 1e12));
                 e[i].v_up = voc;
                 e[i].r_up = (rth < 1e6).then_some(rth);
@@ -1422,7 +1454,7 @@ impl CircuitSim {
                         let line = if i == 0 { "SDA" } else { "SCL" };
                         let comp = format!("I2C {name}");
                         if mcu || dev {
-                            let rl = if mcu { self.pin.driver_ohms(false, vref.max(1.8)) } else { self.sys.lines.i2c.r_low_devices(i, DEVICE_ROL_OHMS) };
+                            let rl = if mcu { e[i].r_low_mcu } else { self.sys.lines.i2c.r_low_devices(i, DEVICE_ROL_OHMS) };
                             if let Some(r) = e[i].r_up {
                                 let v_low = e[i].v_up * rl / (r + rl);
                                 if v_low > de.v_il.value {
@@ -1446,15 +1478,15 @@ impl CircuitSim {
                     if mcu || dev {
                         let r_dev = self.sys.lines.i2c.r_low_devices(i, DEVICE_ROL_OHMS);
                         let rl = match (mcu, dev) {
-                            (true, true) => r_mcu * r_dev / (r_mcu + r_dev),
-                            (true, false) => r_mcu,
+                            (true, true) => e[i].r_low_mcu * r_dev / (e[i].r_low_mcu + r_dev),
+                            (true, false) => e[i].r_low_mcu,
                             _ => r_dev,
                         };
                         let (v_low, i_sink) = (e[i].v_up * rl / (r + rl), e[i].v_up / (r + rl));
                         if mcu {
                             // lo que baja el transistor del chip es la caída de la línea sobre su resistencia, no la corriente total si otro dispositivo también la baja
-                            chip_sink[i] = v_low / r_mcu;
-                            i2c_heat[i] = v_low * v_low / r_mcu;
+                            chip_sink[i] = v_low / e[i].r_low_mcu;
+                            i2c_heat[i] = v_low * v_low / e[i].r_low_mcu;
                         }
                         if v_low > e[i].v_il {
                             self.report(t, DiagKind::I2cStuckHigh, comp.clone(), Some(n), format!("al bajar la línea queda a {v_low:.2} V (resistencia de subida equivalente {r:.0} Ω a {:.2} V, transistor de {rl:.0} Ω), por encima de VIL = {:.2} V: nunca lee un cero", e[i].v_up, e[i].v_il));
@@ -1520,9 +1552,9 @@ impl CircuitSim {
                 None => 0.0,
             };
             let clamp = net.current(e.clamp_hi, &v).max(net.current(e.clamp_lo, &v)).max(0.0);
-            if let Some((i, hi)) = e.driver {
+            if let Some((i, _)) = e.driver {
                 let ia = net.current(i, &v);
-                heat += ia * ia * self.pin.driver_ohms(hi, vdd_guess.max(1.8));
+                heat += ia * ia * e.r_driver;
             }
             heat += net.current(e.clamp_hi, &v).max(0.0) * (at(p.net.0) - vdd_v).max(0.0) + net.current(e.clamp_lo, &v).max(0.0) * (-at(p.net.0)).max(0.0);
             // la corriente que sale del pin por los diodos de protección (hacia VDD o desde VSS) cuenta como corriente del pin

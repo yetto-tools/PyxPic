@@ -85,6 +85,18 @@ impl Thermal {
         self.soaked = true;
     }
 
+    /// Un ejemplar nuevo: toda la historia física del anterior (temperaturas, potencia media, energía, tiempo sobre TJ, tiempo transcurrido, pico) vuelve a cero y parte del ambiente.
+    pub fn replace(&mut self, ambient_c: f64) {
+        self.tj = ambient_c;
+        self.tc = ambient_c;
+        self.p_avg = 0.0;
+        self.peak_tj_c = ambient_c;
+        self.energy_j = 0.0;
+        self.seconds_over_tj = 0.0;
+        self.elapsed_s = 0.0;
+        self.soaked = false;
+    }
+
     /// Antes del primer paso: si no se fijó una temperatura de arranque, el chip está a la del ambiente.
     pub fn start_at(&mut self, ambient_c: f64) {
         if self.elapsed_s == 0.0 && !self.soaked {
