@@ -308,7 +308,7 @@ impl Adc {
         let vdd = cx.analog.vdd;
         let n = 10.0;
         let tc = -p.tau(vdd, rs) * (1.0 / (2f64.powf(n + 1.0) - 1.0)).ln();
-        let required_s = p.tamp_us * 1e-6 + tc + p.tcoff_us_per_c * 1e-6 * (cx.analog.temp_c - 25.0).max(0.0);
+        let required_s = p.tamp_us * 1e-6 + tc + p.tcoff_us_per_c * 1e-6 * (cx.analog.chip_temp_c() - 25.0).max(0.0);
         if net {
             let (hi, lo) = self.references(cx);
             let lsb = (hi - lo).max(1e-9) / 1024.0;

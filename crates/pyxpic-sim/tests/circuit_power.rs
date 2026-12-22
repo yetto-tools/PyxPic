@@ -243,7 +243,7 @@ fn the_power_down_current_keeps_the_typical_and_maximum_profiles_apart() {
     let (a, conf, diag) = at(25.0, Case::Typical);
     near(a, 0.35e-6, 0.03, "25 °C típico");
     assert_eq!((conf, diag), (Confidence::Documented, None));
-    // típico a otra temperatura: el datasheet no lo da. Se mantiene el de 25 °C (cota inferior) como *Unknown* y el aviso cita el máximo, que no se confunde con el típico
+    // típico a otra temperatura: el datasheet no lo da. Se mantiene el de 25 °C como referencia aproximada *Unknown* (sin garantizar que sea cota) y el aviso cita el máximo, que no se confunde con el típico
     for t in [55.0, 85.0, 105.0] {
         let (a, conf, diag) = at(t, Case::Typical);
         near(a, 0.35e-6, 0.03, &format!("{t} °C típico"));

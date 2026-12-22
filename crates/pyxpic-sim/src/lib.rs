@@ -37,6 +37,7 @@ pub mod pin;
 pub mod ports;
 pub mod rng;
 pub mod stress;
+pub mod thermal;
 pub mod system;
 pub mod variation;
 pub mod time;

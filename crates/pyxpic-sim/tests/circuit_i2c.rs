@@ -389,3 +389,25 @@ fn the_sda_hold_time_is_configurable_and_a_device_that_needs_more_is_flagged_eve
     assert!(acked(&long));
     assert!(!kinds(&long).contains(&DiagKind::I2cHoldTime), "{:?}", long.diagnostics);
 }
+
+#[test]
+fn what_the_chip_sinks_on_an_i2c_line_is_heat_in_its_output_transistor() {
+    // la corriente que el chip hunde en SDA o SCL se disipa dentro de él (corriente por la tensión de la línea, M3q); sin ninguna salida más en marcha, ese es todo el calor
+    // que hay además del del núcleo (3 mA · VDD)
+    let ch = chip();
+    let mut bu = standard(&ch, 2_200.0);
+    bu.b.pic_thermal("PDIP40");
+    bu.b.program(words(&program()));
+    let mut c = bu.b.build().unwrap();
+    let mut most: f64 = 0.0;
+    while c.sys.cpu.time.ps() < 20 * MS && !done(&c) {
+        c.step();
+        let d = c.chip_heat_w() - c.vdd_volts * 0.003;
+        most = most.max(d);
+    }
+    // el chip baja la línea con su transistor (r) contra el pull-up de 2,2 kΩ: VOL = 5·r/(2200 + r) y se disipan VOL²/r
+    let r = c.pin_driver_ohms(false, 5.0);
+    let vol = 5.0 * r / (2_200.0 + r);
+    // en la trama hay un tramo con SDA y SCL en bajo a la vez: el doble
+    assert!((most - 2.0 * vol * vol / r).abs() < 0.1 * 2.0 * vol * vol / r, "{most} W contra {} W", 2.0 * vol * vol / r);
+}

@@ -129,6 +129,14 @@ pub enum DiagKind {
     EstimatedConsumption,
     /// El ADC convierte sin garantías: adquisición que no llega a ½ LSb o referencia externa sin conectar.
     AdcValidity,
+    /// La unión supera TJ (150 °C, el dato del datasheet para el cálculo de la potencia derrateada). El PIC no se apaga por temperatura y el datasheet no da un tiempo de vida: es un aviso.
+    JunctionOverTemp,
+    /// El chip disipa de forma sostenida más que la potencia máxima admisible (la menor entre la máxima absoluta y la derrateada, nota 3 de 17.6).
+    PowerDissipation,
+    /// Tiempo acumulado con la unión por encima de TJ (por décadas): información de exposición, no un criterio de daño.
+    ThermalExposure,
+    /// Parámetros térmicos sin respaldo del fabricante (capacidades térmicas) o con condiciones desconocidas (θJA típico sin placa ni aire).
+    EstimatedThermal,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -185,11 +193,36 @@ pub struct CircuitBuilder<'a> {
     program: Vec<(u32, u16)>,
     /// La carga inicial de cada condensador con nombre (V); sin ella arranca descargado.
     precharge: Vec<(String, f64)>,
+    /// (paquete, capacidades térmicas J/K si se fijan, temperatura de arranque de la unión si ya venía caliente).
+    thermal: Option<(String, Option<(f64, f64)>, Option<f64>)>,
 }
 
 impl<'a> CircuitBuilder<'a> {
     pub fn new(pack: &'a DevicePack, sim: &'a SimRegisters, electrical: &'a ElectricalSpec, seed: u64) -> Self {
-        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, consumption: None, ramp_s: 0.0, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new() }
+        CircuitBuilder { pack, sim, electrical, seed, nets: vec!["GND".into()], parts: Vec::new(), pins: Vec::new(), power: None, consumption: None, ramp_s: 0.0, i2c: None, devices: Vec::new(), program: Vec::new(), precharge: Vec::new(), thermal: None }
+    }
+
+    /// Activa el modelo térmico (M3q) con el paquete dado (`PDIP40`, `QFN44`, `TQFP44`): θJA y θJC del datasheet, capacidades térmicas estimadas (ver `thermal::default_capacities`). El
+    /// ambiente es `sys.analog.temp_c`; la unión y la cápsula arrancan a esa temperatura.
+    pub fn pic_thermal(&mut self, package: &str) -> &mut Self {
+        self.thermal = Some((package.to_string(), None, None));
+        self
+    }
+
+    /// Sustituye las capacidades térmicas estimadas (J/K de la unión y de la cápsula) por las del montaje.
+    pub fn thermal_capacities(&mut self, die_j_per_k: f64, case_j_per_k: f64) -> &mut Self {
+        if let Some(t) = &mut self.thermal {
+            t.1 = Some((die_j_per_k, case_j_per_k));
+        }
+        self
+    }
+
+    /// El chip arranca con la unión y la cápsula a esta temperatura (ya estaba caliente).
+    pub fn thermal_soak(&mut self, tj_c: f64) -> &mut Self {
+        if let Some(t) = &mut self.thermal {
+            t.2 = Some(tj_c);
+        }
+        self
     }
 
     /// El condensador `name` parte con `volts` entre sus bornes (un condensador externo que ya estaba cargado cuando el chip arranca).
@@ -309,6 +342,16 @@ impl<'a> CircuitBuilder<'a> {
             Some(case) => Some((crate::consumption::Consumption::from_spec(self.electrical).ok_or("el chip no trae las curvas de consumo (idd.*, ipd.*) en electrical.json")?, case)),
             None => None,
         };
+        let thermal = match &self.thermal {
+            Some((pkg, caps, soak)) => {
+                let mut t = crate::thermal::Thermal::from_spec(self.electrical, pkg, *caps, 25.0)?;
+                if let Some(tj) = soak {
+                    t.soak(*tj);
+                }
+                Some(t)
+            }
+            None => None,
+        };
         let (vdd, idd_run, off_ohms) = self.power.ok_or("el montaje no conecta el pin VDD del chip: use pic_power")?;
         let mut sys = System::new_with(self.pack, self.sim, Some(self.electrical), Fill::Zero)?;
         sys.realistic_startup = false;
@@ -399,6 +442,9 @@ impl<'a> CircuitBuilder<'a> {
             ramp_s: self.ramp_s,
             ramp: None,
             last_idd: idd_run,
+            thermal,
+            heat_w: 0.0,
+            exposure_decade: i32::MIN,
             off_ohms,
             fosc_limits: [(4.0e6, "op.vdd_min_fosc_4mhz_v"), (10.0e6, "op.vdd_min_fosc_10mhz_v"), (20.0e6, "op.vdd_min_fosc_20mhz_v")].into_iter().filter_map(|(hz, k)| self.electrical.param(k).and_then(|p| p.min).map(|v| (hz, v))).collect(),
             fosc_8mhz: self.electrical.param("op.vdd_min_fosc_8mhz_hfintosc_ec_v").and_then(|p| p.min),
@@ -447,6 +493,11 @@ pub struct CircuitSim {
     ramp: Option<(SimTime, f64)>,
     /// La última corriente de núcleo (A) que se puso en la red.
     last_idd: f64,
+    /// El modelo térmico (M3q), si el montaje lo pide, y la potencia que se disipó dentro del chip en el último paso.
+    thermal: Option<crate::thermal::Thermal>,
+    heat_w: f64,
+    /// Década de exposición a TJ ya avisada.
+    exposure_decade: i32,
     /// (frecuencia máxima, VDD mínima) del datasheet; vacío si el chip no trae la tabla.
     fosc_limits: Vec<(f64, f64)>,
     /// VDD mínima con FOSC ≤ 8 MHz si el reloj es el HFINTOSC o EC (D001): con otro origen a esa frecuencia manda la de ≤ 10 MHz.
@@ -564,7 +615,7 @@ impl CircuitSim {
             return None;
         }
         let (act, mods) = self.load.unwrap_or((crate::consumption::Activity::Reset, Default::default()));
-        let d = model.draw(act, &mods, vdd, self.sys.analog.temp_c, *case)?;
+        let d = model.draw(act, &mods, vdd, self.sys.analog.chip_temp_c(), *case)?;
         if d.confidence != Confidence::Documented {
             let what = match act {
                 crate::consumption::Activity::Run { .. } => "ejecutando",
@@ -573,8 +624,8 @@ impl CircuitSim {
             };
             let at = self.sys.cpu.time;
             // con el típico se da también el máximo a esta temperatura: es la cota superior que el datasheet sí documenta
-            let bound = (*case == crate::consumption::Case::Typical).then(|| model.draw(act, &mods, vdd, self.sys.analog.temp_c, crate::consumption::Case::Maximum)).flatten().map(|m| format!("; el máximo a {:.0} °C es {:.3} mA", self.sys.analog.temp_c, m.amps * 1e3)).unwrap_or_default();
-            self.report(at, DiagKind::EstimatedConsumption, format!("PIC consumo {what} ({:?})", d.confidence), None, format!("el consumo del chip {what} ({:.3} mA a {vdd:.2} V) no es un dato del fabricante a esta temperatura ({:?}){bound}: ver la laguna L54", d.amps * 1e3, d.confidence));
+            let bound = (*case == crate::consumption::Case::Typical).then(|| model.draw(act, &mods, vdd, self.sys.analog.chip_temp_c(), crate::consumption::Case::Maximum)).flatten().map(|m| format!("; el máximo a {:.0} °C es {:.3} mA", self.sys.analog.chip_temp_c(), m.amps * 1e3)).unwrap_or_default();
+            self.report(at, DiagKind::EstimatedConsumption, format!("PIC consumo {what} ({:?})", d.confidence), None, format!("el consumo del chip {what} ({:.3} mA a {vdd:.2} V) no es un dato del fabricante a esta temperatura: es una referencia aproximada ({:?}) que no garantiza ser una cota inferior ni superior{bound}: ver la laguna L54", d.amps * 1e3, d.confidence));
         }
         let amps = match self.ramp {
             Some((t0, from)) if self.ramp_s > 0.0 => {
@@ -597,13 +648,57 @@ impl CircuitSim {
         }
     }
 
+    /// Integra el calor de un tramo en el modelo térmico, si lo hay, y avisa de lo que el datasheet limita.
+    fn advance_thermal(&mut self, at: SimTime, dt: f64, watts: f64) {
+        let ta = self.sys.analog.temp_c;
+        let Some(th) = self.thermal.as_mut() else { return };
+        th.start_at(ta);
+        let first = th.elapsed_s == 0.0;
+        th.advance(ta, watts, dt);
+        let tj = th.junction_c();
+        self.sys.analog.die_temp_c = Some(tj);
+        let (tj_max, over_s, p_avg, limit, pkg, theta) = (th.tj_max_c, th.seconds_over_tj, th.sustained_power_w(), th.power_limit_w(ta), th.package.clone(), th.theta_ja);
+        let (cd, cc, tau) = (th.c_die, th.c_case, th.die_tau_s());
+        if first {
+            self.report(at, DiagKind::EstimatedThermal, "PIC térmico".into(), None, format!("las capacidades térmicas ({:.1} mJ/K la unión y {:.2} J/K la cápsula {pkg}, constante de tiempo de la unión {:.0} ms) no son datos del fabricante sino estimaciones de orden de magnitud, y θJA = {theta} °C/W es un valor típico sin condiciones de placa ni de flujo de aire: la velocidad del calentamiento y el valor final son aproximados (laguna L55)", cd * 1e3, cc, tau * 1e3));
+        }
+        if tj > tj_max {
+            self.report(at, DiagKind::JunctionOverTemp, "PIC".into(), None, format!("la unión llega a {tj:.1} °C, por encima de TJ = {tj_max:.0} °C (TH03), con {watts:.2} W disipados y el ambiente a {ta:.0} °C; el PIC16F887 no tiene apagado térmico y el datasheet no da un tiempo máximo de exposición"));
+        }
+        if p_avg > limit {
+            self.report(at, DiagKind::PowerDissipation, "PIC".into(), None, format!("el chip disipa de forma sostenida {p_avg:.2} W, por encima de la potencia máxima admisible de {limit:.2} W a {ta:.0} °C (la menor entre la máxima absoluta y PDER = (TJ - TA)/θJA, nota 3 de 17.6)"));
+        }
+        if over_s >= 1e-3 {
+            let decade = (over_s / 1e-3).log10().floor() as i32;
+            if decade > self.exposure_decade {
+                self.exposure_decade = decade;
+                self.report(at, DiagKind::ThermalExposure, format!("PIC TJ {decade}"), None, format!("lleva {over_s:.3} s acumulados con la unión por encima de TJ = {tj_max:.0} °C (ahora {tj:.1} °C): el datasheet no da una vida en función de la exposición, es información y no un criterio de daño"));
+            }
+        }
+    }
+
+    /// El modelo térmico del chip, si el montaje lo activó (`pic_thermal`).
+    pub fn thermal(&self) -> Option<&crate::thermal::Thermal> {
+        self.thermal.as_ref()
+    }
+
+    /// La temperatura de la unión (°C), si hay modelo térmico.
+    pub fn junction_temp_c(&self) -> Option<f64> {
+        self.thermal.as_ref().map(|t| t.junction_c())
+    }
+
+    /// La potencia que se disipó dentro del chip en el último paso (W): núcleo, drivers y diodos de protección, no lo que entrega a componentes externos.
+    pub fn chip_heat_w(&self) -> f64 {
+        self.heat_w
+    }
+
     /// Lo que el chip consume ahora de VDD (A) y con qué fiabilidad, según el modelo del fabricante; `None` si el montaje usa un consumo fijo (`pic_power`).
     pub fn chip_current(&mut self) -> Option<(f64, Confidence)> {
         let at = self.sys.cpu.time;
         self.refresh_load(at);
         let (model, case) = self.consumption.as_ref()?;
         let (act, mods) = self.load?;
-        let d = model.draw(act, &mods, self.vdd_volts.max(0.0), self.sys.analog.temp_c, *case)?;
+        let d = model.draw(act, &mods, self.vdd_volts.max(0.0), self.sys.analog.chip_temp_c(), *case)?;
         Some((d.amps, d.confidence))
     }
 
@@ -1035,6 +1130,8 @@ impl CircuitSim {
         }
         // el bus I2C sobre la red física: lo que hay conectado a cada línea (sin los transistores del bus) es su equivalente de Thevenin
         let mut chip_sink = [0.0f64; 2];
+        // lo que se disipa en el transistor de salida del chip al bajar una línea I2C: la caída de la línea al cuadrado sobre su resistencia
+        let mut i2c_heat = [0.0f64; 2];
         if let Some((sda, scl)) = self.i2c {
             let vref = vdd_v.max(1.0);
             let r_mcu = self.pin.driver_ohms(false, vref.max(1.8));
@@ -1087,6 +1184,7 @@ impl CircuitSim {
                         let (v_low, i_sink) = (e[i].v_up * rl / (r + rl), e[i].v_up / (r + rl));
                         if mcu {
                             chip_sink[i] = i_sink;
+                            i2c_heat[i] = v_low * v_low / r_mcu;
                         }
                         if v_low > e[i].v_il {
                             self.report(t, DiagKind::I2cStuckHigh, comp.clone(), Some(n), format!("al bajar la línea queda a {v_low:.2} V (resistencia de subida equivalente {r:.0} Ω a {:.2} V, transistor de {rl:.0} Ω), por encima de VIL = {:.2} V: nunca lee un cero", e[i].v_up, e[i].v_il));
@@ -1140,6 +1238,8 @@ impl CircuitSim {
         // corrientes y esfuerzo
         let mut snap = Snapshot { vdd: vdd_v, ..Snapshot::default() };
         let (mut i_out, mut i_in) = (0.0, 0.0);
+        // el calor que se queda en el chip (TH04-TH06): el núcleo (IDD·VDD) y, de cada pin, la caída dentro de su driver y de sus diodos de protección; lo que sale al circuito no cuenta
+        let mut heat = vdd_v.max(0.0) * self.last_idd;
         let mut sources: Vec<(NetId, f64)> = Vec::new();
         for (k, p) in self.pins.iter().enumerate() {
             let e = &elems[k];
@@ -1149,6 +1249,11 @@ impl CircuitSim {
                 None => 0.0,
             };
             let clamp = net.current(e.clamp_hi, &v).max(net.current(e.clamp_lo, &v)).max(0.0);
+            if let Some((i, hi)) = e.driver {
+                let ia = net.current(i, &v);
+                heat += ia * ia * self.pin.driver_ohms(hi, vdd_guess.max(1.8));
+            }
+            heat += net.current(e.clamp_hi, &v).max(0.0) * (at(p.net.0) - vdd_v).max(0.0) + net.current(e.clamp_lo, &v).max(0.0) * (-at(p.net.0)).max(0.0);
             // la corriente que sale del pin por los diodos de protección (hacia VDD o desde VSS) cuenta como corriente del pin
             // (hacia VDD = entra al pin desde fuera = corriente de pin negativa)
             let diode_in = net.current(e.clamp_hi, &v) - net.current(e.clamp_lo, &v);
@@ -1165,7 +1270,10 @@ impl CircuitSim {
             }
             // el chip que baja SDA o SCL hunde la corriente de la red de subida
             let amps = match self.i2c {
-                Some((sda, scl)) if p.net == sda || p.net == scl => amps - chip_sink[usize::from(p.net == scl)],
+                Some((sda, scl)) if p.net == sda || p.net == scl => {
+                    heat += i2c_heat[usize::from(p.net == scl)];
+                    amps - chip_sink[usize::from(p.net == scl)]
+                }
                 _ => amps,
             };
             snap.pins.push(PinSample { name: p.name.clone(), volts: at(p.net.0), amps, clamp_amps: if clamp > 1e-5 { clamp } else { 0.0 } });
@@ -1195,6 +1303,9 @@ impl CircuitSim {
                 snap.contention.push(self.net_name(n));
             }
         }
+        self.heat_w = heat;
+        let real_dt = b.ps().saturating_sub(a.ps()) as f64 * 1e-12;
+        self.advance_thermal(t, real_dt, heat);
         snap.i_vdd = self.last_idd + i_out;
         snap.i_vss = self.last_idd + i_in;
         for ev in self.monitor.check(t, &snap) {

@@ -310,7 +310,7 @@
     "thermal.theta_ja.pdip40": {
       "unit": "°C/W",
       "typ": 47.2,
-      "conditions": "PDIP de 40 pines",
+      "conditions": "PDIP de 40 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
@@ -320,71 +320,71 @@
     "thermal.theta_ja.qfn44": {
       "unit": "°C/W",
       "typ": 24.4,
-      "conditions": "QFN de 44 pines",
+      "conditions": "QFN de 44 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations TH02"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.theta_ja.tqfp44": {
       "unit": "°C/W",
       "typ": 45.8,
-      "conditions": "TQFP de 44 pines",
+      "conditions": "TQFP de 44 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations TH03"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.theta_ja.pdip28": {
       "unit": "°C/W",
       "typ": 60.2,
-      "conditions": "PDIP de 28 pines",
+      "conditions": "PDIP de 28 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations TH05"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.theta_ja.soic28": {
       "unit": "°C/W",
       "typ": 80.2,
-      "conditions": "SOIC de 28 pines",
+      "conditions": "SOIC de 28 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations TH06"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.theta_ja.ssop28": {
       "unit": "°C/W",
       "typ": 89.4,
-      "conditions": "SSOP de 28 pines",
+      "conditions": "SSOP de 28 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations TH07"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.theta_ja.qfn28": {
       "unit": "°C/W",
       "typ": 29,
-      "conditions": "QFN de 28 pines",
+      "conditions": "QFN de 28 pines (unión-ambiente; el datasheet no da las condiciones de placa ni de flujo de aire)",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations"
+        "table": "17.6 Thermal Considerations TH01"
       }
     },
     "thermal.tj_max_c": {
       "unit": "°C",
       "max": 150,
-      "conditions": "Temperatura de unión para el cálculo de potencia reducida",
+      "conditions": "Temperatura de unión «para el cálculo de potencia derrateada» (PDER = (TJ - TA)/θJA, TH07); no es un umbral de apagado ni de destrucción",
       "cite": {
         "doc": "DS40001291H",
         "page": 247,
-        "table": "17.6 Thermal Considerations"
+        "table": "17.6 Thermal Considerations TH03"
       }
     },
     "osc.hfintosc_1pct_mhz": {
@@ -1207,6 +1207,76 @@
         "doc": "DS40001291H",
         "page": 242,
         "table": "17.2 DC Characteristics D01x Supply Current (IDD)"
+      }
+    },
+    "thermal.theta_jc.pdip40": {
+      "unit": "°C/W",
+      "typ": 24.7,
+      "conditions": "PDIP de 40 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.qfn44": {
+      "unit": "°C/W",
+      "typ": 20.0,
+      "conditions": "QFN de 44 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.tqfp44": {
+      "unit": "°C/W",
+      "typ": 14.5,
+      "conditions": "TQFP de 44 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.pdip28": {
+      "unit": "°C/W",
+      "typ": 29,
+      "conditions": "PDIP de 28 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.soic28": {
+      "unit": "°C/W",
+      "typ": 23.8,
+      "conditions": "SOIC de 28 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.ssop28": {
+      "unit": "°C/W",
+      "typ": 23.9,
+      "conditions": "SSOP de 28 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
+      }
+    },
+    "thermal.theta_jc.qfn28": {
+      "unit": "°C/W",
+      "typ": 20.0,
+      "conditions": "QFN de 28 pines (unión-cápsula)",
+      "cite": {
+        "doc": "DS40001291H",
+        "page": 247,
+        "table": "17.6 Thermal Considerations TH02"
       }
     }
   },

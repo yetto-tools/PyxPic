@@ -328,7 +328,7 @@ impl Consumption {
             conf = Confidence::Estimated;
         }
         // Perfiles separados. Típico: el fabricante da el IPD típico **solo a 25 °C**; a otra temperatura no hay dato (el máximo a 85 y 125 °C incluye 3σ y el peor caso, no es el
-        // típico a esa temperatura) y se mantiene el de 25 °C como *Unknown*: es una cota inferior, no una estimación de lo que ocurre. Máximo: el de 85 °C vale de -40 a 85 °C
+        // típico a esa temperatura) y se mantiene el de 25 °C como *Unknown*: es solo una referencia aproximada (el IPD suele crecer con la temperatura, pero el datasheet no lo garantiza para el típico), no una cota ni una estimación de lo que ocurre. Máximo: el de 85 °C vale de -40 a 85 °C
         // (documentado); de 85 a 125 °C se interpola geométricamente con el de 125 °C (estimado) y fuera de -40 a 125 °C se sujeta al extremo (estimado).
         let amps = match case {
             Case::Typical => {

@@ -35,7 +35,10 @@ pub enum TimingProfile {
 pub struct AnalogEnv {
     /// Tensión de alimentación (V).
     pub vdd: f64,
+    /// Temperatura ambiente (°C).
     pub temp_c: f64,
+    /// Temperatura de la unión del chip si el montaje modela el calor (M3q); sin modelo térmico el chip está a la del ambiente.
+    pub die_temp_c: Option<f64>,
     /// Tensión en los pines VREF+ y VREF- (cuando el ADC los usa como referencia).
     pub vref_plus: f64,
     pub vref_minus: f64,
@@ -56,11 +59,16 @@ pub struct AnalogEnv {
 
 impl Default for AnalogEnv {
     fn default() -> Self {
-        AnalogEnv { vdd: 5.0, temp_c: 25.0, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, timing: TimingProfile::Typical, inputs: vec![None; 32], adc_net: false, adc_channels: Vec::new(), adc_sampling: None, v_hold: 0.0, vref_floating: (false, false) }
+        AnalogEnv { vdd: 5.0, temp_c: 25.0, die_temp_c: None, vref_plus: 5.0, vref_minus: 0.0, adc_errors: ErrorProfile::Typical, timing: TimingProfile::Typical, inputs: vec![None; 32], adc_net: false, adc_channels: Vec::new(), adc_sampling: None, v_hold: 0.0, vref_floating: (false, false) }
     }
 }
 
 impl AnalogEnv {
+    /// La temperatura que siente el silicio: la de la unión si hay modelo térmico, y si no la del ambiente.
+    pub fn chip_temp_c(&self) -> f64 {
+        self.die_temp_c.unwrap_or(self.temp_c)
+    }
+
     pub fn new() -> AnalogEnv {
         Self::default()
     }
