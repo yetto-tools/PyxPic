@@ -43,6 +43,26 @@ impl Trace {
         Some(self.v[i - 1] + (self.v[i] - self.v[i - 1]) * (t - t0) / (t1 - t0))
     }
 
+    /// La traza hasta `t_end` (con el punto final interpolado). `None` si no llega hasta `t_end`: recortar nunca inventa datos que no hay.
+    pub fn clip_end(&self, t_end: f64) -> Option<Trace> {
+        let v_end = self.at(t_end)?;
+        let (mut t, mut v): (Vec<f64>, Vec<f64>) = self.t.iter().zip(&self.v).filter(|(x, _)| **x < t_end).map(|(a, b)| (*a, *b)).unzip();
+        t.push(t_end);
+        v.push(v_end);
+        Trace::new(&self.name, &self.unit, t, v).ok()
+    }
+
+    /// La traza desde `t_start` (con el punto inicial interpolado). `None` si no llega a `t_start`.
+    pub fn clip_start(&self, t_start: f64) -> Option<Trace> {
+        let v0 = self.at(t_start)?;
+        let (mut t, mut v) = (vec![t_start], vec![v0]);
+        for (x, y) in self.t.iter().zip(&self.v).filter(|(x, _)| **x > t_start) {
+            t.push(*x);
+            v.push(*y);
+        }
+        Trace::new(&self.name, &self.unit, t, v).ok()
+    }
+
     /// Los instantes en que la traza cruza `threshold` (interpolados): `(tiempo, subiendo)`.
     pub fn edges(&self, threshold: f64) -> Vec<(f64, bool)> {
         let mut out = Vec::new();

@@ -33,6 +33,11 @@ pub const RC_TOL_VOLTS: f64 = 0.01 * RC_VOLTS; // el 1 % de la amplitud del esca
 
 /// La traza de la red RC en el simulador, muestreada cada `dt_s`. Devuelve también la capacidad del pin que el simulador suma a la del condensador.
 pub fn sim_rc(dev: &Device, dt_s: f64, n: usize) -> Result<(Trace, f64), String> {
+    sim_rc_at(dev, 4_000_000, dt_s, n)
+}
+
+/// Como `sim_rc` con el reloj del chip a `hz`: el simulador entrega la tensión al final de cada ciclo de instrucción, así que `dt_s` no puede ser menor que `4/hz`.
+pub fn sim_rc_at(dev: &Device, hz: u64, dt_s: f64, n: usize) -> Result<(Trace, f64), String> {
     let mut b = CircuitBuilder::new(&dev.pack, &dev.sim, &dev.el, 1);
     let (vdd, src, node) = (b.net("VDD"), b.net("SRC"), b.net("N"));
     b.add(Part::Supply { name: "V1".into(), net: vdd, volts: 5.0, ohms: 0.2, ramp: None });
@@ -41,11 +46,15 @@ pub fn sim_rc(dev: &Device, dt_s: f64, n: usize) -> Result<(Trace, f64), String>
     b.add(Part::Capacitor { name: "C".into(), a: node, b: GND, farads: RC_FARADS, esr: 0.0 });
     b.pic_power_datasheet(vdd, 1.0e6, Case::Typical).pic_pin("RD0", node)?.program([(0u32, 0x0000u16), (1, 0x2800), (0x2007, 0x3CD3), (0x2008, 0x3FFF)]);
     let mut c = b.build()?;
-    c.sys.set_clock_hz(4_000_000);
+    c.sys.set_clock_hz(hz);
     let (mut t, mut v) = (vec![0.0], vec![0.0]);
     for k in 1..=n {
         c.run_until((k as f64 * dt_s * 1e12) as u64);
-        t.push(c.sys.cpu.time.ps() as f64 * 1e-12);
+        let now = c.sys.cpu.time.ps() as f64 * 1e-12;
+        if now <= *t.last().unwrap() {
+            continue; // una instrucción de dos ciclos ya pasó por este objetivo: no se repite el instante
+        }
+        t.push(now);
         v.push(c.net_volts("N").ok_or("sin tensión en N")?);
     }
     Ok((Trace::new("v(N) simulador", "V", t, v)?, c.pin_cap_f()))
@@ -111,15 +120,60 @@ pub fn negative_control(trace: &Trace, c_extra: f64, c_scale: f64) -> ExtResult 
     }
 }
 
+/// El estado de un control negativo a partir del de la comparación con la red equivocada: aprueba si la comparación **falló con una divergencia localizada**; si la red equivocada
+/// coincide, el control falla (no detecta nada); si no se pudo decidir (herramienta ausente o fallida, trazas incompletas) el control no aprueba.
+pub fn control_status(comparison: Status, detail: &str) -> Status {
+    match comparison {
+        Status::Fail if detail.contains("primera divergencia") => Status::Pass,
+        Status::Fail => Status::Fail, // falló por otra causa (herramienta, salida inválida): no demuestra que la diferencia se detecte
+        Status::Pass => Status::Fail,
+        other => other,
+    }
+}
+
+fn ngspice_results(dev: &Device) -> Vec<ExtResult> {
+    let main = ngspice_result(dev);
+    // control negativo con la herramienta real: el simulador contra una red de ngspice con el doble de capacidad tiene que fallar
+    let neg = match (&main.status, sim_rc_at(dev, 16_000_000, 2.5e-7, 160)) {
+        (Status::Unsupported, _) => ExtResult {
+            id: "N4-RC-ngspice-control-negativo",
+            name: "control negativo con ngspice (capacidad × 2)".into(),
+            level: "N4",
+            kind: "external-simulator",
+            reference: main.reference.clone(),
+            status: Status::Unsupported,
+            detail: main.detail.clone(),
+        },
+        (_, Ok((trace, cx))) => {
+            let run = ngspice::run_rc(RC_VOLTS, RC_OHMS, 2.0 * (RC_FARADS + cx), 0.0, *trace.t.last().unwrap() + 1e-7, 2e-8);
+            let r = ngspice_result_from("N4-RC-ngspice-control-negativo", "control negativo con ngspice (capacidad × 2)".into(), run, &trace);
+            // el control aprueba si la comparación **falla**; que no haya podido decidir o que ngspice falle no es una aprobación
+            let status = control_status(r.status, &r.detail);
+            ExtResult { status, detail: format!("{}: {}", if status == Status::Pass { "la diferencia se detecta" } else { "el control no se cumple" }, r.detail), ..r }
+        }
+        (_, Err(e)) => ExtResult {
+            id: "N4-RC-ngspice-control-negativo",
+            name: "control negativo con ngspice (capacidad × 2)".into(),
+            level: "N4",
+            kind: "external-simulator",
+            reference: "ngspice".into(),
+            status: Status::Fail,
+            detail: e,
+        },
+    };
+    vec![main, neg]
+}
+
 fn ngspice_result(dev: &Device) -> ExtResult {
     let id = "N4-RC-ngspice";
     let name = "RC contra ngspice".to_string();
-    let (trace, cx) = match sim_rc(dev, 2e-6, 20) {
+    // el simulador se muestrea cada 0,25 µs (reloj de 16 MHz) (τ ≈ 10 µs): la interpolación lineal entre muestras gruesas por sí sola metería decenas de mV de error en la comparación
+    let (trace, cx) = match sim_rc_at(dev, 16_000_000, 2.5e-7, 160) {
         Ok(x) => x,
         Err(e) => return ExtResult { id, name, level: "N4", kind: "external-simulator", reference: "ngspice".into(), status: Status::Fail, detail: e },
     };
     // ngspice recibe la capacidad total (condensador + pin): la misma red
-    ngspice_result_from(id, name, ngspice::run_rc(RC_VOLTS, RC_OHMS, RC_FARADS + cx, 0.0, *trace.t.last().unwrap(), 2e-8), &trace)
+    ngspice_result_from(id, name, ngspice::run_rc(RC_VOLTS, RC_OHMS, RC_FARADS + cx, 0.0, *trace.t.last().unwrap() + 1e-7, 2e-8), &trace)
 }
 
 /// Clasifica lo que pasó con ngspice: ausente → `UNSUPPORTED`; instalado que falla o deja una salida inválida → `FAIL`; trazas que no se pueden decidir → `INCONCLUSIVE`; si no, la comparación.
@@ -127,6 +181,14 @@ pub fn ngspice_result_from(id: &'static str, name: String, run: Result<(Trace, S
     let mk = |status, reference: String, detail: String| ExtResult { id, name: name.clone(), level: "N4", kind: "external-simulator", reference, status, detail };
     match run {
         Ok((reference, version)) => {
+            // ngspice se pidió con un margen al final: se recorta al intervalo del simulador; si no llega hasta allí no se decide
+            let Some(reference) = reference.clip_end(*trace.t.last().unwrap()) else {
+                return mk(Status::Inconclusive, version, "la traza de ngspice no cubre el intervalo del simulador".into());
+            };
+            // el instante inicial es la condición inicial que se le dio a ngspice, no un resultado suyo: se compara desde su primer instante calculado
+            let Some(trace) = &trace.clip_start(reference.t[0]) else {
+                return mk(Status::Inconclusive, version, "la traza del simulador no cubre el primer instante de ngspice".into());
+            };
             let d = match compare(&reference, trace, Tolerance { abs: RC_TOL_VOLTS, rel: 0.0 }) {
                 Ok(d) => d,
                 Err(e) => return mk(Status::Fail, version, e),
@@ -226,7 +288,7 @@ pub fn run(root: &Path) -> Result<Vec<ExtResult>, String> {
 pub fn run_with(root: &Path, out_dir: Option<&Path>) -> Result<Vec<ExtResult>, String> {
     let dev = load_device(root)?;
     let mut out = analytic_result(&dev);
-    out.push(ngspice_result(&dev));
+    out.extend(ngspice_results(&dev));
     out.extend(mdb_results(root, &dev, out_dir));
     Ok(out)
 }

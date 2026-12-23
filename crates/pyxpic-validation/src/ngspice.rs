@@ -15,7 +15,21 @@ pub enum Availability {
 }
 
 pub fn locate() -> Availability {
-    locate_exe(&std::env::var("NGSPICE").unwrap_or_else(|_| "ngspice".into()))
+    locate_exe(&default_exe())
+}
+
+/// `NGSPICE` si está definida; si no, la instalación de usuario de Windows (`%LOCALAPPDATA%\Programs\ngspice\Spice64\bin\ngspice_con.exe`, la versión de consola) si existe; si no, `ngspice` del PATH.
+pub fn default_exe() -> String {
+    if let Ok(e) = std::env::var("NGSPICE") {
+        return e;
+    }
+    if let Ok(base) = std::env::var("LOCALAPPDATA") {
+        let p = PathBuf::from(base).join("Programs/ngspice/Spice64/bin/ngspice_con.exe");
+        if p.exists() {
+            return p.display().to_string();
+        }
+    }
+    "ngspice".into()
 }
 
 /// Comprueba un ejecutable concreto (las pruebas usan uno inexistente y uno que sí está).
@@ -64,7 +78,7 @@ pub enum RunError {
 
 /// Ejecuta la red RC con el ngspice que indica `NGSPICE` (o el del PATH).
 pub fn run_rc(volts: f64, r_ohm: f64, farads: f64, v0: f64, tstop_s: f64, tstep_s: f64) -> Result<(Trace, String), RunError> {
-    run_rc_with(&std::env::var("NGSPICE").unwrap_or_else(|_| "ngspice".into()), volts, r_ohm, farads, v0, tstop_s, tstep_s)
+    run_rc_with(&default_exe(), volts, r_ohm, farads, v0, tstop_s, tstep_s)
 }
 
 static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

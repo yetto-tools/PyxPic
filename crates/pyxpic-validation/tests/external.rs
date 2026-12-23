@@ -173,7 +173,12 @@ fn external_references_are_reported_apart_and_a_missing_tool_is_unsupported_neve
     assert_eq!(ng.kind, "external-simulator");
     match ngspice::locate() {
         Availability::Missing(_) => assert_eq!(ng.status, Status::Unsupported, "{}", ng.detail),
-        Availability::Available { .. } => assert!(matches!(ng.status, Status::Pass | Status::Fail | Status::Inconclusive), "{:?}", ng),
+        Availability::Available { .. } => {
+            // con ngspice real el RC coincide y el control negativo (capacidad × 2) detecta la diferencia
+            assert_eq!(ng.status, Status::Pass, "{ng:?}");
+            assert_eq!(get("N4-RC-ngspice-control-negativo").status, Status::Pass);
+            assert!(ng.reference.to_lowercase().contains("ngspice"));
+        }
     }
     let md = get("N4-mdb-pic16f887-nucleo");
     if matches!(mdb::locate(), mdb::Availability::Missing(_)) && !root().join(external::MDB_EVIDENCE).exists() {
@@ -345,4 +350,31 @@ fn an_incomplete_ngspice_trace_and_a_good_one_are_classified() {
     assert_eq!(ngspice_result_from("x", "n".into(), Ok(short), &trace).status, Status::Inconclusive);
     let units = (Trace::new("ref", "mV", vec![0.0, 1e-6, 2e-6], vec![0.0, 1.0, 2.0]).unwrap(), "ngspice-99".to_string());
     assert_eq!(ngspice_result_from("x", "n".into(), Ok(units), &trace).status, Status::Fail);
+}
+
+#[test]
+fn clipping_a_reference_keeps_the_span_and_never_invents_data() {
+    let t = Trace::new("r", "V", vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 10.0, 20.0, 30.0]).unwrap();
+    let c = t.clip_end(1.5).unwrap();
+    assert_eq!((c.t.clone(), c.v.clone()), (vec![0.0, 1.0, 1.5], vec![0.0, 10.0, 15.0]));
+    assert_eq!(t.clip_end(3.0).unwrap().t, vec![0.0, 1.0, 2.0, 3.0]);
+    assert!(t.clip_end(3.5).is_none(), "no llega: no se recorta ni se extrapola");
+    let c = t.clip_start(0.5).unwrap();
+    assert_eq!((c.t.clone(), c.v.clone()), (vec![0.5, 1.0, 2.0, 3.0], vec![5.0, 10.0, 20.0, 30.0]));
+    assert!(t.clip_start(-1.0).is_none());
+    // un margen de la referencia más allá del final del simulador no cuenta como falta de cobertura
+    use pyxpic_validation::external::ngspice_result_from;
+    let sim = Trace::new("sim", "V", vec![0.0, 1e-6, 2e-6], vec![0.0, 1.0, 2.0]).unwrap();
+    let long = (Trace::new("ref", "V", vec![1e-9, 1e-6, 2e-6, 2.1e-6, 2.2e-6], vec![0.001, 1.0, 2.0, 2.1, 2.2]).unwrap(), "ngspice-99".to_string());
+    assert_eq!(ngspice_result_from("x", "n".into(), Ok(long), &sim).status, Status::Pass);
+}
+
+#[test]
+fn the_negative_control_only_passes_when_the_wrong_network_is_caught_with_a_located_divergence() {
+    use pyxpic_validation::external::control_status;
+    assert_eq!(control_status(Status::Fail, "2117 muestras, error máximo 1246 mV; primera divergencia a 0.22 µs"), Status::Pass);
+    assert_eq!(control_status(Status::Fail, "ngspice está instalado y falló: x"), Status::Fail, "un fallo de la herramienta no demuestra nada");
+    assert_eq!(control_status(Status::Pass, "coinciden"), Status::Fail, "si la red equivocada coincide el control no detecta nada");
+    assert_eq!(control_status(Status::Unsupported, "sin ngspice"), Status::Unsupported);
+    assert_eq!(control_status(Status::Inconclusive, "incompleta"), Status::Inconclusive);
 }

@@ -1,0 +1,16 @@
+# Ejecución real de ngspice contra el RC de PyxPic
+fecha: 2026-12-23
+commit base: d654d2a (más los cambios de esta ejecución, ver el commit que la registra)
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+ngspice: ** ngspice-47 : Circuit level simulation program  (ngspice-47_64.7z, MD5 550f3a5a278ddcb464470878aa173482 verificado contra el publicado por SourceForge)
+ejecutable: ngspice_con.exe, extraído en %LOCALAPPDATA%\Programs\ngspice
+red: fuente 5 V (0 Ω) -> R = 10 kΩ -> N; C = 1 nF + capacidad del pin del chip (50 pF) de N a masa; condición inicial v(N) = 0
+simulador de PyxPic: PIC16F887 con RD0 en N, reloj de 16 MHz (ciclo de 0,25 µs), 160 muestras (hasta 40 µs)
+ngspice: .tran 20 ns hasta 40,1 µs, UIC
+tolerancia: 50 mV (1 % del escalón de 5 V), comparación en las muestras de ambas trazas (referencia recortada al intervalo del simulador, desde el primer instante que calcula ngspice)
+
+## salida de pyxpic validate external
+[PASS] RC de 10 kΩ y 1 nF contra la solución cerrada (N2, analytic; V·(1−e^(−t/τ)), τ = R·(C + 50.0 pF del pin)): 21 muestras, error máximo 4.79 mV, medio 3.72 mV, tolerancia 50 mV
+[PASS] control negativo: la referencia con la capacidad × 2 se detecta (N2, analytic; C × 2): divergencia detectada: Some((3e-6, 0.5606816103820391))
+[PASS] RC contra ngspice (N4, external-simulator; ** ngspice-47 : Circuit level simulation program): 2117 muestras (0 sin contraparte), error máximo 4.49 mV
+[PASS] control negativo con ngspice (capacidad × 2) (N4, external-simulator; ** ngspice-47 : Circuit level simulation program): la diferencia se detecta: 2117 muestras (0 sin contraparte), error máximo 1246.24 mV; primera divergencia a 0.22 µs

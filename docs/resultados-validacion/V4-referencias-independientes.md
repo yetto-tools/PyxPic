@@ -7,7 +7,7 @@ Las referencias externas y analíticas se informan **aparte** de las mediciones 
 | Referencia | Estado hoy | Por qué |
 |---|---|---|
 | Solución cerrada de un RC (10 kΩ, 1 nF, 5 V) | **PASS** (N2) | 21 muestras, error máximo 4,8 mV frente a una tolerancia de 50 mV (1 % del escalón). Los controles negativos (capacidad ×0,5 y ×2) divergen en los primeros µs y el primer instante de divergencia se informa. |
-| ngspice | **UNSUPPORTED** | No está instalado en este equipo. El adaptador (lista de conexiones, ejecución en lote, lectura de `wrdata`) está escrito y probado **sin la herramienta** (generación y lectura de archivos); no se ha ejecutado contra un ngspice real. |
+| ngspice 47 (real) | **PASS** (N4), RC solamente | Ejecutado el 2026-12-23 (evidencia: `evidencia/ngspice-rc-2026-12-23.txt`): 2117 muestras, error máximo 4,49 mV frente a 50 mV; el control negativo (ngspice con el doble de capacidad) da divergencia a los 0,22 µs y error de 1246 mV. **Alcance:** solo el RC de 10 kΩ y 1 nF; no están comparadas las redes resistivas, otros transitorios ni el modelo del pin. El adaptador le pasa a ngspice la capacidad del pin que usa PyxPic (50 pF): esto valida el integrador, **no** ese valor; un modelo compartido puede compartir errores. |
 | MPLAB X SIM (`mdb`) | **UNSUPPORTED** | No está instalado en este equipo. Hay generador de guion, lector de la evidencia de `mdb` y comparador byte a byte con primera diferencia, probados con la evidencia real del repositorio. |
 | Evidencia de `mdb` del PIC16F873A (GPIO) | **UNSUPPORTED** | Se lee (4 fases) pero no es comparable: el PIC16F873A no tiene datos de simulación (`simregs.json`) en el repositorio y el HEX recompilado ya no tiene el SHA-256 registrado. |
 
@@ -30,7 +30,7 @@ Las referencias externas y analíticas se informan **aparte** de las mediciones 
 ## Qué falta (V4 abierto)
 
 1. **Ejecutar** el caso del PIC16F887 en MPLAB X SIM y registrar la evidencia (ver arriba): necesita un equipo con MPLAB X.
-2. Ejecutar la comparación RC (y resistiva, y con la capacidad del pin) contra ngspice real: instalar ngspice y ejecutar `pyxpic validate external`.
+2. ngspice real: hecho para el RC (arriba). Faltan las redes resistivas, otros transitorios y un caso donde la capacidad del pin no se le dé a ngspice (para validarla, no solo el integrador).
 3. Leer ciclos y PC de `mdb` una vez confirmados los comandos en una ejecución real.
 4. La comparación con el motor anterior (`lockstep.rs`, A05) sigue siendo regresión, no independencia.
 
