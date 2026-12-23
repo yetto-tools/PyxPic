@@ -6,6 +6,7 @@
 //! * [`report`]: el informe JSON y el legible, con el total de verificaciones de software por separado del número de experimentos físicos con evidencia independiente.
 
 pub mod c23;
+pub mod device;
 pub mod external;
 pub mod hex;
 pub mod mdb;

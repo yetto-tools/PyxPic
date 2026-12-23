@@ -5,6 +5,7 @@ use pyxpic_device::DevicePack;
 use pyxpic_frontend::TargetProfile;
 use pyxpic_pic14::{disassemble, Image};
 
+mod bench;
 mod c;
 mod clean;
 mod debugfile;
@@ -21,6 +22,7 @@ mod workflow;
 mod xc8;
 
 const USAGE: &str = "uso:
+  pyxpic bench run montaje.json --hex firmware.hex [--root DIR]
   pyxpic check [archivo.py] [opciones]
   pyxpic ir [archivo.py] [opciones]
   pyxpic build [archivo.py] [-o salida.hex] [--emit asm|elf] [--listing] [--timing] [--debug] [opciones]   --debug escribe ademas salida.pyxpicdbg (para depurar) y salida.map (mapa de memoria)
@@ -307,6 +309,7 @@ fn main() -> ExitCode {
         Some("project") => workflow::project_cmd(&args[1..]),
         Some("clean") => clean::clean(&args[1..]),
         Some("monitor") => monitor::monitor(&args[1..]),
+        Some("bench") => bench::cli(&args[1..]),
         Some("validate") => ExitCode::from(pyxpic_validation::report::cli(&args[1..]) as u8),
         Some("disasm") => disasm(&args[1..]),
         Some("vars") => vars_cmd(&args[1..]),

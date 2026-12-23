@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "device": "PIC16F887",
+  "seed": 1,
+  "duration_ps": 2000000000,
+  "sample_period_ps": 5000000,
+  "nets": [
+    "VDD",
+    "SDA",
+    "SCL"
+  ],
+  "power": {
+    "vdd": "VDD",
+    "idd_run_a": 0.003,
+    "off_ohms": 1000000
+  },
+  "pins": {
+    "RC4": "SDA",
+    "RC3": "SCL"
+  },
+  "i2c": {
+    "sda": "SDA",
+    "scl": "SCL"
+  },
+  "watch": {
+    "PIR1": 12,
+    "PIR2": 13
+  },
+  "parts": [
+    {
+      "name": "V1",
+      "part": {
+        "type": "supply",
+        "net": "VDD",
+        "volts": 5,
+        "ohms": 0.2
+      }
+    },
+    {
+      "name": "C_SDA",
+      "part": {
+        "type": "capacitor",
+        "a": "SDA",
+        "b": "GND",
+        "farads": 1e-10
+      }
+    }
+  ]
+}

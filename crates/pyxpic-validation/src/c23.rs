@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pyxpic_device::{Cite, Curve, DevicePack, ElectricalSpec, SimRegisters};
+use pyxpic_device::{Cite, Curve, ElectricalSpec};
 use pyxpic_sim::circuit::{CircuitBuilder, Part, GND};
 use pyxpic_sim::consumption::Case;
 use pyxpic_sim::pin::PinSpec;
@@ -13,19 +13,11 @@ use crate::{decide, Status};
 /// La tolerancia inicial de tensión de un GPIO (plan §6): una meta de ingeniería, no una garantía del fabricante.
 pub const TOL_VOLTS: f64 = 0.100;
 
-pub struct Device {
-    pub pack: DevicePack,
-    pub sim: SimRegisters,
-    pub el: ElectricalSpec,
-}
+pub use crate::device::Device;
 
+/// Nombre histórico (el montaje de C23); el cargador general es `crate::device::load_pic16f887`.
 pub fn load_device(root: &Path) -> Result<Device, String> {
-    let dir = root.join("devices/pic16f887");
-    Ok(Device {
-        pack: DevicePack::load(&dir).map_err(|e| format!("{}: {e:?}", dir.display()))?,
-        sim: SimRegisters::load(&dir).map_err(|e| format!("{e:?}"))?,
-        el: ElectricalSpec::load(&dir).map_err(|e| format!("{e:?}"))?,
-    })
+    crate::device::load_pic16f887(root)
 }
 
 /// Normaliza las repeticiones (mediana por nivel, VDD y resistencia) y arma las curvas por VDD en A y V, igual que `hardware/calibracion/aplicar.py`.

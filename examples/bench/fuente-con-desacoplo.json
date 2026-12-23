@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "device": "PIC16F887",
+  "seed": 1,
+  "duration_ps": 3000000000,
+  "sample_period_ps": 2000000,
+  "nets": [
+    "VDD"
+  ],
+  "power": {
+    "vdd": "VDD",
+    "idd_run_a": 0.0005,
+    "off_ohms": 1000000
+  },
+  "pins": {},
+  "watch": {
+    "counter": 32,
+    "PCON": 142
+  },
+  "parts": [
+    {
+      "name": "V1",
+      "part": {
+        "type": "supply",
+        "net": "VDD",
+        "volts": 5,
+        "ohms": 300
+      }
+    },
+    {
+      "name": "MOTOR",
+      "part": {
+        "type": "load",
+        "net": "VDD",
+        "steps": [
+          [
+            1000000000,
+            0.015
+          ],
+          [
+            1020000000,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "C1",
+      "part": {
+        "type": "capacitor",
+        "a": "VDD",
+        "b": "GND",
+        "farads": 1e-7
+      }
+    }
+  ]
+}

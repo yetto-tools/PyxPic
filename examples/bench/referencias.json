@@ -1,0 +1,12 @@
+{
+  "origin": "simulation",
+  "physical_validation": "NOT_MEASURED",
+  "cases": [
+    {"montage":"led-con-resistencia.json","hex":"led.hex","required":[],"forbidden":["LedOverCurrent"],"net":"RB0","quantity":"last","volts":3.904,"tolerance_v":0.01,"registers":{}},
+    {"montage":"led-sin-resistencia.json","hex":"led.hex","required":["LedOverCurrent"],"forbidden":[],"net":"RB0","quantity":"last","volts":1.990,"tolerance_v":0.01,"registers":{}},
+    {"montage":"i2c-con-pullups.json","hex":"i2c.hex","required":[],"forbidden":["MissingPullup"],"net":"SDA","quantity":"last","volts":4.999,"tolerance_v":0.01,"registers":{"PIR1":8,"PIR2":0}},
+    {"montage":"i2c-sin-pullups.json","hex":"i2c.hex","required":["MissingPullup"],"forbidden":[],"net":"SDA","quantity":"last","volts":0.001,"tolerance_v":0.01,"registers":{"PIR1":0,"PIR2":8}},
+    {"montage":"fuente-con-desacoplo.json","hex":"fuente.hex","required":[],"forbidden":["BrownOut","PowerLost"],"net":"VDD","quantity":"min_after_900us","volts":2.734,"tolerance_v":0.05,"registers":{"counter":216}},
+    {"montage":"fuente-sin-desacoplo.json","hex":"fuente.hex","required":["PowerLost"],"forbidden":[],"net":"VDD","quantity":"min_after_900us","volts":0.897,"tolerance_v":0.05,"registers":{"counter":148}}
+  ]
+}
